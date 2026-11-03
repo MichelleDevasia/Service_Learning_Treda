@@ -1,0 +1,180 @@
+import React, { useState } from 'react';
+import {
+  Search,
+  BookOpenCheck,
+  Sparkles,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { CourseCard } from './CourseCard';
+import { useCourseLearning } from '../../../context/CourseLearningContext';
+import type { Course } from '../../../types/course';
+
+interface CourseDiscoveryViewProps {
+  onOpenCourse: (course: Course) => void;
+}
+
+export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpenCourse }) => {
+  const { courses } = useCourseLearning();
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedLevel, setSelectedLevel] = useState('all');
+  const [selectedLanguage, setSelectedLanguage] = useState('all');
+
+  const categories = [
+    { id: 'all', label: 'All Catalogues' },
+    { id: 'Addiction Studies & Clinical Care', label: 'Addiction Studies' },
+    { id: 'Counselling & Psychotherapy', label: 'Counselling & CBT' },
+    { id: 'Child & Adolescent Care', label: 'Child & Adolescent' },
+    { id: 'Community Social Work', label: 'Community Mental Health' },
+    { id: 'Rehabilitation & Family Systems', label: 'Rehabilitation & Family' },
+  ];
+
+  const filteredCourses = courses.filter((c) => {
+    const matchesSearch =
+      c.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      c.shortDescription.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      c.category.toLowerCase().includes(searchQuery.toLowerCase());
+
+    const matchesCategory = selectedCategory === 'all' || c.category === selectedCategory;
+    const matchesLevel = selectedLevel === 'all' || c.level === selectedLevel;
+    const matchesLanguage =
+      selectedLanguage === 'all' || c.languages.includes(selectedLanguage);
+
+    return matchesSearch && matchesCategory && matchesLevel && matchesLanguage;
+  });
+
+  return (
+    <div className="space-y-6 text-left">
+      {/* Hero Search & Discovery Banner */}
+      <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950/40 border border-slate-800 text-left relative overflow-hidden shadow-xl">
+        <div className="max-w-3xl space-y-3 relative z-10">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>TREDA Professional Certification Academy</span>
+          </div>
+
+          <h1 className="text-xl sm:text-3xl font-extrabold text-white tracking-tight">
+            Explore Accredited Certification Courses in Mental Health & Addiction Care
+          </h1>
+
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
+            Gain clinical competencies through self-paced modular video lectures, case assessments, interactive faculty discussions, and university-endorsed certificates.
+          </p>
+
+          {/* Prominent Search Bar */}
+          <div className="pt-2 flex flex-col sm:flex-row gap-2 max-w-2xl">
+            <div className="relative flex-1">
+              <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search courses by name, specialization, or clinical topic..."
+                className="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 shadow-inner"
+              />
+            </div>
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Filter Toolbar */}
+      <div className="space-y-3">
+        {/* Category Filter Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          {categories.map((cat) => (
+            <button
+              key={cat.id}
+              onClick={() => setSelectedCategory(cat.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                selectedCategory === cat.id
+                  ? 'bg-teal-600 text-white border-teal-500 font-semibold shadow-sm'
+                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+              }`}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Secondary Level & Language Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex items-center gap-1 text-slate-400">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-teal-400" />
+              <span>Filter By:</span>
+            </span>
+
+            {/* Level Select */}
+            <select
+              value={selectedLevel}
+              onChange={(e) => setSelectedLevel(e.target.value)}
+              className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-200 focus:outline-none cursor-pointer"
+            >
+              <option value="all">All Difficulty Levels</option>
+              <option value="Beginner">Beginner</option>
+              <option value="Intermediate">Intermediate</option>
+              <option value="Advanced">Advanced</option>
+            </select>
+
+            {/* Language Select */}
+            <select
+              value={selectedLanguage}
+              onChange={(e) => setSelectedLanguage(e.target.value)}
+              className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-200 focus:outline-none cursor-pointer"
+            >
+              <option value="all">All Available Languages</option>
+              <option value="English">English</option>
+              <option value="Kannada">Kannada</option>
+              <option value="Hindi">Hindi</option>
+            </select>
+          </div>
+
+          <span className="text-[11px] text-slate-400">
+            Showing <strong className="text-white">{filteredCourses.length}</strong> certification courses
+          </span>
+        </div>
+      </div>
+
+      {/* Courses Grid */}
+      {filteredCourses.length === 0 ? (
+        <div className="p-12 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-3">
+          <BookOpenCheck className="w-10 h-10 text-slate-500 mx-auto" />
+          <h3 className="text-base font-bold text-white">No Matching Courses Found</h3>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">
+            Try adjusting your search keywords or clearing selected category and level filters.
+          </p>
+          <button
+            onClick={() => {
+              setSearchQuery('');
+              setSelectedCategory('all');
+              setSelectedLevel('all');
+              setSelectedLanguage('all');
+            }}
+            className="px-4 py-2 rounded-xl bg-slate-800 text-teal-400 text-xs font-semibold hover:bg-slate-700 cursor-pointer"
+          >
+            Reset All Filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredCourses.map((course) => (
+            <CourseCard
+              key={course.id}
+              course={course}
+              onSelectCourse={onOpenCourse}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

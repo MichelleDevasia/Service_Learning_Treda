@@ -1,0 +1,91 @@
+import React from 'react';
+import { CheckCircle2, Clock, Sparkles } from 'lucide-react';
+import type { SemesterId } from '../../../types/student';
+import { SEMESTER_LIST } from '../../../data/studentData';
+
+interface SemesterSelectorProps {
+  activeSemester: SemesterId;
+  onSelectSemester: (sem: SemesterId) => void;
+}
+
+export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
+  activeSemester,
+  onSelectSemester,
+}) => {
+  return (
+    <div className="w-full mb-6 text-left">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+        <div>
+          <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+            Academic Semesters (MSW Curricular Navigation)
+          </h2>
+          <p className="text-xs text-slate-400">
+            Full academic access enabled across all four semesters. You can freely review past, current, and upcoming semester learning materials.
+          </p>
+        </div>
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 text-xs text-emerald-400 font-medium self-start sm:self-auto">
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Universal Semester Access</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
+        {SEMESTER_LIST.map((sem) => {
+          const isSelected = activeSemester === sem.id;
+          const isCurrent = sem.id === 2;
+          const isCompleted = sem.id === 1;
+
+          return (
+            <button
+              key={sem.id}
+              onClick={() => onSelectSemester(sem.id as SemesterId)}
+              className={`p-3.5 rounded-2xl text-left border transition-all duration-200 cursor-pointer relative overflow-hidden group ${
+                isSelected
+                  ? 'bg-gradient-to-br from-emerald-950/60 to-slate-900 border-emerald-500 shadow-md ring-1 ring-emerald-500/50'
+                  : 'bg-slate-900/80 hover:bg-slate-850 border-slate-800 hover:border-slate-700'
+              }`}
+            >
+              {isCurrent && (
+                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  Current
+                </span>
+              )}
+
+              {isCompleted && !isCurrent && (
+                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800 text-slate-400">
+                  Completed
+                </span>
+              )}
+
+              {!isCompleted && !isCurrent && (
+                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800/80 text-blue-300">
+                  Upcoming
+                </span>
+              )}
+
+              <div className="flex items-center gap-1.5 mb-1">
+                {isCompleted ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Clock className={`w-3.5 h-3.5 ${isCurrent ? 'text-emerald-400' : 'text-slate-500'}`} />
+                )}
+                <span className={`text-xs sm:text-sm font-bold ${isSelected ? 'text-white' : 'text-slate-200'}`}>
+                  {sem.title}
+                </span>
+              </div>
+
+              <div className="text-[11px] text-slate-400 truncate">
+                {sem.period}
+              </div>
+
+              <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px]">
+                <span className="text-slate-500 font-medium">Credits</span>
+                <span className="font-semibold text-emerald-400">{sem.credits} ECTS</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

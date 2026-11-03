@@ -1,0 +1,1363 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Video,
+  FileText,
+  HelpCircle,
+  MessageSquare,
+  CalendarCheck,
+  Award,
+  Star,
+  ThumbsUp,
+  Send,
+  Upload,
+  X,
+  Download,
+} from 'lucide-react';
+import type { Course, CourseModule, CourseVideo, CourseAssignment, CourseQuiz } from '../../../types/course';
+import { DEMO_TRAINERS } from '../../../data/coursesData';
+import { useCourseLearning } from '../../../context/CourseLearningContext';
+
+interface CourseLearningEnvironmentProps {
+  course: Course;
+  onExit: () => void;
+}
+
+export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps> = ({
+  course,
+  onExit,
+}) => {
+  const {
+    getProgress,
+    calculateCourseProgressPercentage,
+    calculateModuleProgressPercentage,
+    markVideoCompleted,
+    submitAssignment,
+    submitModuleQuiz,
+    submitFinalAssessment,
+    submitCourseFeedback,
+    discussionThreads,
+    addDiscussionThread,
+    addDiscussionReply,
+    upvoteDiscussion,
+    sessionBookings,
+    bookTrainerSession,
+    certificates,
+    userProfile,
+  } = useCourseLearning();
+
+  const progress = getProgress(course.id);
+  const overallPct = calculateCourseProgressPercentage(course.id);
+
+  // Active module & activity tab
+  const [activeModuleIndex, setActiveModuleIndex] = useState(0);
+  const currentModule: CourseModule = course.modules[activeModuleIndex] || course.modules[0];
+
+  // Learning mode tabs
+  const [learningTab, setLearningTab] = useState<
+    'learn' | 'discussions' | 'book-session' | 'final-assessment' | 'feedback' | 'certificate'
+  >('learn');
+
+  // Active activity inside module
+  const [activeActivityType, setActiveActivityType] = useState<'video' | 'assignment' | 'quiz'>('video');
+  const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+  const activeAssignmentIndex = 0;
+  const activeQuizIndex = 0;
+
+  // Assignment submission form
+  const [assignmentFile, setAssignmentFile] = useState('');
+  const [assignmentNotes, setAssignmentNotes] = useState('');
+  const [assignmentSubmittedBanner, setAssignmentSubmittedBanner] = useState(false);
+
+  // Quiz running state
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
+  const [quizScoreCard, setQuizScoreCard] = useState<{ score: number; passed: boolean } | null>(null);
+
+  // Final assessment state
+  const [faAnswers, setFaAnswers] = useState<Record<string, number>>({});
+  const [faResult, setFaResult] = useState<{ score: number; passed: boolean } | null>(null);
+  const [faSubmitted, setFaSubmitted] = useState(false);
+
+  // Discussion state
+  const [newThreadTitle, setNewThreadTitle] = useState('');
+  const [newThreadContent, setNewThreadContent] = useState('');
+  const [newThreadTag, setNewThreadTag] = useState('Clinical Question');
+  const [replyInput, setReplyInput] = useState<Record<string, string>>({});
+  const [showNewThreadModal, setShowNewThreadModal] = useState(false);
+
+  // Trainer booking state
+  const [selectedTrainer, setSelectedTrainer] = useState(DEMO_TRAINERS[0]);
+  const [bookingDate, setBookingDate] = useState(DEMO_TRAINERS[0].availableDates[0]);
+  const [bookingSlot, setBookingSlot] = useState(DEMO_TRAINERS[0].availableSlots[0]);
+  const [bookingNotes, setBookingNotes] = useState('');
+  const [bookingSuccessModal, setBookingSuccessModal] = useState(false);
+
+  // Feedback form state
+  const [feedbackRatings, setFeedbackRatings] = useState({
+    overall: 5,
+    content: 5,
+    video: 5,
+    trainer: 5,
+    experience: 5,
+  });
+  const [feedbackSuggestions, setFeedbackSuggestions] = useState('');
+  const [feedbackSubmittedSuccess, setFeedbackSubmittedSuccess] = useState(false);
+
+  // Helpers
+  const activeVideo: CourseVideo | undefined = currentModule.videos[activeVideoIndex];
+  const activeAssignment: CourseAssignment | undefined = currentModule.assignments[activeAssignmentIndex];
+  const activeQuiz: CourseQuiz | undefined = currentModule.quizzes[activeQuizIndex];
+
+  const currentModulePct = calculateModuleProgressPercentage(course.id, currentModule.id);
+
+  const isVideoDone = (vidId: string) => progress?.completedVideoIds.includes(vidId) || false;
+  const isAssignmentDone = (asgId: string) => progress?.submittedAssignmentIds.includes(asgId) || false;
+
+  // Filter discussion threads for this course
+  const courseDiscussions = discussionThreads.filter((t) => t.courseId === course.id);
+
+  // Handle Video Completion
+  const handleCompleteActiveVideo = () => {
+    if (activeVideo) {
+      markVideoCompleted(course.id, activeVideo.id);
+    }
+  };
+
+  // Handle Assignment Submission
+  const handleSubmitAssignmentForm = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeAssignment) return;
+    const fileName = assignmentFile || `${userProfile.name.replace(' ', '_')}_Assignment_${currentModule.number}.pdf`;
+    submitAssignment(course.id, activeAssignment.id, fileName, assignmentNotes);
+    setAssignmentSubmittedBanner(true);
+    setTimeout(() => setAssignmentSubmittedBanner(false), 3000);
+  };
+
+  // Handle Module Quiz Submission
+  const handleScoreModuleQuiz = () => {
+    if (!activeQuiz) return;
+    let correct = 0;
+    activeQuiz.questions.forEach((q) => {
+      if (quizAnswers[q.id] === q.correctIndex) correct++;
+    });
+    const percentage = Math.round((correct / activeQuiz.questions.length) * 100);
+    submitModuleQuiz(course.id, activeQuiz.id, percentage);
+    setQuizScoreCard({ score: percentage, passed: percentage >= activeQuiz.passingScore });
+  };
+
+  // Handle Final Assessment Submission
+  const handleScoreFinalAssessment = () => {
+    let correct = 0;
+    course.finalAssessment.questions.forEach((q) => {
+      if (faAnswers[q.id] === q.correctIndex) correct++;
+    });
+    const percentage = Math.round((correct / course.finalAssessment.questions.length) * 100);
+    const res = submitFinalAssessment(course.id, percentage);
+    setFaResult(res);
+    setFaSubmitted(true);
+  };
+
+  // Handle Trainer Booking
+  const handleConfirmBooking = (e: React.FormEvent) => {
+    e.preventDefault();
+    bookTrainerSession(
+      selectedTrainer.id,
+      selectedTrainer.trainerName,
+      bookingDate,
+      bookingSlot,
+      bookingNotes
+    );
+    setBookingSuccessModal(true);
+  };
+
+  // Handle Feedback Submission
+  const handleSendFeedback = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitCourseFeedback({
+      courseId: course.id,
+      learnerName: userProfile.name,
+      overallRating: feedbackRatings.overall,
+      contentQualityRating: feedbackRatings.content,
+      videoQualityRating: feedbackRatings.video,
+      trainerEffectivenessRating: feedbackRatings.trainer,
+      learningExperienceRating: feedbackRatings.experience,
+      suggestions: feedbackSuggestions,
+    });
+    setFeedbackSubmittedSuccess(true);
+  };
+
+  const earnedCertificate = certificates.find((c) => c.courseId === course.id);
+
+  return (
+    <div className="space-y-6 text-left">
+      {/* Top Header Navigation */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onExit}
+            className="p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white cursor-pointer transition-colors"
+            title="Return to Course Overview"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div className="min-w-0">
+            <span className="text-[10px] font-mono text-teal-400 font-bold uppercase tracking-wider block">
+              Active Learning Environment • {course.level}
+            </span>
+            <h1 className="text-sm sm:text-base font-bold text-white truncate max-w-md sm:max-w-xl">
+              {course.title}
+            </h1>
+          </div>
+        </div>
+
+        {/* Global Progress Bar */}
+        <div className="flex items-center gap-4 self-start md:self-auto">
+          <div className="w-40 sm:w-52 text-right">
+            <div className="flex justify-between text-xs mb-1">
+              <span className="text-slate-400 font-medium">Course Progress</span>
+              <span className="font-mono font-bold text-teal-400">{overallPct}%</span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+              <div
+                className="h-full bg-gradient-to-r from-teal-500 to-emerald-400 rounded-full transition-all duration-300"
+                style={{ width: `${overallPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Mode Sub-navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-2 pb-1 border-b border-slate-800 text-xs">
+        {[
+          { id: 'learn', label: '1. Modular Learning', icon: <Video className="w-3.5 h-3.5" /> },
+          { id: 'discussions', label: '2. Discussion Forum', icon: <MessageSquare className="w-3.5 h-3.5" /> },
+          { id: 'book-session', label: '3. Book a Session with TREDA', icon: <CalendarCheck className="w-3.5 h-3.5" /> },
+          { id: 'final-assessment', label: '4. Final Assessment', icon: <HelpCircle className="w-3.5 h-3.5" /> },
+          { id: 'feedback', label: '5. Course Feedback', icon: <Star className="w-3.5 h-3.5" /> },
+          { id: 'certificate', label: '6. Certification', icon: <Award className="w-3.5 h-3.5" /> },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setLearningTab(tab.id as typeof learningTab)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-semibold transition-all cursor-pointer ${
+              learningTab === tab.id
+                ? 'bg-teal-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-850'
+            }`}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: MODULAR LEARNING ENVIRONMENT */}
+      {learningTab === 'learn' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Main Learning Canvas (8 cols) */}
+          <div className="lg:col-span-8 space-y-5">
+            {/* Activity Type Switcher Pills */}
+            <div className="flex items-center justify-between p-2 rounded-xl bg-slate-950 border border-slate-800">
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setActiveActivityType('video')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    activeActivityType === 'video'
+                      ? 'bg-teal-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>Video Lecture ({currentModule.videos.length})</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveActivityType('assignment')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    activeActivityType === 'assignment'
+                      ? 'bg-amber-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Assignment ({currentModule.assignments.length})</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveActivityType('quiz')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    activeActivityType === 'quiz'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span>Module Quiz ({currentModule.quizzes.length})</span>
+                </button>
+              </div>
+
+              <div className="hidden sm:flex items-center gap-3 text-[11px] font-mono">
+                <span className="text-teal-400 font-semibold">
+                  Module: {currentModulePct}%
+                </span>
+                <span className="text-slate-400">
+                  Est. Duration: {currentModule.estimatedMinutes} Mins
+                </span>
+              </div>
+            </div>
+
+            {/* A. VIDEO PLAYER ACTIVITY */}
+            {activeActivityType === 'video' && activeVideo && (
+              <div className="space-y-4">
+                {currentModule.videos.length > 1 && (
+                  <div className="flex gap-2">
+                    {currentModule.videos.map((vid, vIdx) => (
+                      <button
+                        key={vid.id}
+                        onClick={() => setActiveVideoIndex(vIdx)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                          activeVideoIndex === vIdx
+                            ? 'bg-teal-600 text-white shadow'
+                            : 'bg-slate-900 border border-slate-850 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Lecture {vIdx + 1}: {vid.durationFormatted}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="relative aspect-video rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl">
+                  <iframe
+                    src={activeVideo.videoUrl}
+                    title={activeVideo.title}
+                    className="w-full h-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+
+                <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-mono text-teal-400 font-semibold">
+                        Module {currentModule.number} • Video Lecture
+                      </span>
+                      <h2 className="text-base sm:text-lg font-bold text-white">
+                        {activeVideo.title}
+                      </h2>
+                    </div>
+
+                    <button
+                      onClick={handleCompleteActiveVideo}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer self-start sm:self-auto ${
+                        isVideoDone(activeVideo.id)
+                          ? 'bg-emerald-950/80 border border-emerald-600 text-emerald-300'
+                          : 'bg-teal-600 hover:bg-teal-500 text-white shadow'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{isVideoDone(activeVideo.id) ? 'Completed ✓' : 'Mark as Complete'}</span>
+                    </button>
+                  </div>
+
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    {activeVideo.description}
+                  </p>
+
+                  <div className="pt-3 border-t border-slate-800 space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                      Core Learning Takeaways:
+                    </span>
+                    <ul className="space-y-1 text-xs text-slate-300">
+                      {activeVideo.keyTakeaways.map((takeaway, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <span className="w-1.5 h-1.5 rounded-full bg-teal-400 mt-1.5 shrink-0" />
+                          <span>{takeaway}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* B. ASSIGNMENT ACTIVITY */}
+            {activeActivityType === 'assignment' && (
+              <div className="space-y-4">
+                {activeAssignment ? (
+                  <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                      <div>
+                        <span className="text-xs font-mono text-amber-400 font-semibold">
+                          Module {currentModule.number} Assignment
+                        </span>
+                        <h3 className="text-base font-bold text-white">
+                          {activeAssignment.title}
+                        </h3>
+                      </div>
+
+                      <span
+                        className={`px-3 py-1 rounded-xl text-xs font-semibold self-start sm:self-auto ${
+                          isAssignmentDone(activeAssignment.id)
+                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                            : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                        }`}
+                      >
+                        {isAssignmentDone(activeAssignment.id) ? 'Submitted for Review' : 'Pending Submission'}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      {activeAssignment.description}
+                    </p>
+
+                    <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2 text-xs">
+                      <strong className="text-white block font-semibold">Detailed Instructions:</strong>
+                      <p className="text-slate-300 leading-relaxed">{activeAssignment.instructions}</p>
+                      <div className="flex items-center gap-4 text-[11px] text-slate-400 pt-2 border-t border-slate-900">
+                        <span>Expected Time: <strong className="text-white">{activeAssignment.estimatedMinutes} Minutes</strong></span>
+                        <span>•</span>
+                        <span>Maximum Score: <strong className="text-white">{activeAssignment.maxMarks} Marks</strong></span>
+                      </div>
+                    </div>
+
+                    {/* Rubric */}
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                        Grading Criteria:
+                      </span>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        {activeAssignment.rubric.map((r, i) => (
+                          <span key={i} className="px-2.5 py-1 rounded-lg bg-slate-950 text-slate-300 border border-slate-800">
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {assignmentSubmittedBanner && (
+                      <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-700 text-xs text-emerald-200 flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>Assignment submitted successfully! Module completion percentage updated.</span>
+                      </div>
+                    )}
+
+                    {/* Submission Form */}
+                    <form onSubmit={handleSubmitAssignmentForm} className="pt-2 space-y-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">
+                          Upload Assignment File / Document
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="file"
+                            id="asg-file-input"
+                            className="hidden"
+                            onChange={(e) => {
+                              if (e.target.files && e.target.files[0]) {
+                                setAssignmentFile(e.target.files[0].name);
+                              }
+                            }}
+                          />
+                          <label
+                            htmlFor="asg-file-input"
+                            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-teal-400 text-xs font-semibold cursor-pointer border border-slate-700 inline-flex items-center gap-1.5"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>Choose Document (PDF/DOCX)</span>
+                          </label>
+                          <span className="text-xs text-slate-400 truncate">
+                            {assignmentFile || 'No file chosen (A standard template will be submitted if omitted)'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">
+                          Submission Reflections / Clinical Rationale (Optional)
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={assignmentNotes}
+                          onChange={(e) => setAssignmentNotes(e.target.value)}
+                          placeholder="Type any case analysis notes, reflections, or questions for the evaluator..."
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-teal-500"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors shadow"
+                      >
+                        {isAssignmentDone(activeAssignment.id) ? 'Upload Revised Document' : 'Submit Assignment for Grading'}
+                      </button>
+                    </form>
+                  </div>
+                ) : (
+                  <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400">
+                    No assignment required for this module.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* C. MODULE QUIZ ACTIVITY */}
+            {activeActivityType === 'quiz' && (
+              <div className="space-y-4">
+                {activeQuiz ? (
+                  <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                      <div>
+                        <span className="text-xs font-mono text-blue-400 font-semibold">
+                          Module {currentModule.number} Knowledge Check
+                        </span>
+                        <h3 className="text-base font-bold text-white">
+                          {activeQuiz.title}
+                        </h3>
+                      </div>
+                      <span className="text-xs text-slate-400">
+                        {activeQuiz.questions.length} Questions • Pass: {activeQuiz.passingScore}%
+                      </span>
+                    </div>
+
+                    {quizScoreCard && (
+                      <div
+                        className={`p-4 rounded-xl border text-xs space-y-1 ${
+                          quizScoreCard.passed
+                            ? 'bg-emerald-950/40 border-emerald-700 text-emerald-200'
+                            : 'bg-rose-950/40 border-rose-700 text-rose-200'
+                        }`}
+                      >
+                        <strong className="block text-sm">
+                          {quizScoreCard.passed ? 'Quiz Passed! (+ Module Progress Updated)' : 'Score: ' + quizScoreCard.score + '%'}
+                        </strong>
+                        <p>
+                          Your calculated score: <strong>{quizScoreCard.score}%</strong>. Detailed correct answers are highlighted below.
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="space-y-4">
+                      {activeQuiz.questions.map((q, qIndex) => {
+                        const chosen = quizAnswers[q.id];
+                        return (
+                          <div
+                            key={q.id}
+                            className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5"
+                          >
+                            <h4 className="text-xs sm:text-sm font-semibold text-white">
+                              {qIndex + 1}. {q.question}
+                            </h4>
+
+                            <div className="space-y-1.5">
+                              {q.options.map((opt, optIndex) => {
+                                const isSelected = chosen === optIndex;
+                                const isCorrect = q.correctIndex === optIndex;
+
+                                let optBorder = 'border-slate-800 bg-slate-900 text-slate-300';
+                                if (quizScoreCard) {
+                                  if (isCorrect) optBorder = 'border-emerald-600 bg-emerald-950/80 text-emerald-200 font-bold';
+                                  else if (isSelected && !isCorrect) optBorder = 'border-rose-600 bg-rose-950/80 text-rose-200 line-through';
+                                } else if (isSelected) {
+                                  optBorder = 'border-teal-500 bg-teal-950 text-white font-medium ring-1 ring-teal-500';
+                                }
+
+                                return (
+                                  <button
+                                    key={optIndex}
+                                    onClick={() =>
+                                      !quizScoreCard &&
+                                      setQuizAnswers((prev) => ({ ...prev, [q.id]: optIndex }))
+                                    }
+                                    className={`w-full p-2.5 rounded-lg border text-left text-xs transition-colors cursor-pointer flex items-center justify-between ${optBorder}`}
+                                  >
+                                    <span>
+                                      <strong className="mr-1.5">{String.fromCharCode(65 + optIndex)}.</strong>
+                                      {opt}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {quizScoreCard && (
+                              <p className="text-[11px] text-teal-300 pt-1 leading-relaxed">
+                                <strong>Rationale:</strong> {q.explanation}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="pt-2 flex justify-end gap-3">
+                      {quizScoreCard ? (
+                        <button
+                          onClick={() => {
+                            setQuizScoreCard(null);
+                            setQuizAnswers({});
+                          }}
+                          className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold cursor-pointer"
+                        >
+                          Retake Quiz
+                        </button>
+                      ) : (
+                        <button
+                          onClick={handleScoreModuleQuiz}
+                          className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors shadow"
+                        >
+                          Submit Quiz Answers
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400">
+                    No quiz attached to this module.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Module Navigation Sidebar (4 cols) */}
+          <div className="lg:col-span-4 space-y-4">
+            <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Course Modules ({course.modules.length})
+                </span>
+                <span className="text-xs font-bold text-teal-400">
+                  Module {currentModule.number} of {course.modules.length}
+                </span>
+              </div>
+
+              {/* Module List with completion percentages */}
+              <div className="space-y-3">
+                {course.modules.map((mod, idx) => {
+                  const isCurrent = activeModuleIndex === idx;
+                  const modPct = calculateModuleProgressPercentage(course.id, mod.id);
+
+                  return (
+                    <button
+                      key={mod.id}
+                      onClick={() => {
+                        setActiveModuleIndex(idx);
+                        setActiveActivityType('video');
+                      }}
+                      className={`w-full p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                        isCurrent
+                          ? 'bg-slate-950 border-teal-500 ring-1 ring-teal-500/50 shadow'
+                          : 'bg-slate-950/60 hover:bg-slate-850 border-slate-850 text-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-400">
+                          Module {mod.number}
+                        </span>
+                        <span className="text-[10px] font-mono font-bold text-slate-400">
+                          {modPct}% Completed
+                        </span>
+                      </div>
+
+                      <h4 className="text-xs font-bold text-white line-clamp-1">
+                        {mod.title}
+                      </h4>
+
+                      {/* Mini Progress Bar */}
+                      <div className="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                        <div
+                          className="h-full bg-teal-400 rounded-full"
+                          style={{ width: `${modPct}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Prev / Next Module Navigation */}
+              <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
+                <button
+                  disabled={activeModuleIndex === 0}
+                  onClick={() => setActiveModuleIndex((p) => Math.max(0, p - 1))}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Previous Module
+                </button>
+                <button
+                  disabled={activeModuleIndex === course.modules.length - 1}
+                  onClick={() => setActiveModuleIndex((p) => Math.min(course.modules.length - 1, p + 1))}
+                  className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Next Module
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: DISCUSSION FORUM */}
+      {learningTab === 'discussions' && (
+        <div className="space-y-5">
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-white">
+                Course Discussion Forum & Clinical Doubt Clearing
+              </h3>
+              <p className="text-xs text-slate-400">
+                Engage with fellow practitioners, clinical supervisors, and faculty experts.
+              </p>
+            </div>
+
+            <button
+              onClick={() => setShowNewThreadModal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors shadow self-start sm:self-auto"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>Post New Question</span>
+            </button>
+          </div>
+
+          {/* Threads List */}
+          <div className="space-y-4">
+            {courseDiscussions.map((thread) => (
+              <div
+                key={thread.id}
+                className="p-5 sm:p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-xs font-bold text-teal-300">{thread.authorName}</span>
+                      <span className="text-[10px] text-slate-400">({thread.authorRole})</span>
+                      <span className="text-[10px] text-slate-500">• {thread.date}</span>
+                    </div>
+                    <h4 className="text-sm sm:text-base font-bold text-white">
+                      {thread.title}
+                    </h4>
+                  </div>
+
+                  <button
+                    onClick={() => upvoteDiscussion(thread.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-teal-500 text-slate-300 hover:text-teal-400 text-xs cursor-pointer transition-colors shrink-0"
+                  >
+                    <ThumbsUp className="w-3.5 h-3.5" />
+                    <span>{thread.upvotes}</span>
+                  </button>
+                </div>
+
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed bg-slate-950/60 p-3.5 rounded-xl border border-slate-850">
+                  {thread.content}
+                </p>
+
+                {/* Replies list */}
+                <div className="space-y-2.5 pl-4 sm:pl-6 border-l-2 border-slate-800 ml-2">
+                  {thread.replies.map((reply) => (
+                    <div
+                      key={reply.id}
+                      className={`p-3.5 rounded-xl text-xs space-y-1 ${
+                        reply.isInstructor
+                          ? 'bg-teal-950/40 border border-teal-700/60 text-slate-200'
+                          : 'bg-slate-950 border border-slate-850 text-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <strong className={reply.isInstructor ? 'text-teal-300' : 'text-white'}>
+                          {reply.authorName}
+                        </strong>
+                        {reply.isInstructor && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                            Faculty Answer
+                          </span>
+                        )}
+                        <span className="text-[10px] text-slate-500">• {reply.date}</span>
+                      </div>
+                      <p className="leading-relaxed">{reply.content}</p>
+                    </div>
+                  ))}
+
+                  {/* Add Reply Input */}
+                  <div className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      placeholder="Write a peer reply or clarification..."
+                      value={replyInput[thread.id] || ''}
+                      onChange={(e) =>
+                        setReplyInput((prev) => ({ ...prev, [thread.id]: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && replyInput[thread.id]?.trim()) {
+                          addDiscussionReply(thread.id, replyInput[thread.id].trim());
+                          setReplyInput((prev) => ({ ...prev, [thread.id]: '' }));
+                        }
+                      }}
+                      className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-teal-500"
+                    />
+                    <button
+                      onClick={() => {
+                        if (replyInput[thread.id]?.trim()) {
+                          addDiscussionReply(thread.id, replyInput[thread.id].trim());
+                          setReplyInput((prev) => ({ ...prev, [thread.id]: '' }));
+                        }
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* New Question Modal */}
+          {showNewThreadModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+              <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-800 p-6 text-left shadow-2xl space-y-4 relative">
+                <button
+                  onClick={() => setShowNewThreadModal(false)}
+                  className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+
+                <h3 className="text-base font-bold text-white">Post New Discussion Topic</h3>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newThreadTitle.trim() || !newThreadContent.trim()) return;
+                    addDiscussionThread(course.id, newThreadTitle.trim(), newThreadContent.trim(), [newThreadTag]);
+                    setNewThreadTitle('');
+                    setNewThreadContent('');
+                    setShowNewThreadModal(false);
+                  }}
+                  className="space-y-3"
+                >
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Question / Topic Headline
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Managing boundary issues in home visits..."
+                      value={newThreadTitle}
+                      onChange={(e) => setNewThreadTitle(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Category Tag
+                    </label>
+                    <select
+                      value={newThreadTag}
+                      onChange={(e) => setNewThreadTag(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 focus:outline-none"
+                    >
+                      <option value="Clinical Question">Clinical Question</option>
+                      <option value="Assignment Doubt">Assignment Doubt</option>
+                      <option value="Pharmacology Query">Pharmacology Query</option>
+                      <option value="Ethics & Law">Ethics & Law</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Detailed Explanation / Context
+                    </label>
+                    <textarea
+                      rows={4}
+                      required
+                      placeholder="Provide full clinical background or video reference..."
+                      value={newThreadContent}
+                      onChange={(e) => setNewThreadContent(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowNewThreadModal(false)}
+                      className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Publish Topic
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: BOOK A SESSION WITH TREDA */}
+      {learningTab === 'book-session' && (
+        <div className="space-y-6">
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+            <span className="text-xs font-mono font-bold uppercase text-teal-400">
+              One-on-One Faculty Supervision
+            </span>
+            <h3 className="text-base sm:text-lg font-bold text-white">
+              Book a Dedicated Mentorship Session with a TREDA Trainer
+            </h3>
+            <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
+              Learners enrolled in certification courses can schedule individual 1-on-1 virtual mentoring sessions with senior clinical consultants, psychiatrists, and psychotherapy supervisors to discuss complex field cases or clarification.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Trainer Selection List */}
+            <div className="lg:col-span-7 space-y-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Available Demonstration Faculty Trainers:
+              </h4>
+
+              <div className="space-y-3">
+                {DEMO_TRAINERS.map((trainer) => {
+                  const isSelected = selectedTrainer.id === trainer.id;
+                  return (
+                    <div
+                      key={trainer.id}
+                      onClick={() => {
+                        setSelectedTrainer(trainer);
+                        setBookingDate(trainer.availableDates[0]);
+                        setBookingSlot(trainer.availableSlots[0]);
+                      }}
+                      className={`p-4 sm:p-5 rounded-2xl border transition-all cursor-pointer flex items-start gap-4 ${
+                        isSelected
+                          ? 'bg-slate-950 border-teal-500 ring-1 ring-teal-500/50 shadow-md'
+                          : 'bg-slate-900 hover:bg-slate-850 border-slate-800'
+                      }`}
+                    >
+                      <img
+                        src={trainer.avatarUrl}
+                        alt={trainer.trainerName}
+                        className="w-12 h-12 rounded-xl object-cover border border-teal-500/40 shrink-0"
+                      />
+                      <div className="space-y-1 text-xs min-w-0">
+                        <div className="flex items-center justify-between">
+                          <h5 className="font-bold text-white text-sm">{trainer.trainerName}</h5>
+                          {isSelected && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                              Selected
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-teal-400 font-medium block">{trainer.designation}</span>
+                        <span className="text-slate-400 block font-mono text-[11px]">{trainer.specialization}</span>
+                        <p className="text-slate-300 leading-relaxed pt-1 line-clamp-2">{trainer.bio}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Booking Form Card */}
+            <div className="lg:col-span-5 rounded-3xl bg-slate-900 border border-slate-800 p-6 space-y-4 shadow-xl">
+              <h4 className="text-sm font-bold text-white">
+                Schedule Session with {selectedTrainer.trainerName.split(',')[0]}
+              </h4>
+
+              <form onSubmit={handleConfirmBooking} className="space-y-3.5 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">
+                    Select Available Consultation Date:
+                  </label>
+                  <select
+                    value={bookingDate}
+                    onChange={(e) => setBookingDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 focus:outline-none"
+                  >
+                    {selectedTrainer.availableDates.map((date) => (
+                      <option key={date} value={date}>
+                        {date}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">
+                    Select Preferred Time Slot:
+                  </label>
+                  <select
+                    value={bookingSlot}
+                    onChange={(e) => setBookingSlot(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 focus:outline-none"
+                  >
+                    {selectedTrainer.availableSlots.map((slot) => (
+                      <option key={slot} value={slot}>
+                        {slot}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">
+                    Session Agenda / Key Clinical Questions:
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    placeholder="Specify the topics or cases you wish to discuss..."
+                    value={bookingNotes}
+                    onChange={(e) => setBookingNotes(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] text-slate-400">
+                  Demonstration booking engine: instant confirmation simulated locally.
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors shadow-lg"
+                >
+                  Submit Session Request
+                </button>
+              </form>
+            </div>
+          </div>
+
+          {/* Past / Confirmed Bookings */}
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+            <h4 className="text-sm font-bold text-white">Your Booked Trainer Consultations</h4>
+            {sessionBookings.length === 0 ? (
+              <p className="text-xs text-slate-400">No sessions scheduled yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {sessionBookings.map((b) => (
+                  <div
+                    key={b.id}
+                    className="p-3.5 rounded-xl bg-slate-950 border border-slate-850 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <strong className="text-white block">{b.trainerName}</strong>
+                      <span className="text-slate-400 text-[11px]">
+                        Slot: {b.date} at {b.timeSlot} • Agenda: &ldquo;{b.notes}&rdquo;
+                      </span>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-teal-500/20 text-teal-300 border border-teal-500/40 self-start sm:self-auto">
+                      {b.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Booking Success Modal */}
+          {bookingSuccessModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+              <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-teal-600/70 p-6 text-center shadow-2xl space-y-4">
+                <CheckCircle2 className="w-12 h-12 text-teal-400 mx-auto" />
+                <h3 className="text-base font-bold text-white">Session Request Confirmed!</h3>
+                <p className="text-xs text-slate-300">
+                  Your mentorship consultation with <strong>{selectedTrainer.trainerName}</strong> has been registered for <strong>{bookingDate}</strong> at <strong>{bookingSlot}</strong>.
+                </p>
+                <button
+                  onClick={() => setBookingSuccessModal(false)}
+                  className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer"
+                >
+                  Close & View Schedule
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: FINAL COURSE ASSESSMENT */}
+      {learningTab === 'final-assessment' && (
+        <div className="space-y-6">
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+            <span className="text-xs font-mono font-bold uppercase text-teal-400">
+              Accreditation Requirement
+            </span>
+            <h3 className="text-base sm:text-lg font-bold text-white">
+              {course.finalAssessment.title}
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
+              {course.finalAssessment.instructions}
+            </p>
+            <div className="flex flex-wrap gap-4 text-xs text-slate-400 pt-2 border-t border-slate-800">
+              <span>Duration: <strong className="text-white">{course.finalAssessment.durationMinutes} Minutes</strong></span>
+              <span>•</span>
+              <span>Total Questions: <strong className="text-white">{course.finalAssessment.questions.length} MCQs</strong></span>
+              <span>•</span>
+              <span>Passing Threshold: <strong className="text-teal-400">{course.finalAssessment.passingPercentage}%</strong></span>
+            </div>
+          </div>
+
+          {faSubmitted && faResult ? (
+            <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5 text-center">
+              <div
+                className={`p-6 rounded-2xl border max-w-lg mx-auto space-y-2 ${
+                  faResult.passed ? 'bg-emerald-950/40 border-emerald-700' : 'bg-rose-950/40 border-rose-700'
+                }`}
+              >
+                <Award className={`w-14 h-14 mx-auto ${faResult.passed ? 'text-emerald-400' : 'text-rose-400'}`} />
+                <h3 className="text-xl font-extrabold text-white">
+                  {faResult.passed ? 'Congratulations! You Passed the Final Assessment!' : 'Assessment Attempt Recorded'}
+                </h3>
+                <p className="text-xs text-slate-200">
+                  Final Examination Score: <strong className="text-lg text-white">{faResult.score}%</strong> (Passing benchmark: {course.finalAssessment.passingPercentage}%)
+                </p>
+                {faResult.passed && (
+                  <p className="text-xs text-emerald-300 pt-1 font-semibold">
+                    Your official TREDA Certificate of Competency has been unlocked and generated in the Certification tab!
+                  </p>
+                )}
+              </div>
+
+              <div className="flex justify-center gap-3">
+                <button
+                  onClick={() => {
+                    setFaSubmitted(false);
+                    setFaAnswers({});
+                  }}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold hover:bg-slate-700 cursor-pointer"
+                >
+                  Retake Assessment
+                </button>
+                {faResult.passed && (
+                  <button
+                    onClick={() => setLearningTab('certificate')}
+                    className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer"
+                  >
+                    View Official Certificate →
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {course.finalAssessment.questions.map((q, qIndex) => {
+                const chosen = faAnswers[q.id];
+                return (
+                  <div
+                    key={q.id}
+                    className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3"
+                  >
+                    <h4 className="text-xs sm:text-sm font-semibold text-white">
+                      Question {qIndex + 1}: {q.question}
+                    </h4>
+
+                    <div className="space-y-2">
+                      {q.options.map((option, optIdx) => {
+                        const isSelected = chosen === optIdx;
+                        return (
+                          <button
+                            key={optIdx}
+                            onClick={() => setFaAnswers((prev) => ({ ...prev, [q.id]: optIdx }))}
+                            className={`w-full p-3 rounded-xl border text-left text-xs transition-all cursor-pointer flex items-center justify-between ${
+                              isSelected
+                                ? 'bg-teal-950 border-teal-500 text-white font-medium ring-1 ring-teal-500'
+                                : 'bg-slate-950 hover:bg-slate-850 border-slate-850 text-slate-300'
+                            }`}
+                          >
+                            <span>
+                              <strong className="mr-2">{String.fromCharCode(65 + optIdx)}.</strong>
+                              {option}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-between">
+                <span className="text-xs text-slate-400">
+                  Answered {Object.keys(faAnswers).length} of {course.finalAssessment.questions.length} questions
+                </span>
+                <button
+                  onClick={handleScoreFinalAssessment}
+                  disabled={Object.keys(faAnswers).length === 0}
+                  className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer transition-colors shadow"
+                >
+                  Submit Final Assessment
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: COURSE FEEDBACK */}
+      {learningTab === 'feedback' && (
+        <div className="max-w-2xl mx-auto space-y-6">
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-2 text-center">
+            <h3 className="text-base font-bold text-white">Course Feedback & Quality Evaluation</h3>
+            <p className="text-xs text-slate-400">
+              Help TREDA Academic Directorate maintain institutional excellence in mental health instruction.
+            </p>
+          </div>
+
+          {feedbackSubmittedSuccess ? (
+            <div className="p-8 rounded-2xl bg-emerald-950/40 border border-emerald-700 text-center space-y-3">
+              <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
+              <h4 className="text-base font-bold text-white">Thank You for Your Evaluation!</h4>
+              <p className="text-xs text-emerald-300">
+                Your feedback has been submitted to the TREDA Curriculum Quality Assurance Board.
+              </p>
+            </div>
+          ) : (
+            <form onSubmit={handleSendFeedback} className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5 text-xs">
+              {[
+                { key: 'overall', label: '1. Overall Course Quality & Relevance' },
+                { key: 'content', label: '2. Scientific & Clinical Content Rigor' },
+                { key: 'video', label: '3. Video Lecture & Audio Clarity' },
+                { key: 'trainer', label: '4. Faculty Effectiveness & Empathy' },
+                { key: 'experience', label: '5. Overall Learning Platform Experience' },
+              ].map(({ key, label }) => (
+                <div key={key} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-850">
+                  <span className="font-semibold text-slate-200">{label}</span>
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        type="button"
+                        key={star}
+                        onClick={() =>
+                          setFeedbackRatings((prev) => ({ ...prev, [key]: star }))
+                        }
+                        className="p-1 cursor-pointer"
+                      >
+                        <Star
+                          className={`w-5 h-5 ${
+                            star <= feedbackRatings[key as keyof typeof feedbackRatings]
+                              ? 'text-amber-400 fill-amber-400'
+                              : 'text-slate-700'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">
+                  Qualitative Suggestions for Future Curriculum Improvement:
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  placeholder="Share recommendations regarding case scenarios, assignments, or additional topics..."
+                  value={feedbackSuggestions}
+                  onChange={(e) => setFeedbackSuggestions(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-teal-500"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors shadow"
+              >
+                Submit Course Evaluation
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* TAB 6: COURSE CERTIFICATION */}
+      {learningTab === 'certificate' && (
+        <div className="space-y-6">
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 text-center space-y-2">
+            <h3 className="text-base font-bold text-white">Official Certificate of Competence</h3>
+            <p className="text-xs text-slate-400">
+              Verified qualification issued upon satisfaction of clinical assessment standards.
+            </p>
+          </div>
+
+          {earnedCertificate || faResult?.passed ? (
+            /* Render Authentic Certificate Canvas */
+            <div className="max-w-2xl mx-auto rounded-3xl bg-slate-950 border-4 border-double border-teal-600/70 p-8 sm:p-12 text-center shadow-2xl relative">
+              <span className="text-[11px] font-mono uppercase tracking-widest text-teal-400 font-bold block mb-1">
+                TRAINING AND RESEARCH DEVELOPMENT ASSOCIATION (TREDA), BANGALORE
+              </span>
+              <span className="text-[10px] text-slate-400 tracking-wider block mb-6">
+                DEPARTMENT OF PSYCHOSOCIAL REHABILITATION & CLINICAL ADDICTION STUDIES
+              </span>
+
+              <h2 className="text-xl sm:text-2xl font-serif font-extrabold text-white uppercase tracking-wider mb-2">
+                Certificate of Competence
+              </h2>
+              <p className="text-xs text-slate-400 mb-6">
+                This is to certify that
+              </p>
+
+              <h3 className="text-2xl sm:text-3xl font-serif font-bold text-teal-300 underline decoration-teal-500 underline-offset-8 mb-6">
+                {userProfile.name}
+              </h3>
+
+              <p className="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed mb-6">
+                has successfully fulfilled all curricular requirements, clinical case analyses, interactive supervision sessions, and comprehensive examinations for
+              </p>
+
+              <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 text-sm sm:text-base font-bold text-white mb-6">
+                {course.title}
+              </div>
+
+              <div className="grid grid-cols-2 gap-6 pt-6 border-t border-slate-800 text-left text-xs">
+                <div>
+                  <span className="block text-[10px] uppercase font-bold text-slate-500">Certificate ID</span>
+                  <span className="font-mono text-slate-200">{earnedCertificate?.certificateNumber || 'CERT-TREDA-ADD-8821'}</span>
+                  <span className="block text-[10px] text-teal-400 mt-1">Verification: Valid</span>
+                </div>
+                <div className="text-right">
+                  <span className="block text-[10px] uppercase font-bold text-slate-500">Date of Award</span>
+                  <span className="text-slate-200">{earnedCertificate?.issueDate || '01 Nov 2026'}</span>
+                  <span className="block text-[10px] text-slate-400 mt-1">Directorate Seal Applied</span>
+                </div>
+              </div>
+
+              <div className="mt-8 flex justify-center gap-3">
+                <button
+                  onClick={() => alert(`Printing official certificate for "${userProfile.name}" - ${course.title} (PDF)`)}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer shadow-lg"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Official Certificate (PDF)</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="p-10 rounded-2xl bg-slate-900 border border-slate-800 text-center max-w-md mx-auto space-y-3">
+              <Award className="w-12 h-12 text-slate-600 mx-auto" />
+              <h4 className="text-base font-bold text-white">Certificate Locked</h4>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                You must complete all 5 modules and score at least <strong>70%</strong> on the Final Assessment to unlock your official certificate.
+              </p>
+              <button
+                onClick={() => setLearningTab('final-assessment')}
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                Go to Final Assessment
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
