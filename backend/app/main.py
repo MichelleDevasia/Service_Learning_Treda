@@ -1,0 +1,39 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.v1.admin_users import router as admin_users_router
+from app.api.v1.auth import router as auth_router
+from app.api.v1.oauth import router as oauth_router
+from app.core.config import get_settings
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version="1.0.0",
+        docs_url="/docs" if not settings.is_production else None,
+        redoc_url=None,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-CSRF-Token"],
+    )
+
+    @app.get("/health", tags=["Health"])
+    def health_check():
+        return {"status": "ok", "environment": settings.ENVIRONMENT}
+
+    app.include_router(auth_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(oauth_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(admin_users_router, prefix=settings.API_V1_PREFIX)
+
+    return app
+
+
+app = create_app()
