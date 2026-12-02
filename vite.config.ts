@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  cacheDir: 'node_modules/.vite-portal',
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,

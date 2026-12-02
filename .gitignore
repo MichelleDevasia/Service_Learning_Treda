@@ -7,10 +7,34 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
+# Dependencies
+node_modules/
+
+# Production build outputs
+dist/
+dist-admin/
+dist-ssr/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+.env.production
+.env.development
+backend/.env
+!.env.example
+!backend/.env.example
+
+# Python & Backend artifacts
+backend/.venv/
+backend/dev_emails/
+__pycache__/
+*.py[cod]
+*.sqlite3
+.pytest_cache/
+
+# TypeScript incremental build cache
+*.tsbuildinfo
 
 # Editor directories and files
 .vscode/*

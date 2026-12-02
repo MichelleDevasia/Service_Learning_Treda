@@ -8,6 +8,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   root: path.resolve(__dirname, 'admin'),
+  envDir: __dirname,
+  cacheDir: path.resolve(__dirname, 'node_modules/.vite-admin'),
   plugins: [react(), tailwindcss()],
   server: {
     port: 5174,
