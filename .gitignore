@@ -15,15 +15,13 @@ dist/
 dist-admin/
 dist-ssr/
 
-# Environment files
+# Environment files (ignore all .env* files except .env.example templates)
 .env
-.env.local
-.env.*.local
-.env.production
-.env.development
-backend/.env
+.env.*
+**/.env
+**/.env.*
 !.env.example
-!backend/.env.example
+!**/.env.example
 
 # Python & Backend artifacts
 backend/.venv/
