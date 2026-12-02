@@ -8,6 +8,7 @@ export const AuthCallbackPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const code = searchParams.get('code');
+  const stateParam = searchParams.get('state');
   const errorParam = searchParams.get('error');
 
   const [status, setStatus] = useState<'processing' | 'success' | 'error'>('processing');
@@ -28,7 +29,7 @@ export const AuthCallbackPage: React.FC = () => {
 
     const processOAuth = async () => {
       try {
-        const response = await authService.handleGoogleCallback(code);
+        const response = await authService.handleGoogleCallback(code, stateParam);
         if (response.success && response.user) {
           setStatus('success');
           setStatusText('Authentication verified. Redirecting to your dashboard...');
@@ -49,7 +50,7 @@ export const AuthCallbackPage: React.FC = () => {
     };
 
     processOAuth();
-  }, [code, errorParam, navigate]);
+  }, [code, stateParam, errorParam, navigate]);
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-[#0b1219] text-slate-100 p-4">

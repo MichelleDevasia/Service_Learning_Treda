@@ -154,21 +154,23 @@ export const AdminLoginForm: React.FC = () => {
         Sign In as Administrator
       </Button>
 
-      {/* Evaluation helper accordion */}
-      <div className="pt-2 text-center">
-        <button
-          type="button"
-          onClick={() => {
-            setUsername('user123');
-            setPassword('usertest123');
-            setFieldErrors({});
-          }}
-          className="text-[11px] text-slate-500 hover:text-slate-300 transition-colors cursor-pointer select-none"
-          title="Click to fill test credentials"
-        >
-          Demo credential: <code className="text-emerald-400 font-mono underline decoration-dotted">user123</code> / <code className="text-emerald-400 font-mono underline decoration-dotted">usertest123</code> (click to fill)
-        </button>
-      </div>
+      {/* Evaluation helper (local development mock mode only) */}
+      {import.meta.env.DEV && authService.isMockModeAllowed() && (
+        <div className="pt-2 text-center">
+          <button
+            type="button"
+            onClick={() => {
+              setUsername('user123');
+              setPassword('usertest123');
+              setFieldErrors({});
+            }}
+            className="text-[11px] text-slate-500 hover:text-slate-300 transition-colors cursor-pointer select-none"
+            title="Click to fill test credentials"
+          >
+            Demo credential: <code className="text-emerald-400 font-mono underline decoration-dotted">user123</code> / <code className="text-emerald-400 font-mono underline decoration-dotted">usertest123</code> (click to fill)
+          </button>
+        </div>
+      )}
     </form>
   );
 };

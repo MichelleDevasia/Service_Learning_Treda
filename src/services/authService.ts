@@ -11,24 +11,31 @@ import type {
 
 /**
  * TREDA Educational Portal - Authentication Service
- * 
- * BACKEND API SPECIFICATION CONTRACT:
- * - POST /api/auth/login/admin      -> { username, password, captchaToken }
- * - POST /api/auth/login/user       -> { usernameOrEmail, password, captchaToken }
- * - POST /api/auth/login/student    -> { studentIdOrUsername, password, captchaToken }
- * - POST /api/auth/register         -> RegisterPayload
- * - POST /api/auth/forgot-password  -> { emailOrUsername, captchaToken }
- * - POST /api/auth/oauth/google     -> { authCode }
- * - POST /api/auth/verify-captcha   -> { captchaToken }
- * - GET  /api/auth/me               -> Headers: { Authorization: 'Bearer <token>' }
- * - POST /api/auth/logout           -> Headers: { Authorization: 'Bearer <token>' }
+ *
+ * Connects to the shared FastAPI backend (/api/v1/auth/*) with HttpOnly cookie sessions
+ * and CSRF protection when VITE_API_BASE_URL is configured.
+ * Falls back to local mock simulation only when VITE_API_BASE_URL is empty.
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const IS_PRODUCTION = import.meta.env.PROD;
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const SESSION_TOKEN_KEY = 'treda_auth_token';
 const SESSION_USER_KEY = 'treda_auth_user';
+const CSRF_COOKIE_NAME = 'treda_csrf_token';
 
-// In-memory registered user storage for development session
+const PROD_CONFIG_ERROR =
+  'Authentication service is not configured for production (VITE_API_BASE_URL is missing). Please contact your system administrator.';
+
+function readCookie(name: string): string | null {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+// In-memory user cache when using HttpOnly cookie sessions (never stored in localStorage)
+let inMemoryUser: UserProfile | null = null;
+let inMemoryCsrfToken: string | null = null;
+
+// In-memory registered user storage for local mock mode only
 const mockRegisteredUsers: Map<string, { user: UserProfile; passwordHash: string }> = new Map([
   [
     'learner@treda.org',
@@ -47,67 +54,81 @@ const mockRegisteredUsers: Map<string, { user: UserProfile; passwordHash: string
 ]);
 
 class AuthService {
-  /**
-   * Helper to perform real backend request if API_BASE_URL is active
-   */
-  private async request<T>(endpoint: string, options: RequestInit): Promise<T> {
-    const token = this.getToken();
+  isBackendConfigured(): boolean {
+    return Boolean(API_BASE_URL);
+  }
+
+  isMockModeAllowed(): boolean {
+    return !IS_PRODUCTION && !API_BASE_URL;
+  }
+
+  private ensureBackendOrDevMock(): void {
+    if (IS_PRODUCTION && !API_BASE_URL) {
+      throw new Error(PROD_CONFIG_ERROR);
+    }
+  }
+
+  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
       ...(options.headers as Record<string, string>),
     };
 
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+    if (!(options.body instanceof FormData) && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    const method = (options.method || 'GET').toUpperCase();
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      const csrf = inMemoryCsrfToken || readCookie(CSRF_COOKIE_NAME);
+      if (csrf) {
+        headers['X-CSRF-Token'] = csrf;
+      }
     }
 
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       ...options,
       headers,
+      credentials: 'include',
     });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.message || `Request failed with status ${response.status}`);
+      const msg = errorData.detail || errorData.message || `Request failed with status ${response.status}`;
+      throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
 
     return response.json();
   }
 
-  /**
-   * ADMIN LOGIN FLOW
-   * Backed by role-based backend authorization.
-   * No self-registration or Google OAuth allowed for admins.
-   */
   async loginAdmin(credentials: AdminLoginCredentials): Promise<AuthResponse> {
+    this.ensureBackendOrDevMock();
     if (!credentials.captchaToken) {
       throw new Error('Please complete the CAPTCHA verification to proceed.');
     }
 
     if (API_BASE_URL) {
-      try {
-        const result = await this.request<AuthResponse>('/api/auth/login/admin', {
-          method: 'POST',
-          body: JSON.stringify(credentials),
-        });
-        if (result.user?.role !== 'admin') {
-          throw new Error('Access denied: The authenticated account is not provisioned as an Administrator.');
-        }
-        this.saveSession(result);
-        return result;
-      } catch (err) {
-        throw new Error(err instanceof Error ? err.message : 'Admin authentication failed.');
+      const result = await this.request<AuthResponse & { csrfToken?: string }>('/api/v1/auth/login/admin', {
+        method: 'POST',
+        body: JSON.stringify(credentials),
+      });
+      if (result.user?.role !== 'admin') {
+        throw new Error('Access denied: The authenticated account is not provisioned as an Administrator.');
       }
+      this.applyBackendSession(result);
+      return result;
     }
 
-    // Development fallback mock with verification simulation
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    if (import.meta.env.PROD || API_BASE_URL) {
+      throw new Error(PROD_CONFIG_ERROR);
+    }
 
+    await new Promise((resolve) => setTimeout(resolve, 800));
     const sanitizedUser = credentials.username.trim().toLowerCase();
-    // Default authorized admin credentials for testing
-    if (((sanitizedUser === 'admin' || sanitizedUser === 'treda_admin' || sanitizedUser === 'admin@treda.org') &&
+    if (
+      ((sanitizedUser === 'admin' || sanitizedUser === 'treda_admin' || sanitizedUser === 'admin@treda.org') &&
         credentials.password === 'Admin@Treda2026') ||
-        (sanitizedUser === 'user123' && credentials.password === 'usertest123')) {
+      (sanitizedUser === 'user123' && credentials.password === 'usertest123')
+    ) {
       const mockResult: AuthResponse = {
         success: true,
         token: `treda_jwt_admin_${Date.now()}_secure`,
@@ -123,47 +144,39 @@ class AuthService {
         message: 'Administrator authentication successful.',
         expiresIn: 3600 * 8,
       };
-      this.saveSession(mockResult);
+      this.saveMockSession(mockResult);
       return mockResult;
     }
-
-    // Invalid credentials or role mismatch
-    if (sanitizedUser.includes('student')) {
-      throw new Error('Unauthorized role: This account is not an Administrator.');
-    }
-    throw new Error('Invalid Administrator username or password. Please verify your credentials or contact TREDA IT Support.');
+    throw new Error('Invalid Administrator username or password.');
   }
 
-  /**
-   * GENERAL USER LOGIN FLOW
-   * Open to prospective students, counsellors, general public, and social workers.
-   */
   async loginUser(credentials: UserLoginCredentials): Promise<AuthResponse> {
+    this.ensureBackendOrDevMock();
     if (!credentials.captchaToken) {
       throw new Error('Please complete the CAPTCHA verification to proceed.');
     }
 
     if (API_BASE_URL) {
-      try {
-        const result = await this.request<AuthResponse>('/api/auth/login/user', {
-          method: 'POST',
-          body: JSON.stringify(credentials),
-        });
-        this.saveSession(result);
-        return result;
-      } catch (err) {
-        throw new Error(err instanceof Error ? err.message : 'User authentication failed.');
-      }
+      const result = await this.request<AuthResponse & { csrfToken?: string }>('/api/v1/auth/login/user', {
+        method: 'POST',
+        body: JSON.stringify(credentials),
+      });
+      this.applyBackendSession(result);
+      return result;
+    }
+
+    if (import.meta.env.PROD || API_BASE_URL) {
+      throw new Error(PROD_CONFIG_ERROR);
     }
 
     await new Promise((resolve) => setTimeout(resolve, 800));
-
     const identifier = credentials.usernameOrEmail.trim().toLowerCase();
 
-    // Check newly registered users in development session
     for (const [emailKey, stored] of mockRegisteredUsers.entries()) {
-      if ((identifier === emailKey.toLowerCase() || identifier === stored.user.username.toLowerCase()) &&
-          credentials.password === stored.passwordHash) {
+      if (
+        (identifier === emailKey.toLowerCase() || identifier === stored.user.username.toLowerCase()) &&
+        credentials.password === stored.passwordHash
+      ) {
         const mockResult: AuthResponse = {
           success: true,
           token: `treda_jwt_user_${Date.now()}_secure`,
@@ -171,15 +184,16 @@ class AuthService {
           message: 'User authentication successful.',
           expiresIn: 3600 * 24,
         };
-        this.saveSession(mockResult);
+        this.saveMockSession(mockResult);
         return mockResult;
       }
     }
 
-    // Pre-configured evaluation credential
-    if (((identifier === 'user' || identifier === 'learner@treda.org' || identifier === 'anita_s') &&
+    if (
+      ((identifier === 'user' || identifier === 'learner@treda.org' || identifier === 'anita_s') &&
         credentials.password === 'Learner@2026') ||
-        (identifier === 'user123' && credentials.password === 'usertest123')) {
+      (identifier === 'user123' && credentials.password === 'usertest123')
+    ) {
       const mockResult: AuthResponse = {
         success: true,
         token: `treda_jwt_user_${Date.now()}_secure`,
@@ -199,47 +213,43 @@ class AuthService {
         message: 'Welcome back to TREDA Educational Portal.',
         expiresIn: 3600 * 24,
       };
-      this.saveSession(mockResult);
+      this.saveMockSession(mockResult);
       return mockResult;
     }
 
     throw new Error('Invalid email/username or password. If you are new, please click "Create an account".');
   }
 
-  /**
-   * STUDENT LOGIN FLOW
-   * Open to students enrolled via affiliated universities (e.g. MLCU) or colleges.
-   * Credentials issued by respective institutions.
-   */
   async loginStudent(credentials: StudentLoginCredentials): Promise<AuthResponse> {
+    this.ensureBackendOrDevMock();
     if (!credentials.captchaToken) {
       throw new Error('Please complete the CAPTCHA verification to proceed.');
     }
 
     if (API_BASE_URL) {
-      try {
-        const result = await this.request<AuthResponse>('/api/auth/login/student', {
-          method: 'POST',
-          body: JSON.stringify(credentials),
-        });
-        if (result.user?.role !== 'student') {
-          throw new Error('Access denied: The authenticated account is not registered as an active student.');
-        }
-        this.saveSession(result);
-        return result;
-      } catch (err) {
-        throw new Error(err instanceof Error ? err.message : 'Student authentication failed.');
+      const result = await this.request<AuthResponse & { csrfToken?: string }>('/api/v1/auth/login/student', {
+        method: 'POST',
+        body: JSON.stringify(credentials),
+      });
+      if (result.user?.role !== 'student') {
+        throw new Error('Access denied: The authenticated account is not registered as an active student.');
       }
+      this.applyBackendSession(result);
+      return result;
+    }
+
+    if (import.meta.env.PROD || API_BASE_URL) {
+      throw new Error(PROD_CONFIG_ERROR);
     }
 
     await new Promise((resolve) => setTimeout(resolve, 800));
-
     const idInput = credentials.studentIdOrUsername.trim().toUpperCase();
 
-    // Default student evaluation credential
-    if (((idInput === 'STUDENT' || idInput === 'TREDA-STU-2026-08' || idInput === 'STU2026') &&
+    if (
+      ((idInput === 'STUDENT' || idInput === 'TREDA-STU-2026-08' || idInput === 'STU2026') &&
         credentials.password === 'Student@2026') ||
-        (idInput === 'USER123' && credentials.password === 'usertest123')) {
+      (idInput === 'USER123' && credentials.password === 'usertest123')
+    ) {
       const mockResult: AuthResponse = {
         success: true,
         token: `treda_jwt_student_${Date.now()}_secure`,
@@ -261,44 +271,37 @@ class AuthService {
         message: 'Student authentication successful.',
         expiresIn: 3600 * 12,
       };
-      this.saveSession(mockResult);
+      this.saveMockSession(mockResult);
       return mockResult;
     }
 
     throw new Error('Invalid Student ID or password. Student credentials are provided by your academic institution.');
   }
 
-  /**
-   * GENERAL USER REGISTRATION
-   * Assigns default 'user' role only. Does not grant student or admin status.
-   */
   async register(payload: RegisterPayload): Promise<AuthResponse> {
+    this.ensureBackendOrDevMock();
     if (!payload.termsAccepted) {
       throw new Error('You must accept the Terms of Service and Privacy Policy to create an account.');
     }
-
     if (payload.password !== payload.confirmPassword) {
       throw new Error('Password and confirm password do not match.');
     }
-
     if (!payload.captchaToken) {
       throw new Error('Please complete the CAPTCHA verification.');
     }
 
     if (API_BASE_URL) {
-      try {
-        const result = await this.request<AuthResponse>('/api/auth/register', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        return result;
-      } catch (err) {
-        throw new Error(err instanceof Error ? err.message : 'Registration failed.');
-      }
+      return this.request<AuthResponse>('/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    }
+
+    if (import.meta.env.PROD || API_BASE_URL) {
+      throw new Error(PROD_CONFIG_ERROR);
     }
 
     await new Promise((resolve) => setTimeout(resolve, 900));
-
     const emailKey = payload.email.trim().toLowerCase();
     if (mockRegisteredUsers.has(emailKey)) {
       throw new Error('An account with this email address already exists. Please sign in instead.');
@@ -312,11 +315,7 @@ class AuthService {
       role: 'user',
       isEmailVerified: false,
     };
-
-    mockRegisteredUsers.set(emailKey, {
-      user: newUser,
-      passwordHash: payload.password,
-    });
+    mockRegisteredUsers.set(emailKey, { user: newUser, passwordHash: payload.password });
 
     return {
       success: true,
@@ -325,50 +324,104 @@ class AuthService {
     };
   }
 
-  /**
-   * FORGOT PASSWORD REQUEST
-   */
   async forgotPassword(payload: ForgotPasswordPayload): Promise<{ success: boolean; message: string }> {
+    this.ensureBackendOrDevMock();
     if (!payload.captchaToken) {
       throw new Error('Please complete the CAPTCHA verification.');
     }
 
     if (API_BASE_URL) {
-      return this.request<{ success: boolean; message: string }>('/api/auth/forgot-password', {
+      return this.request<{ success: boolean; message: string }>('/api/v1/auth/forgot-password', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    if (import.meta.env.PROD || API_BASE_URL) {
+      throw new Error(PROD_CONFIG_ERROR);
+    }
 
+    await new Promise((resolve) => setTimeout(resolve, 800));
     return {
       success: true,
       message: `Password reset instructions have been dispatched to the email on record for "${payload.emailOrUsername}". Please check your inbox within 10 minutes.`,
     };
   }
 
-  /**
-   * GOOGLE OAUTH EXCHANGE
-   */
-  async handleGoogleCallback(authCode: string): Promise<AuthResponse> {
+  async verifyEmail(token: string): Promise<AuthResponse> {
+    if (!API_BASE_URL) {
+      throw new Error('Backend API is not configured.');
+    }
+    return this.request<AuthResponse>('/api/v1/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  }
+
+  async activateAccount(token: string, password: string, confirmPassword: string): Promise<AuthResponse> {
+    if (!API_BASE_URL) {
+      throw new Error('Backend API is not configured.');
+    }
+    return this.request<AuthResponse>('/api/v1/auth/activate-account', {
+      method: 'POST',
+      body: JSON.stringify({ token, password, confirmPassword }),
+    });
+  }
+
+  async resetPassword(token: string, newPassword: string, confirmPassword: string): Promise<{ success: boolean; message: string }> {
+    if (!API_BASE_URL) {
+      throw new Error('Backend API is not configured.');
+    }
+    return this.request<{ success: boolean; message: string }>('/api/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword, confirmPassword }),
+    });
+  }
+
+  async handleGoogleCallback(authCode: string, state?: string | null): Promise<AuthResponse> {
     if (API_BASE_URL) {
-      const result = await this.request<AuthResponse>('/api/auth/oauth/google', {
+      const result = await this.request<AuthResponse & { csrfToken?: string }>('/api/v1/auth/google/callback', {
         method: 'POST',
-        body: JSON.stringify({ code: authCode }),
+        body: JSON.stringify({ code: authCode, state: state || undefined }),
       });
-      this.saveSession(result);
+      this.applyBackendSession(result);
       return result;
     }
 
     throw new Error('Google OAuth backend integration endpoint is pending server credentials.');
   }
 
-  /**
-   * SESSION MANAGEMENT
-   * Stored in sessionStorage for strict session isolation.
-   */
-  private saveSession(auth: AuthResponse): void {
+  async refreshSession(): Promise<UserProfile | null> {
+    if (IS_PRODUCTION && !API_BASE_URL) {
+      return null;
+    }
+    if (!API_BASE_URL) {
+      return this.getCurrentUser();
+    }
+    try {
+      const result = await this.request<AuthResponse & { csrfToken?: string }>('/api/v1/auth/me', {
+        method: 'GET',
+      });
+      if (result.success && result.user) {
+        this.applyBackendSession(result);
+        return result.user;
+      }
+      return null;
+    } catch {
+      inMemoryUser = null;
+      inMemoryCsrfToken = null;
+      return null;
+    }
+  }
+
+  private applyBackendSession(auth: AuthResponse & { csrfToken?: string }): void {
+    inMemoryUser = auth.user || null;
+    if (auth.csrfToken) {
+      inMemoryCsrfToken = auth.csrfToken;
+    }
+  }
+
+  private saveMockSession(auth: AuthResponse): void {
     if (auth.token) {
       sessionStorage.setItem(SESSION_TOKEN_KEY, auth.token);
     }
@@ -378,10 +431,13 @@ class AuthService {
   }
 
   getToken(): string | null {
-    return sessionStorage.getItem(SESSION_TOKEN_KEY);
+    return API_BASE_URL || IS_PRODUCTION ? null : sessionStorage.getItem(SESSION_TOKEN_KEY);
   }
 
   getCurrentUser(): UserProfile | null {
+    if (API_BASE_URL || IS_PRODUCTION) {
+      return inMemoryUser;
+    }
     const raw = sessionStorage.getItem(SESSION_USER_KEY);
     if (!raw) return null;
     try {
@@ -392,6 +448,9 @@ class AuthService {
   }
 
   isAuthenticated(): boolean {
+    if (API_BASE_URL || IS_PRODUCTION) {
+      return !!inMemoryUser;
+    }
     return !!this.getToken() && !!this.getCurrentUser();
   }
 
@@ -400,7 +459,17 @@ class AuthService {
     return user?.role === role;
   }
 
-  logout(): void {
+  async logout(): Promise<void> {
+    if (API_BASE_URL) {
+      try {
+        await this.request('/api/v1/auth/logout', { method: 'POST' });
+      } catch {
+        // Ignore network errors on logout and clear in-memory state
+      }
+      inMemoryUser = null;
+      inMemoryCsrfToken = null;
+      return;
+    }
     sessionStorage.removeItem(SESSION_TOKEN_KEY);
     sessionStorage.removeItem(SESSION_USER_KEY);
   }

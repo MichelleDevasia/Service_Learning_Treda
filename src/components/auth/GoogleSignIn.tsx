@@ -10,11 +10,16 @@ export const GoogleSignIn: React.FC<GoogleSignInProps> = ({ disabled = false }) 
   const [showConfigNotice, setShowConfigNotice] = useState(false);
 
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-  const redirectUri = `${window.location.origin}/auth/callback/google`;
+  const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+  const redirectUri = import.meta.env.VITE_GOOGLE_CALLBACK_URL || `${window.location.origin}/auth/callback/google`;
 
   const handleGoogleClick = () => {
+    if (apiBaseUrl) {
+      window.location.href = `${apiBaseUrl}/api/v1/auth/google/login`;
+      return;
+    }
     if (googleClientId) {
-      // Construct official Google OAuth 2.0 authorization URL
+      // Fallback direct OAuth URL when running without backend
       const oauthUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
       oauthUrl.searchParams.set('client_id', googleClientId);
       oauthUrl.searchParams.set('redirect_uri', redirectUri);
@@ -24,7 +29,6 @@ export const GoogleSignIn: React.FC<GoogleSignInProps> = ({ disabled = false }) 
       oauthUrl.searchParams.set('prompt', 'consent');
       window.location.href = oauthUrl.toString();
     } else {
-      // Configuration notice for administrator / developer
       setShowConfigNotice(true);
     }
   };
