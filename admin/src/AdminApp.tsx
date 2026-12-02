@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { adminAuthService } from './services/adminAuthService';
 import { AdminLoginPage } from './pages/AdminLoginPage';
+import { AdminActivateAccountPage } from './pages/AdminActivateAccountPage';
+import { AdminResetPasswordPage } from './pages/AdminResetPasswordPage';
 import { AdminLayout } from './components/layout/AdminLayout';
 import type { AdminSection } from './components/layout/AdminSidebar';
 import { AdminDashboardOverview } from './pages/AdminDashboardOverview';
@@ -13,25 +15,65 @@ import { UserManagerCMS } from './pages/users/UserManagerCMS';
 import { AuditLogsCMS } from './pages/users/AuditLogsCMS';
 
 export const AdminApp: React.FC = () => {
+  const [currentPath, setCurrentPath] = useState<string>(() => window.location.pathname);
+  const [isCheckingSession, setIsCheckingSession] = useState<boolean>(() =>
+    adminAuthService.isBackendConfigured() &&
+    !['/activate-account', '/reset-password'].includes(window.location.pathname)
+  );
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
     adminAuthService.isAuthenticated()
   );
   const [currentSection, setCurrentSection] = useState<AdminSection>('dashboard');
 
+  const navigateToLogin = () => {
+    window.history.replaceState({}, '', '/');
+    setCurrentPath('/');
+  };
+
   useEffect(() => {
-    // Check initial auth state
-    setIsAuthenticated(adminAuthService.isAuthenticated());
-  }, []);
+    if (['/activate-account', '/reset-password'].includes(currentPath)) {
+      return;
+    }
+    if (!adminAuthService.isBackendConfigured()) {
+      setIsAuthenticated(adminAuthService.isAuthenticated());
+      return;
+    }
+    let mounted = true;
+    adminAuthService.refreshSession().then((adminUser) => {
+      if (!mounted) return;
+      setIsAuthenticated(!!adminUser);
+      setIsCheckingSession(false);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [currentPath]);
 
   const handleLoginSuccess = () => {
     setIsAuthenticated(true);
     setCurrentSection('dashboard');
   };
 
-  const handleLogout = () => {
-    adminAuthService.logout();
+  const handleLogout = async () => {
+    await adminAuthService.logout();
     setIsAuthenticated(false);
   };
+
+  if (currentPath === '/activate-account') {
+    return <AdminActivateAccountPage onReturnToLogin={navigateToLogin} />;
+  }
+
+  if (currentPath === '/reset-password') {
+    return <AdminResetPasswordPage onReturnToLogin={navigateToLogin} />;
+  }
+
+  if (isCheckingSession) {
+    return (
+      <div className="min-h-screen bg-[#070d14] text-slate-300 flex items-center justify-center text-sm">
+        Verifying administrator session...
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     return <AdminLoginPage onLoginSuccess={handleLoginSuccess} />;
@@ -56,4 +98,3 @@ export const AdminApp: React.FC = () => {
     </AdminLayout>
   );
 };
-

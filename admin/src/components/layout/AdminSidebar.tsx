@@ -149,7 +149,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       {/* System Build Information Footer */}
       <div className="p-3 border-t border-slate-800 text-[11px] text-slate-500 bg-slate-900/30">
         <div className="flex items-center justify-between">
-          <span>Port 5174 (Admin)</span>
+          <span>{import.meta.env.DEV ? 'Port 5174 (Admin)' : 'Admin Platform'}</span>
           <span className="text-emerald-400 font-mono">v1.0-preview</span>
         </div>
         <div className="text-[10px] text-slate-600 mt-1">

@@ -197,32 +197,34 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onLoginSuccess }
               Sign In to Admin Console
             </AdminButton>
 
-            {/* Demo Credential Fillers */}
-            <div className="pt-2 text-center space-y-1">
-              <p className="text-[11px] text-slate-500">Demo Administrative Evaluation Credentials:</p>
-              <div className="flex items-center justify-center gap-2 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUsername('user123');
-                    setPassword('usertest123');
-                  }}
-                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono transition-colors cursor-pointer border border-slate-700"
-                >
-                  user123 / usertest123
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUsername('admin');
-                    setPassword('Admin@Treda2026');
-                  }}
-                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono transition-colors cursor-pointer border border-slate-700"
-                >
-                  admin / Admin@Treda2026
-                </button>
+            {/* Demo Credential Fillers (local development mock mode only) */}
+            {import.meta.env.DEV && adminAuthService.isMockModeAllowed() && (
+              <div className="pt-2 text-center space-y-1">
+                <p className="text-[11px] text-slate-500">Demo Administrative Evaluation Credentials:</p>
+                <div className="flex items-center justify-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUsername('user123');
+                      setPassword('usertest123');
+                    }}
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono transition-colors cursor-pointer border border-slate-700"
+                  >
+                    user123 / usertest123
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUsername('admin');
+                      setPassword('Admin@Treda2026');
+                    }}
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono transition-colors cursor-pointer border border-slate-700"
+                  >
+                    admin / Admin@Treda2026
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </form>
         </div>
 

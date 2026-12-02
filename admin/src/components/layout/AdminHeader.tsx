@@ -10,6 +10,7 @@ interface AdminHeaderProps {
 
 export const AdminHeader: React.FC<AdminHeaderProps> = ({ onLogout, activeSectionTitle = 'Console' }) => {
   const currentAdmin = adminAuthService.getCurrentAdmin();
+  const portalUrl = import.meta.env.VITE_PORTAL_URL || 'http://localhost:5173';
 
   return (
     <header className="h-16 bg-slate-900/90 border-b border-slate-800 sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between backdrop-blur-md">
@@ -50,7 +51,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onLogout, activeSectio
       <div className="flex items-center gap-3">
         {/* Quick link to Educational Portal */}
         <a
-          href="http://localhost:5173/"
+          href={portalUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors"

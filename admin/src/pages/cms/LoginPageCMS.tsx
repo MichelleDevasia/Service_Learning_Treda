@@ -19,6 +19,9 @@ export const LoginPageCMS: React.FC = () => {
   const [previewMode, setPreviewMode] = useState<'editor' | 'split'>('split');
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
+  const portalBaseUrl = (import.meta.env.VITE_PORTAL_URL || 'http://localhost:5173').replace(/\/$/, '');
+  const portalLoginUrl = `${portalBaseUrl}/login`;
+
   const handleChange = (field: keyof CMSLoginPageConfig, value: string) => {
     setConfig((prev) => ({ ...prev, [field]: value }));
   };
@@ -143,7 +146,7 @@ export const LoginPageCMS: React.FC = () => {
         </div>
 
         <a
-          href="http://localhost:5173/login"
+          href={portalLoginUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="text-xs text-amber-400 hover:text-amber-300 flex items-center gap-1"
@@ -369,7 +372,7 @@ export const LoginPageCMS: React.FC = () => {
                 <Eye className="w-3.5 h-3.5" />
                 <span>Live Rendering Preview (Educational Portal)</span>
               </span>
-              <span className="text-[11px] font-mono text-slate-500">http://localhost:5173/login</span>
+              <span className="text-[11px] font-mono text-slate-500">{portalLoginUrl}</span>
             </div>
 
             {/* Mock Portal Preview Card */}

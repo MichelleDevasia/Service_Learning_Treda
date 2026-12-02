@@ -5,6 +5,7 @@ export interface AdminUser {
   role: 'admin';
   title: string;
   department: string;
+  isSuperAdmin?: boolean;
 }
 
 export interface CMSLoginPageConfig {
@@ -147,10 +148,12 @@ export interface UserAccount {
   id: string;
   fullName: string;
   email: string;
-  role: 'student' | 'user';
+  role: 'student' | 'user' | 'admin';
   identifier: string; // Roll number or username
   enrolledDetails: string;
   status: 'active' | 'suspended';
+  isEmailVerified?: boolean;
+  isSuperAdmin?: boolean;
   createdAt: string;
 }
 
