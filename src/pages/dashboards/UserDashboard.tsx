@@ -13,7 +13,7 @@ import { OverallDashboardView } from '../../components/user/OverallDashboard/Ove
 import type { Course } from '../../types/course';
 
 const UserDashboardContent: React.FC = () => {
-  const { userProfile } = useCourseLearning();
+  const { userProfile, courses, loadCourseDetail } = useCourseLearning();
 
   const [currentSection, setCurrentSection] = useState<UserNavSection>('courses');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -21,6 +21,13 @@ const UserDashboardContent: React.FC = () => {
   // Sub-navigation within Courses Portal
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [learningCourse, setLearningCourse] = useState<Course | null>(null);
+
+  const activeSelectedCourse = selectedCourse
+    ? courses.find((c) => c.id === selectedCourse.id) || selectedCourse
+    : null;
+  const activeLearningCourse = learningCourse
+    ? courses.find((c) => c.id === learningCourse.id) || learningCourse
+    : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0b1219] text-slate-100">
@@ -50,23 +57,27 @@ const UserDashboardContent: React.FC = () => {
           {/* SECTION 1: COURSES PORTAL */}
           {currentSection === 'courses' && (
             <div>
-              {learningCourse ? (
+              {activeLearningCourse ? (
                 <CourseLearningEnvironment
-                  course={learningCourse}
+                  course={activeLearningCourse}
                   onExit={() => setLearningCourse(null)}
                 />
-              ) : selectedCourse ? (
+              ) : activeSelectedCourse ? (
                 <CourseOverviewPage
-                  course={selectedCourse}
+                  course={activeSelectedCourse}
                   onBack={() => setSelectedCourse(null)}
-                  onStartLearning={(c) => {
+                  onStartLearning={async (c) => {
+                    const detailed = (await loadCourseDetail(c.id)) || c;
                     setSelectedCourse(null);
-                    setLearningCourse(c);
+                    setLearningCourse(detailed);
                   }}
                 />
               ) : (
                 <CourseDiscoveryView
-                  onOpenCourse={(c) => setSelectedCourse(c)}
+                  onOpenCourse={async (c) => {
+                    const detailed = (await loadCourseDetail(c.id)) || c;
+                    setSelectedCourse(detailed);
+                  }}
                 />
               )}
             </div>

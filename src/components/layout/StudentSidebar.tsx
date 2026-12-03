@@ -84,7 +84,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   mobileOpen,
   onCloseMobile,
 }) => {
-  const { profile, activeSemester } = useStudentPortal();
+  const { profile } = useStudentPortal();
 
   return (
     <>
@@ -146,7 +146,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
           <div className="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[10px]">
             <div>
               <span className="block text-slate-500 uppercase tracking-wider font-semibold">Active Term</span>
-              <span className="font-semibold text-emerald-300">Semester {activeSemester}</span>
+              <span className="font-semibold text-emerald-300">{profile.currentSemester}</span>
             </div>
             <div>
               <span className="block text-slate-500 uppercase tracking-wider font-semibold">Cohort</span>

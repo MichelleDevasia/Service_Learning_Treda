@@ -14,20 +14,17 @@ interface CourseDiscoveryViewProps {
 }
 
 export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpenCourse }) => {
-  const { courses } = useCourseLearning();
+  const { courses, courseError, isLoadingCourses } = useCourseLearning();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedLevel, setSelectedLevel] = useState('all');
   const [selectedLanguage, setSelectedLanguage] = useState('all');
 
+  const uniqueCats = Array.from(new Set(courses.map((c) => c.category).filter(Boolean)));
   const categories = [
     { id: 'all', label: 'All Catalogues' },
-    { id: 'Addiction Studies & Clinical Care', label: 'Addiction Studies' },
-    { id: 'Counselling & Psychotherapy', label: 'Counselling & CBT' },
-    { id: 'Child & Adolescent Care', label: 'Child & Adolescent' },
-    { id: 'Community Social Work', label: 'Community Mental Health' },
-    { id: 'Rehabilitation & Family Systems', label: 'Rehabilitation & Family' },
+    ...uniqueCats.map((cat) => ({ id: cat, label: cat })),
   ];
 
   const filteredCourses = courses.filter((c) => {
@@ -46,6 +43,16 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
 
   return (
     <div className="space-y-6 text-left">
+      {courseError && (
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+          {courseError}
+        </div>
+      )}
+      {isLoadingCourses && (
+        <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300">
+          Loading published courses...
+        </div>
+      )}
       {/* Hero Search & Discovery Banner */}
       <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950/40 border border-slate-800 text-left relative overflow-hidden shadow-xl">
         <div className="max-w-3xl space-y-3 relative z-10">

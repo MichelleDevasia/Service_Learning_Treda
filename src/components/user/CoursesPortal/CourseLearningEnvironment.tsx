@@ -14,10 +14,13 @@ import {
   Upload,
   X,
   Download,
+  ExternalLink,
+  BookOpen,
 } from 'lucide-react';
 import type { Course, CourseModule, CourseVideo, CourseAssignment, CourseQuiz } from '../../../types/course';
 import { DEMO_TRAINERS } from '../../../data/coursesData';
-import { useCourseLearning } from '../../../context/CourseLearningContext';
+import { useCourseLearning, type LearnerLessonDetail } from '../../../context/CourseLearningContext';
+import { authService } from '../../../services/authService';
 
 interface CourseLearningEnvironmentProps {
   course: Course;
@@ -45,7 +48,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
     bookTrainerSession,
     certificates,
     userProfile,
+    loadLessonDetail,
   } = useCourseLearning();
+
+  const useBackend = authService.isBackendConfigured();
 
   const progress = getProgress(course.id);
   const overallPct = calculateCourseProgressPercentage(course.id);
@@ -62,8 +68,40 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   // Active activity inside module
   const [activeActivityType, setActiveActivityType] = useState<'video' | 'assignment' | 'quiz'>('video');
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+  const [lessonDetail, setLessonDetail] = useState<LearnerLessonDetail | null>(null);
+  const [lessonLoading, setLessonLoading] = useState(false);
+  const [lessonError, setLessonError] = useState<string | null>(null);
   const activeAssignmentIndex = 0;
   const activeQuizIndex = 0;
+
+  const activeLessonSummary = currentModule?.videos?.[activeVideoIndex] || null;
+
+  React.useEffect(() => {
+    if (!useBackend || !activeLessonSummary) {
+      setLessonDetail(null);
+      setLessonError(null);
+      return;
+    }
+    let mounted = true;
+    setLessonLoading(true);
+    setLessonError(null);
+    loadLessonDetail(course.id, activeLessonSummary.id)
+      .then((res) => {
+        if (!mounted) return;
+        setLessonDetail(res);
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        setLessonError(err instanceof Error ? err.message : 'Failed to load lesson details.');
+        setLessonDetail(null);
+      })
+      .finally(() => {
+        if (mounted) setLessonLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [useBackend, course.id, activeLessonSummary?.id]);
 
   // Assignment submission form
   const [assignmentFile, setAssignmentFile] = useState('');
@@ -328,15 +366,151 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     ))}
                   </div>
                 )}
-                <div className="relative aspect-video rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl">
-                  <iframe
-                    src={activeVideo.videoUrl}
-                    title={activeVideo.title}
-                    className="w-full h-full"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                </div>
+                {/* Lesson Content Viewer (supports video, document, text, external_resource) */}
+                {lessonLoading && (
+                  <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 text-xs text-slate-300">
+                    Loading lesson content...
+                  </div>
+                )}
+                {lessonError && (
+                  <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+                    {lessonError}
+                  </div>
+                )}
+                {!lessonLoading && !lessonError && (
+                  <>
+                    {(!useBackend || (lessonDetail?.lessonType || 'video') === 'video') && (
+                      lessonDetail?.videoProvider === 'bunny' && !lessonDetail.resourceUrl ? (
+                        <div className="p-6 rounded-2xl bg-slate-950 border border-indigo-500/30 space-y-2 text-left">
+                          <div className="flex items-center gap-2 text-indigo-300 text-xs font-bold uppercase tracking-wider">
+                            <Video className="w-4 h-4" />
+                            <span>Bunny Stream Video Lesson</span>
+                          </div>
+                          <p className="text-xs text-slate-300">
+                            Video ID: <span className="font-mono text-indigo-300">{lessonDetail.bunnyVideoId || 'Pending'}</span> •{' '}
+                            {lessonDetail.videoResolution || 'HD'} •{' '}
+                            {lessonDetail.isTranscoded ? 'Transcoded' : 'Processing'}
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            Playback will activate once Bunny Stream CDN credentials are configured for this environment.
+                          </p>
+                        </div>
+                      ) : (lessonDetail?.resourceUrl || activeVideo.videoUrl) ? (
+                        <div className="relative aspect-video rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl">
+                          <iframe
+                            src={lessonDetail?.resourceUrl || activeVideo.videoUrl}
+                            title={lessonDetail?.title || activeVideo.title}
+                            className="w-full h-full"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                          />
+                        </div>
+                      ) : (
+                        <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-400">
+                          No video stream URL is configured for this lesson yet.
+                        </div>
+                      )
+                    )}
+
+                    {useBackend && lessonDetail?.lessonType === 'document' && (
+                      <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 text-left">
+                        <div className="flex items-center gap-2 text-teal-400 text-xs font-bold uppercase tracking-wider">
+                          <FileText className="w-4 h-4" />
+                          <span>Document Lesson</span>
+                        </div>
+                        <p className="text-xs text-slate-300">{lessonDetail.description || 'Review the attached lesson document below.'}</p>
+                        {lessonDetail.resourceUrl && (
+                          <a
+                            href={lessonDetail.resourceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Open Lesson Document</span>
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    {useBackend && lessonDetail?.lessonType === 'text' && (
+                      <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 text-left">
+                        <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+                          <BookOpen className="w-4 h-4" />
+                          <span>Reading Lesson</span>
+                        </div>
+                        <div className="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
+                          {lessonDetail.contentText || lessonDetail.description || 'No reading content provided.'}
+                        </div>
+                      </div>
+                    )}
+
+                    {useBackend && lessonDetail?.lessonType === 'external_resource' && (
+                      <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 text-left">
+                        <div className="flex items-center gap-2 text-blue-400 text-xs font-bold uppercase tracking-wider">
+                          <ExternalLink className="w-4 h-4" />
+                          <span>External Learning Resource</span>
+                        </div>
+                        <p className="text-xs text-slate-300">{lessonDetail.description || 'Open the external resource to complete this lesson.'}</p>
+                        {lessonDetail.resourceUrl && (
+                          <a
+                            href={lessonDetail.resourceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Launch External Resource</span>
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    {useBackend && (
+                      <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3 text-left">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                          Attached Learning Materials ({lessonDetail?.materials.length || 0})
+                        </h3>
+                        {!lessonDetail || lessonDetail.materials.length === 0 ? (
+                          <p className="text-xs text-slate-500">No additional learning materials attached to this lesson.</p>
+                        ) : (
+                          <div className="space-y-2">
+                            {lessonDetail.materials.map((mat) => (
+                              <div
+                                key={mat.id}
+                                className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-white truncate">{mat.title}</div>
+                                  <div className="text-[11px] text-slate-400">
+                                    {mat.materialType.toUpperCase()}
+                                    {mat.fileType ? ` • ${mat.fileType}` : ''}
+                                    {mat.fileSize ? ` • ${mat.fileSize}` : ''}
+                                    {mat.languageCode ? ` • ${mat.languageCode.toUpperCase()}` : ''}
+                                  </div>
+                                  {mat.description && (
+                                    <p className="text-[11px] text-slate-400 mt-1">{mat.description}</p>
+                                  )}
+                                </div>
+                                {mat.fileUrl && (
+                                  <a
+                                    href={mat.fileUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-teal-300 font-semibold shrink-0 inline-flex items-center gap-1"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>Open</span>
+                                  </a>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
 
                 <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

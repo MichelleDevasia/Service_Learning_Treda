@@ -5,6 +5,7 @@ import {
 } from '../../context/StudentPortalContext';
 import {
   CourseLearningProvider,
+  useCourseLearning,
 } from '../../context/CourseLearningContext';
 import { DashboardHeader } from '../../components/layout/DashboardHeader';
 import { StudentSidebar } from '../../components/layout/StudentSidebar';
@@ -24,8 +25,17 @@ import { Calendar, Layers } from 'lucide-react';
 import type { Course } from '../../types/course';
 
 const StudentDashboardContent: React.FC = () => {
-  const { profile, subjects, activeSemester, setSemester, activeSubject, selectSubject } =
-    useStudentPortal();
+  const {
+    profile,
+    subjects,
+    activeSemester,
+    currentSemesterNumber,
+    enrolmentSemesters,
+    academicError,
+    setSemester,
+    activeSubject,
+    selectSubject,
+  } = useStudentPortal();
 
   const [currentSection, setCurrentSection] = useState<StudentNavSection>('class-portal');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -34,8 +44,15 @@ const StudentDashboardContent: React.FC = () => {
   const [classPortalSubView, setClassPortalSubView] = useState<'subjects' | 'calendar'>('subjects');
 
   // Additional Certification sub-views
+  const { courses: certCourses, loadCourseDetail } = useCourseLearning();
   const [selectedCertCourse, setSelectedCertCourse] = useState<Course | null>(null);
   const [learningCertCourse, setLearningCertCourse] = useState<Course | null>(null);
+  const activeCertSelected = selectedCertCourse
+    ? certCourses.find((c) => c.id === selectedCertCourse.id) || selectedCertCourse
+    : null;
+  const activeCertLearning = learningCertCourse
+    ? certCourses.find((c) => c.id === learningCertCourse.id) || learningCertCourse
+    : null;
 
   // Filter subjects for current active semester (1, 2, 3, or 4)
   const semesterSubjects = subjects.filter((s) => s.semester === activeSemester);
@@ -45,7 +62,7 @@ const StudentDashboardContent: React.FC = () => {
       <DashboardHeader
         role="student"
         userName={profile.name}
-        userSubtitle={`ID: ${profile.studentId} • MSW Semester ${activeSemester}`}
+        userSubtitle={`ID: ${profile.studentId} • ${profile.programmeCode || 'MSW'} ${profile.currentSemester}`}
         avatarUrl={profile.avatarUrl}
         onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)}
       />
@@ -78,9 +95,16 @@ const StudentDashboardContent: React.FC = () => {
               ) : (
                 /* Class Portal Home: Semester Navigation, Calendar Toggle, Subject Cards */
                 <div className="space-y-6">
-                  {/* Semester Selector across all 4 Semesters */}
+                  {academicError && (
+                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 text-left">
+                      {academicError}
+                    </div>
+                  )}
+                  {/* Semester Selector across all Semesters */}
                   <SemesterSelector
                     activeSemester={activeSemester}
+                    currentSemesterNumber={currentSemesterNumber}
+                    semesters={enrolmentSemesters}
                     onSelectSemester={setSemester}
                   />
 
@@ -150,23 +174,27 @@ const StudentDashboardContent: React.FC = () => {
           {/* SECTION 3: ADDITIONAL CERTIFICATION PORTAL (Reuses exact Course System) */}
           {currentSection === 'certification' && (
             <div>
-              {learningCertCourse ? (
+              {activeCertLearning ? (
                 <CourseLearningEnvironment
-                  course={learningCertCourse}
+                  course={activeCertLearning}
                   onExit={() => setLearningCertCourse(null)}
                 />
-              ) : selectedCertCourse ? (
+              ) : activeCertSelected ? (
                 <CourseOverviewPage
-                  course={selectedCertCourse}
+                  course={activeCertSelected}
                   onBack={() => setSelectedCertCourse(null)}
-                  onStartLearning={(c) => {
+                  onStartLearning={async (c) => {
+                    const detailed = (await loadCourseDetail(c.id)) || c;
                     setSelectedCertCourse(null);
-                    setLearningCertCourse(c);
+                    setLearningCertCourse(detailed);
                   }}
                 />
               ) : (
                 <CourseDiscoveryView
-                  onOpenCourse={(c) => setSelectedCertCourse(c)}
+                  onOpenCourse={async (c) => {
+                    const detailed = (await loadCourseDetail(c.id)) || c;
+                    setSelectedCertCourse(detailed);
+                  }}
                 />
               )}
             </div>

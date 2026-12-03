@@ -27,9 +27,10 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
   onBack,
   onStartLearning,
 }) => {
-  const { enrollCourse, isEnrolled, calculateCourseProgressPercentage } = useCourseLearning();
-  const enrolled = isEnrolled(course.id);
-  const progressPct = enrolled ? calculateCourseProgressPercentage(course.id) : 0;
+  const { courses, enrollCourse, isEnrolled, calculateCourseProgressPercentage, courseError } = useCourseLearning();
+  const activeCourse = courses.find((c) => c.id === course.id) || course;
+  const enrolled = isEnrolled(activeCourse.id);
+  const progressPct = enrolled ? calculateCourseProgressPercentage(activeCourse.id) : 0;
 
   // Track expanded syllabus modules
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({
@@ -45,12 +46,12 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
     }));
   };
 
-  const handleEnrollClick = () => {
+  const handleEnrollClick = async () => {
     if (enrolled) {
-      onStartLearning(course);
+      onStartLearning(activeCourse);
       return;
     }
-    const success = enrollCourse(course.id);
+    const success = await enrollCourse(activeCourse.id);
     if (success) {
       setShowEnrollConfirm(true);
     }
@@ -73,6 +74,11 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
       </div>
 
       {/* Main Course Header Grid */}
+      {courseError && (
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+          {courseError}
+        </div>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Info */}
         <div className="lg:col-span-8 space-y-4">

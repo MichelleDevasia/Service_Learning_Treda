@@ -1,26 +1,49 @@
 import React from 'react';
-import { CheckCircle2, Clock, Sparkles } from 'lucide-react';
+import { Clock, History, Sparkles } from 'lucide-react';
 import type { SemesterId } from '../../../types/student';
 import { SEMESTER_LIST } from '../../../data/studentData';
 
+interface SemesterOption {
+  id: string;
+  semesterNumber: number;
+  name: string;
+}
+
 interface SemesterSelectorProps {
   activeSemester: SemesterId;
+  currentSemesterNumber: number;
+  semesters?: SemesterOption[];
   onSelectSemester: (sem: SemesterId) => void;
 }
 
 export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
   activeSemester,
+  currentSemesterNumber,
+  semesters,
   onSelectSemester,
 }) => {
+  const items =
+    semesters && semesters.length > 0
+      ? semesters.map((s) => {
+          const fallback = SEMESTER_LIST.find((f) => f.id === s.semesterNumber);
+          return {
+            id: s.semesterNumber,
+            title: s.name,
+            period: fallback?.period || `Semester ${s.semesterNumber}`,
+            credits: fallback?.credits || 24,
+          };
+        })
+      : SEMESTER_LIST;
+
   return (
     <div className="w-full mb-6 text-left">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
         <div>
           <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
-            Academic Semesters (MSW Curricular Navigation)
+            Academic Semesters (Curricular Navigation)
           </h2>
           <p className="text-xs text-slate-400">
-            Full academic access enabled across all four semesters. You can freely review past, current, and upcoming semester learning materials.
+            Full academic access enabled across all semesters. You can freely review past, current, and upcoming semester learning materials.
           </p>
         </div>
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 text-xs text-emerald-400 font-medium self-start sm:self-auto">
@@ -30,10 +53,12 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
-        {SEMESTER_LIST.map((sem) => {
+        {items.map((sem) => {
           const isSelected = activeSemester === sem.id;
-          const isCurrent = sem.id === 2;
-          const isCompleted = sem.id === 1;
+          const hasAuthoritativeSem = currentSemesterNumber > 0;
+          const isCurrent = hasAuthoritativeSem && sem.id === currentSemesterNumber;
+          const isPrevious = hasAuthoritativeSem && sem.id < currentSemesterNumber;
+          const isUpcoming = hasAuthoritativeSem && sem.id > currentSemesterNumber;
 
           return (
             <button
@@ -51,21 +76,21 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
                 </span>
               )}
 
-              {isCompleted && !isCurrent && (
+              {isPrevious && (
                 <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800 text-slate-400">
-                  Completed
+                  Previous
                 </span>
               )}
 
-              {!isCompleted && !isCurrent && (
+              {isUpcoming && (
                 <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800/80 text-blue-300">
                   Upcoming
                 </span>
               )}
 
               <div className="flex items-center gap-1.5 mb-1">
-                {isCompleted ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                {isPrevious ? (
+                  <History className="w-3.5 h-3.5 text-slate-400" />
                 ) : (
                   <Clock className={`w-3.5 h-3.5 ${isCurrent ? 'text-emerald-400' : 'text-slate-500'}`} />
                 )}

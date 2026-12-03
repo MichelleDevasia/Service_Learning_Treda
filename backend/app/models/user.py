@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
     Boolean,
@@ -15,6 +15,9 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+
+if TYPE_CHECKING:
+    from app.models.academic import StudentAcademicEnrolment
 
 
 def utc_now() -> datetime:
@@ -87,6 +90,9 @@ class StudentProfile(Base):
     enrolled_details: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="student_profile")
+    academic_enrolments: Mapped[list["StudentAcademicEnrolment"]] = relationship(
+        back_populates="student_profile"
+    )
 
 
 class CommunityUserProfile(Base):

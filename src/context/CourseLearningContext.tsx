@@ -20,6 +20,35 @@ interface UserProfileData {
   qualification: string;
 }
 
+export interface LearnerLessonDetail {
+  id: string;
+  moduleId: string;
+  title: string;
+  description?: string | null;
+  lessonType: 'video' | 'document' | 'text' | 'external_resource';
+  sequenceOrder: number;
+  durationSeconds?: number | null;
+  videoProvider?: string | null;
+  bunnyVideoId?: string | null;
+  videoResolution?: string | null;
+  isTranscoded: boolean;
+  resourceUrl?: string | null;
+  contentText?: string | null;
+  keyTakeaways: string[];
+  materials: Array<{
+    id: string;
+    materialType: 'video' | 'document' | 'link';
+    title: string;
+    description?: string | null;
+    fileUrl?: string | null;
+    videoProvider?: string | null;
+    bunnyVideoId?: string | null;
+    fileType?: string | null;
+    fileSize?: string | null;
+    languageCode: string;
+  }>;
+}
+
 interface CourseLearningContextType {
   courses: Course[];
   enrolledCourseIds: string[];
@@ -31,7 +60,11 @@ interface CourseLearningContextType {
   activeCourseId: string | null;
   activeModuleId: string | null;
   activeVideoId: string | null;
-  enrollCourse: (courseId: string) => boolean;
+  courseError: string | null;
+  isLoadingCourses: boolean;
+  loadCourseDetail: (courseId: string) => Promise<Course | null>;
+  loadLessonDetail: (courseId: string, lessonId: string) => Promise<LearnerLessonDetail>;
+  enrollCourse: (courseId: string) => Promise<boolean>;
   isEnrolled: (courseId: string) => boolean;
   getProgress: (courseId: string) => CourseProgress | null;
   calculateCourseProgressPercentage: (courseId: string) => number;
@@ -55,15 +88,22 @@ const CourseLearningContext = createContext<CourseLearningContextType | undefine
 const STORAGE_KEY_PREFIX = 'treda_portal_';
 
 export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const useBackend = authService.isBackendConfigured();
   const currentUser = authService.getCurrentUser();
+  const currentUserId = currentUser?.id || null;
+
+  const [backendCourses, setBackendCourses] = useState<Course[]>([]);
+  const [courseError, setCourseError] = useState<string | null>(null);
+  const [isLoadingCourses, setIsLoadingCourses] = useState<boolean>(useBackend);
 
   // 1. Enrolled Courses
   const [enrolledCourseIds, setEnrolledCourseIds] = useState<string[]>(() => {
+    if (useBackend) return [];
     const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}enrolled`);
     if (saved) {
       try { return JSON.parse(saved); } catch { /* ignore */ }
     }
-    // Default enrolled course for demonstration
+    // Default enrolled course for local mock demonstration
     return ['course_addiction_counselling'];
   });
 
@@ -73,6 +113,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     if (saved) {
       try { return JSON.parse(saved); } catch { /* ignore */ }
     }
+    if (useBackend) return {};
     // Initial progress with Module 1 completed, Module 2 in progress
     return {
       course_addiction_counselling: {
@@ -155,10 +196,182 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   const [activeModuleId, setActiveModuleId] = useState<string | null>(null);
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
 
-  // Sync to local storage
+  // Sync to local storage (course enrolments only synced in local mock mode)
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}enrolled`, JSON.stringify(enrolledCourseIds));
-  }, [enrolledCourseIds]);
+    if (!useBackend) {
+      localStorage.setItem(`${STORAGE_KEY_PREFIX}enrolled`, JSON.stringify(enrolledCourseIds));
+    }
+  }, [enrolledCourseIds, useBackend]);
+
+  const mapBackendCourse = (
+    c: {
+      id: string;
+      title: string;
+      slug: string;
+      categoryName: string;
+      shortDescription?: string | null;
+      description?: string | null;
+      summary?: string | null;
+      thumbnailUrl?: string | null;
+      difficultyLevel: 'Beginner' | 'Intermediate' | 'Advanced';
+      supportedLanguages: string[];
+      estimatedHours: number;
+      enrolledCount: number;
+      learningOutcomes: string[];
+      prerequisites: string[];
+      instructors: Array<{ displayName: string; designation?: string | null; organization?: string | null; bio?: string | null; avatarUrl?: string | null }>;
+    },
+    modulesRaw: Array<{
+      id: string;
+      sequenceOrder: number;
+      title: string;
+      description?: string | null;
+      estimatedMinutes?: number | null;
+      lessons: Array<{
+        id: string;
+        title: string;
+        description?: string | null;
+        lessonType: string;
+        durationSeconds?: number | null;
+        videoProvider?: string | null;
+        bunnyVideoId?: string | null;
+        resourceUrl?: string | null;
+        keyTakeaways: string[];
+      }>;
+    }> = []
+  ): Course => {
+    const inst = c.instructors[0];
+    return {
+      id: c.id,
+      title: c.title,
+      slug: c.slug,
+      category: c.categoryName || 'General',
+      shortDescription: c.shortDescription || c.description || '',
+      fullDescription: c.description || c.shortDescription || '',
+      summary: c.summary || c.shortDescription || '',
+      thumbnail: c.thumbnailUrl || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80',
+      level: c.difficultyLevel,
+      languages: c.supportedLanguages?.length ? c.supportedLanguages : ['English'],
+      estimatedHours: c.estimatedHours,
+      enrolledCount: c.enrolledCount,
+      completedCount: 0,
+      rating: 4.8,
+      ratingCount: 0,
+      instructor: {
+        name: inst?.displayName || 'TREDA Faculty',
+        role: inst?.designation || 'Course Instructor',
+        organization: inst?.organization || 'TREDA Research Association',
+        avatarUrl: inst?.avatarUrl || undefined,
+        bio: inst?.bio || '',
+      },
+      modules: modulesRaw.map((m) => ({
+        id: m.id,
+        number: m.sequenceOrder,
+        title: m.title,
+        description: m.description || '',
+        estimatedMinutes: m.estimatedMinutes || 30,
+        videos: m.lessons.map((l) => ({
+          id: l.id,
+          title: l.title,
+          durationMinutes: l.durationSeconds ? Math.max(1, Math.round(l.durationSeconds / 60)) : 15,
+          durationFormatted: l.durationSeconds ? `${Math.max(1, Math.round(l.durationSeconds / 60))}m` : '15m',
+          videoUrl: l.resourceUrl || (l.bunnyVideoId ? `bunny://${l.bunnyVideoId}` : ''),
+          videoProvider: l.videoProvider === 'html5' ? 'html5' : 'youtube',
+          description: l.description || '',
+          keyTakeaways: l.keyTakeaways || [],
+        })),
+        assignments: [],
+        quizzes: [],
+      })),
+      learningOutcomes: c.learningOutcomes || [],
+      prerequisites: c.prerequisites || [],
+      finalAssessment: {
+        id: `fa_${c.id}`,
+        courseId: c.id,
+        title: `${c.title} Final Assessment`,
+        instructions: 'Complete all course modules before attempting the final assessment.',
+        durationMinutes: 30,
+        totalMarks: 100,
+        passingPercentage: 70,
+        questions: [],
+      },
+    };
+  };
+
+  useEffect(() => {
+    if (!useBackend || !currentUserId) return;
+    let mounted = true;
+    setIsLoadingCourses(true);
+    setCourseError(null);
+
+    Promise.all([
+      authService.request<Array<Parameters<typeof mapBackendCourse>[0]>>('/api/v1/courses'),
+      authService.request<Array<{ courseId: string; status: string; enrolledAt: string }>>(
+        '/api/v1/courses/enrolments/me'
+      ),
+    ])
+      .then(([coursesRaw, enrolmentsRaw]) => {
+        if (!mounted) return;
+        setBackendCourses(coursesRaw.map((c) => mapBackendCourse(c)));
+        const activeIds = enrolmentsRaw
+          .filter((e) => e.status === 'active' || e.status === 'completed')
+          .map((e) => e.courseId);
+        setEnrolledCourseIds(activeIds);
+        setCourseProgress((prev) => {
+          const next = { ...prev };
+          for (const e of enrolmentsRaw) {
+            if ((e.status === 'active' || e.status === 'completed') && !next[e.courseId]) {
+              next[e.courseId] = {
+                courseId: e.courseId,
+                enrolledDate: e.enrolledAt.slice(0, 10),
+                completedVideoIds: [],
+                submittedAssignmentIds: [],
+                completedQuizIds: [],
+                quizScores: {},
+                isCompleted: e.status === 'completed',
+              };
+            }
+          }
+          return next;
+        });
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        setCourseError(err instanceof Error ? err.message : 'Failed to load courses.');
+        setBackendCourses([]);
+      })
+      .finally(() => {
+        if (mounted) setIsLoadingCourses(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useBackend, currentUserId]);
+
+  const loadCourseDetail = async (courseId: string): Promise<Course | null> => {
+    if (!useBackend) {
+      return DEMO_COURSES.find((c) => c.id === courseId) || null;
+    }
+    try {
+      setCourseError(null);
+      const detail = await authService.request<{
+        course: Parameters<typeof mapBackendCourse>[0];
+        isEnrolled: boolean;
+        modules: Parameters<typeof mapBackendCourse>[1];
+      }>(`/api/v1/courses/${courseId}`);
+      const mapped = mapBackendCourse(detail.course, detail.modules);
+      setBackendCourses((prev) => prev.map((c) => (c.id === mapped.id ? mapped : c)));
+      if (detail.isEnrolled && !enrolledCourseIds.includes(mapped.id)) {
+        setEnrolledCourseIds((prev) => [...prev, mapped.id]);
+      }
+      return mapped;
+    } catch (err) {
+      setCourseError(err instanceof Error ? err.message : 'Failed to load course details.');
+      return null;
+    }
+  };
 
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY_PREFIX}progress`, JSON.stringify(courseProgress));
@@ -180,8 +393,61 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     localStorage.setItem(`${STORAGE_KEY_PREFIX}user_profile`, JSON.stringify(userProfile));
   }, [userProfile]);
 
-  const enrollCourse = (courseId: string): boolean => {
+  const loadLessonDetail = async (courseId: string, lessonId: string): Promise<LearnerLessonDetail> => {
+    if (!useBackend) {
+      const course = DEMO_COURSES.find((c) => c.id === courseId);
+      const vid = course?.modules.flatMap((m) => m.videos).find((v) => v.id === lessonId);
+      if (!vid) {
+        throw new Error('Lesson not found.');
+      }
+      return {
+        id: vid.id,
+        moduleId: '',
+        title: vid.title,
+        description: vid.description,
+        lessonType: 'video',
+        sequenceOrder: 1,
+        durationSeconds: vid.durationMinutes * 60,
+        videoProvider: vid.videoProvider,
+        resourceUrl: vid.videoUrl,
+        isTranscoded: true,
+        keyTakeaways: vid.keyTakeaways || [],
+        materials: [],
+      };
+    }
+    return authService.request<LearnerLessonDetail>(
+      `/api/v1/courses/${courseId}/lessons/${lessonId}`
+    );
+  };
+
+  const enrollCourse = async (courseId: string): Promise<boolean> => {
     if (enrolledCourseIds.includes(courseId)) return false;
+
+    if (useBackend) {
+      try {
+        setCourseError(null);
+        await authService.request(`/api/v1/courses/${courseId}/enrol`, { method: 'POST' });
+        setEnrolledCourseIds((prev) => [...prev, courseId]);
+        setCourseProgress((prev) => ({
+          ...prev,
+          [courseId]: {
+            courseId,
+            enrolledDate: new Date().toISOString().slice(0, 10),
+            completedVideoIds: [],
+            submittedAssignmentIds: [],
+            completedQuizIds: [],
+            quizScores: {},
+            isCompleted: false,
+          },
+        }));
+        await loadCourseDetail(courseId);
+        return true;
+      } catch (err) {
+        setCourseError(err instanceof Error ? err.message : 'Failed to enrol in course.');
+        return false;
+      }
+    }
+
     setEnrolledCourseIds((prev) => [...prev, courseId]);
     setCourseProgress((prev) => ({
       ...prev,
@@ -202,8 +468,10 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
 
   const getProgress = (courseId: string): CourseProgress | null => courseProgress[courseId] || null;
 
+  const activeCoursesList = useBackend ? backendCourses : DEMO_COURSES;
+
   const calculateModuleProgressPercentage = (courseId: string, moduleId: string): number => {
-    const course = DEMO_COURSES.find((c) => c.id === courseId);
+    const course = activeCoursesList.find((c) => c.id === courseId);
     if (!course) return 0;
     const module = course.modules.find((m) => m.id === moduleId);
     if (!module) return 0;
@@ -229,7 +497,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   };
 
   const calculateCourseProgressPercentage = (courseId: string): number => {
-    const course = DEMO_COURSES.find((c) => c.id === courseId);
+    const course = activeCoursesList.find((c) => c.id === courseId);
     if (!course) return 0;
 
     const prog = courseProgress[courseId];
@@ -497,7 +765,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   return (
     <CourseLearningContext.Provider
       value={{
-        courses: DEMO_COURSES,
+        courses: activeCoursesList,
         enrolledCourseIds,
         courseProgress,
         discussionThreads,
@@ -507,6 +775,10 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
         activeCourseId,
         activeModuleId,
         activeVideoId,
+        courseError,
+        isLoadingCourses,
+        loadCourseDetail,
+        loadLessonDetail,
         enrollCourse,
         isEnrolled,
         getProgress,

@@ -1,9 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.admin_academic import router as admin_academic_router
+from app.api.v1.admin_courses import router as admin_courses_router
 from app.api.v1.admin_users import router as admin_users_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.courses import router as courses_router
 from app.api.v1.oauth import router as oauth_router
+from app.api.v1.student_academic import router as student_academic_router
 from app.core.config import get_settings
 
 
@@ -32,6 +36,10 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix=settings.API_V1_PREFIX)
     app.include_router(oauth_router, prefix=settings.API_V1_PREFIX)
     app.include_router(admin_users_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(admin_academic_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(admin_courses_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(student_academic_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(courses_router, prefix=settings.API_V1_PREFIX)
 
     return app
 
