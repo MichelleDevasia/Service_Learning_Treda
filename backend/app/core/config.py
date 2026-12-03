@@ -77,6 +77,18 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:5173/auth/callback/google"
 
+    # File Storage ("local" for dev; replaceable provider interface)
+    STORAGE_PROVIDER: str = "local"
+    LOCAL_STORAGE_DIR: str = "storage/academic_materials"
+    MAX_UPLOAD_SIZE_MB: int = 25
+
+    @property
+    def resolved_local_storage_dir(self) -> Path:
+        p = Path(self.LOCAL_STORAGE_DIR)
+        if not p.is_absolute():
+            p = (BACKEND_DIR / p).resolve()
+        return p
+
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]

@@ -396,29 +396,65 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
 
                 <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
                   <button
-                    onClick={() =>
+                    onClick={() => {
+                      if (res.downloadUrl && res.downloadUrl.startsWith('/api/') && res.fileType === 'PDF') {
+                        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+                        window.open(`${apiBase}${res.downloadUrl}?inline=1`, '_blank', 'noopener,noreferrer');
+                        return;
+                      }
                       setPreviewDoc({
                         title: res.title,
                         type: `${res.fileType} Document (${res.fileSize})`,
                         description: res.description,
-                      })
-                    }
+                      });
+                    }}
                     className="inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5 text-blue-400" />
                     <span>Preview</span>
                   </button>
-                  <a
-                    href="#download"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      alert(`Downloading official academic document: "${res.title}" (${res.fileSize})`);
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!res.downloadUrl) {
+                        alert(`Downloading official academic document: "${res.title}" (${res.fileSize})`);
+                        return;
+                      }
+                      if (!res.downloadUrl.startsWith('/api/')) {
+                        window.open(res.downloadUrl, '_blank', 'noopener,noreferrer');
+                        return;
+                      }
+                      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+                      try {
+                        const response = await fetch(`${apiBase}${res.downloadUrl}`, {
+                          credentials: 'include',
+                        });
+                        if (!response.ok) {
+                          const errData = await response.json().catch(() => ({}));
+                          alert(errData.detail || `Failed to download file (status ${response.status}).`);
+                          return;
+                        }
+                        const blob = await response.blob();
+                        const disposition = response.headers.get('content-disposition') || '';
+                        const match = disposition.match(/filename="?([^"]+)"?/i);
+                        const filename = match?.[1] || `${res.title}.${res.fileType.toLowerCase()}`;
+                        const objectUrl = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = objectUrl;
+                        a.download = filename;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        URL.revokeObjectURL(objectUrl);
+                      } catch {
+                        alert('Network error occurred while downloading the file.');
+                      }
                     }}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-semibold cursor-pointer transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Download</span>
-                  </a>
+                  </button>
                 </div>
               </div>
             ))
@@ -439,9 +475,20 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
               </h3>
             </div>
             <button
-              onClick={() =>
-                alert(`Downloading official syllabus document for: ${subject.code} (${subject.name}) [PDF - 1.4 MB]`)
-              }
+              onClick={() => {
+                const syllabusRes = subject.resources.find(
+                  (r) => r.downloadUrl && r.title.toLowerCase().includes('syllabus')
+                );
+                if (syllabusRes?.downloadUrl) {
+                  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+                  const target = syllabusRes.downloadUrl.startsWith('/api/')
+                    ? `${apiBase}${syllabusRes.downloadUrl}`
+                    : syllabusRes.downloadUrl;
+                  window.open(target, '_blank', 'noopener,noreferrer');
+                  return;
+                }
+                alert(`Downloading official syllabus document for: ${subject.code} (${subject.name}) [PDF - 1.4 MB]`);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
             >
               <Download className="w-3.5 h-3.5" />

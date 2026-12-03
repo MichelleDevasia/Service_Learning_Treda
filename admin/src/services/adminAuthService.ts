@@ -65,6 +65,52 @@ export class AdminAuthService {
     return response.json();
   }
 
+  uploadFormData<T>(
+    endpoint: string,
+    formData: FormData,
+    onProgress?: (percent: number) => void
+  ): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE_URL}${endpoint}`, true);
+      xhr.withCredentials = true;
+
+      const csrf = inMemoryCsrfToken || readCookie(CSRF_COOKIE_NAME);
+      if (csrf) {
+        xhr.setRequestHeader('X-CSRF-Token', csrf);
+      }
+
+      if (onProgress) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && event.total > 0) {
+            onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+          }
+        };
+      }
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText) as T);
+          } catch {
+            reject(new Error('Invalid JSON response from server.'));
+          }
+          return;
+        }
+        try {
+          const errData = JSON.parse(xhr.responseText);
+          const msg = errData.detail || errData.message || `Upload failed with status ${xhr.status}`;
+          reject(new Error(typeof msg === 'string' ? msg : JSON.stringify(msg)));
+        } catch {
+          reject(new Error(`Upload failed with status ${xhr.status}`));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error occurred during file upload.'));
+      xhr.send(formData);
+    });
+  }
+
   isLockedOut(): { locked: boolean; remainingSeconds: number } {
     if (API_BASE_URL) {
       return { locked: false, remainingSeconds: 0 };

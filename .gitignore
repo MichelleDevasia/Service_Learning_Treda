@@ -26,6 +26,7 @@ dist-ssr/
 # Python & Backend artifacts
 backend/.venv/
 backend/dev_emails/
+backend/storage/
 __pycache__/
 *.py[cod]
 *.sqlite3
