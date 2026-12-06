@@ -65,6 +65,7 @@ interface CourseLearningContextType {
   loadCourseDetail: (courseId: string) => Promise<Course | null>;
   loadLessonDetail: (courseId: string, lessonId: string) => Promise<LearnerLessonDetail>;
   enrollCourse: (courseId: string) => Promise<boolean>;
+  cancelEnrolment: (courseId: string) => Promise<boolean>;
   isEnrolled: (courseId: string) => boolean;
   getProgress: (courseId: string) => CourseProgress | null;
   calculateCourseProgressPercentage: (courseId: string) => number;
@@ -91,105 +92,124 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   const useBackend = authService.isBackendConfigured();
   const currentUser = authService.getCurrentUser();
   const currentUserId = currentUser?.id || null;
+  const userScopeKey = currentUserId
+    ? `${STORAGE_KEY_PREFIX}u_${currentUserId}_`
+    : `${STORAGE_KEY_PREFIX}guest_`;
 
   const [backendCourses, setBackendCourses] = useState<Course[]>([]);
+  const [enrolmentIdsByCourse, setEnrolmentIdsByCourse] = useState<Record<string, string>>({});
   const [courseError, setCourseError] = useState<string | null>(null);
   const [isLoadingCourses, setIsLoadingCourses] = useState<boolean>(useBackend);
 
   // 1. Enrolled Courses
   const [enrolledCourseIds, setEnrolledCourseIds] = useState<string[]>(() => {
     if (useBackend) return [];
-    const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}enrolled`);
+    const saved = localStorage.getItem(`${userScopeKey}enrolled`);
     if (saved) {
       try { return JSON.parse(saved); } catch { /* ignore */ }
     }
-    // Default enrolled course for local mock demonstration
     return ['course_addiction_counselling'];
   });
 
-  // 2. Course Progress Map
-  const [courseProgress, setCourseProgress] = useState<Record<string, CourseProgress>>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}progress`);
-    if (saved) {
-      try { return JSON.parse(saved); } catch { /* ignore */ }
-    }
-    if (useBackend) return {};
-    // Initial progress with Module 1 completed, Module 2 in progress
-    return {
-      course_addiction_counselling: {
-        courseId: 'course_addiction_counselling',
-        enrolledDate: '15 Oct 2026',
-        completedVideoIds: ['v_mod1_1', 'v_mod1_2'],
-        submittedAssignmentIds: ['asg_mod1_1'],
-        assignmentSubmissions: {
-          asg_mod1_1: {
-            submittedAt: '18 Oct 2026',
-            fileName: 'Diagnostic_Differentiation_Anita_Sharma.pdf',
-            content: 'Detailed diagnostic assessment submitted.',
-          },
-        },
-        completedQuizIds: ['quiz_mod1_1'],
-        quizScores: { quiz_mod1_1: 100 },
-        isCompleted: false,
-      },
+  // 2. Course Progress Map (isolated per authenticated user)
+  const [courseProgress, setCourseProgress] = useState<Record<string, CourseProgress>>({});
+
+  // 3. Discussion Threads (isolated per authenticated user)
+  const [discussionThreads, setDiscussionThreads] = useState<DiscussionThread[]>([]);
+
+  // 4. Session Bookings (isolated per authenticated user)
+  const [sessionBookings, setSessionBookings] = useState<SessionBooking[]>([]);
+
+  // 5. Certificates Earned (isolated per authenticated user)
+  const [certificates, setCertificates] = useState<Certificate[]>([]);
+
+  // 6. User Profile Information (isolated per authenticated user)
+  const [userProfile, setUserProfile] = useState<UserProfileData>({
+    name: currentUser?.name || (useBackend ? 'Learner' : 'Anita Sharma'),
+    email: currentUser?.email || '',
+    phone: currentUser?.phone || '',
+    dateOfBirth: currentUser?.dateOfBirth || '',
+    address: currentUser?.address || '',
+    qualification: currentUser?.qualification || '',
+  });
+
+  // Reload user-scoped temporary localStorage state whenever the authenticated user changes
+  useEffect(() => {
+    const readScoped = <T,>(suffix: string, fallback: T): T => {
+      const saved = localStorage.getItem(`${userScopeKey}${suffix}`);
+      if (saved) {
+        try {
+          return JSON.parse(saved) as T;
+        } catch {
+          /* ignore */
+        }
+      }
+      return fallback;
     };
-  });
 
-  // 3. Discussion Threads
-  const [discussionThreads, setDiscussionThreads] = useState<DiscussionThread[]>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}discussions`);
-    if (saved) {
-      try { return JSON.parse(saved); } catch { /* ignore */ }
+    if (!useBackend) {
+      setEnrolledCourseIds(readScoped('enrolled', ['course_addiction_counselling']));
     }
-    return INITIAL_DISCUSSION_THREADS;
-  });
-
-  // 4. Session Bookings
-  const [sessionBookings, setSessionBookings] = useState<SessionBooking[]>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}bookings`);
-    if (saved) {
-      try { return JSON.parse(saved); } catch { /* ignore */ }
-    }
-    return [
-      {
-        id: 'book_sample_01',
-        trainerId: 'trainer_1',
-        trainerName: 'Dr. Thomas Mathew, MD, DPM',
-        date: '2026-11-06',
-        timeSlot: '10:00 AM – 11:00 AM',
-        learnerName: currentUser?.name || 'Anita Sharma',
-        learnerEmail: currentUser?.email || 'learner@treda.org',
-        notes: 'Discussion regarding managing dual diagnosis withdrawal cases in community clinics.',
-        status: 'Confirmed',
-        bookedAt: '31 Oct 2026',
-      },
-    ];
-  });
-
-  // 5. Certificates Earned
-  const [certificates, setCertificates] = useState<Certificate[]>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}certificates`);
-    if (saved) {
-      try { return JSON.parse(saved); } catch { /* ignore */ }
-    }
-    return [];
-  });
-
-  // 6. User Profile Information
-  const [userProfile, setUserProfile] = useState<UserProfileData>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}user_profile`);
-    if (saved) {
-      try { return JSON.parse(saved); } catch { /* ignore */ }
-    }
-    return {
-      name: currentUser?.name || 'Anita Sharma',
-      email: currentUser?.email || 'learner@treda.org',
-      phone: currentUser?.phone || '+91 98450 12345',
-      dateOfBirth: currentUser?.dateOfBirth || '1996-08-15',
-      address: currentUser?.address || 'Koramangala 4th Block, Bengaluru, Karnataka 560034',
-      qualification: currentUser?.qualification || 'BA in Applied Psychology (Bangalore University)',
-    };
-  });
+    setCourseProgress(
+      readScoped<Record<string, CourseProgress>>(
+        'progress',
+        useBackend
+          ? {}
+          : {
+              course_addiction_counselling: {
+                courseId: 'course_addiction_counselling',
+                enrolledDate: '15 Oct 2026',
+                completedVideoIds: ['v_mod1_1', 'v_mod1_2'],
+                submittedAssignmentIds: ['asg_mod1_1'],
+                assignmentSubmissions: {
+                  asg_mod1_1: {
+                    submittedAt: '18 Oct 2026',
+                    fileName: 'Diagnostic_Differentiation_Anita_Sharma.pdf',
+                    content: 'Detailed diagnostic assessment submitted.',
+                  },
+                },
+                completedQuizIds: ['quiz_mod1_1'],
+                quizScores: { quiz_mod1_1: 100 },
+                isCompleted: false,
+              },
+            }
+      )
+    );
+    setDiscussionThreads(readScoped('discussions', useBackend ? [] : INITIAL_DISCUSSION_THREADS));
+    setSessionBookings(
+      readScoped(
+        'bookings',
+        useBackend
+          ? []
+          : [
+              {
+                id: 'book_sample_01',
+                trainerId: 'trainer_1',
+                trainerName: 'Dr. Thomas Mathew, MD, DPM',
+                date: '2026-11-06',
+                timeSlot: '10:00 AM – 11:00 AM',
+                learnerName: currentUser?.name || 'Anita Sharma',
+                learnerEmail: currentUser?.email || 'learner@treda.org',
+                notes: 'Discussion regarding managing dual diagnosis withdrawal cases in community clinics.',
+                status: 'Confirmed',
+                bookedAt: '31 Oct 2026',
+              },
+            ]
+      )
+    );
+    setCertificates(readScoped('certificates', []));
+    setUserProfile(
+      readScoped('user_profile', {
+        name: currentUser?.name || (useBackend ? 'Learner' : 'Anita Sharma'),
+        email: currentUser?.email || '',
+        phone: currentUser?.phone || '',
+        dateOfBirth: currentUser?.dateOfBirth || '',
+        address: currentUser?.address || '',
+        qualification: currentUser?.qualification || '',
+      })
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userScopeKey, useBackend]);
 
   // Navigation State inside learning player
   const [activeCourseId, setActiveCourseId] = useState<string | null>(null);
@@ -199,9 +219,9 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   // Sync to local storage (course enrolments only synced in local mock mode)
   useEffect(() => {
     if (!useBackend) {
-      localStorage.setItem(`${STORAGE_KEY_PREFIX}enrolled`, JSON.stringify(enrolledCourseIds));
+      localStorage.setItem(`${userScopeKey}enrolled`, JSON.stringify(enrolledCourseIds));
     }
-  }, [enrolledCourseIds, useBackend]);
+  }, [enrolledCourseIds, useBackend, userScopeKey]);
 
   const mapBackendCourse = (
     c: {
@@ -248,14 +268,14 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
       category: c.categoryName || 'General',
       shortDescription: c.shortDescription || c.description || '',
       fullDescription: c.description || c.shortDescription || '',
-      summary: c.summary || c.shortDescription || '',
+      summary: c.summary || '',
       thumbnail: c.thumbnailUrl || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=800&q=80',
       level: c.difficultyLevel,
       languages: c.supportedLanguages?.length ? c.supportedLanguages : ['English'],
       estimatedHours: c.estimatedHours,
       enrolledCount: c.enrolledCount,
-      completedCount: 0,
-      rating: 4.8,
+      completedCount: null,
+      rating: null,
       ratingCount: 0,
       instructor: {
         name: inst?.displayName || 'TREDA Faculty',
@@ -306,17 +326,22 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
 
     Promise.all([
       authService.request<Array<Parameters<typeof mapBackendCourse>[0]>>('/api/v1/courses'),
-      authService.request<Array<{ courseId: string; status: string; enrolledAt: string }>>(
+      authService.request<Array<{ id: string; courseId: string; status: string; enrolledAt: string }>>(
         '/api/v1/courses/enrolments/me'
       ),
     ])
       .then(([coursesRaw, enrolmentsRaw]) => {
         if (!mounted) return;
         setBackendCourses(coursesRaw.map((c) => mapBackendCourse(c)));
-        const activeIds = enrolmentsRaw
-          .filter((e) => e.status === 'active' || e.status === 'completed')
-          .map((e) => e.courseId);
-        setEnrolledCourseIds(activeIds);
+        const activeEnrols = enrolmentsRaw.filter(
+          (e) => e.status === 'active' || e.status === 'completed'
+        );
+        setEnrolledCourseIds(activeEnrols.map((e) => e.courseId));
+        const idMap: Record<string, string> = {};
+        for (const e of activeEnrols) {
+          idMap[e.courseId] = e.id;
+        }
+        setEnrolmentIdsByCourse(idMap);
         setCourseProgress((prev) => {
           const next = { ...prev };
           for (const e of enrolmentsRaw) {
@@ -374,24 +399,24 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   };
 
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}progress`, JSON.stringify(courseProgress));
-  }, [courseProgress]);
+    localStorage.setItem(`${userScopeKey}progress`, JSON.stringify(courseProgress));
+  }, [courseProgress, userScopeKey]);
 
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}discussions`, JSON.stringify(discussionThreads));
-  }, [discussionThreads]);
+    localStorage.setItem(`${userScopeKey}discussions`, JSON.stringify(discussionThreads));
+  }, [discussionThreads, userScopeKey]);
 
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}bookings`, JSON.stringify(sessionBookings));
-  }, [sessionBookings]);
+    localStorage.setItem(`${userScopeKey}bookings`, JSON.stringify(sessionBookings));
+  }, [sessionBookings, userScopeKey]);
 
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}certificates`, JSON.stringify(certificates));
-  }, [certificates]);
+    localStorage.setItem(`${userScopeKey}certificates`, JSON.stringify(certificates));
+  }, [certificates, userScopeKey]);
 
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}user_profile`, JSON.stringify(userProfile));
-  }, [userProfile]);
+    localStorage.setItem(`${userScopeKey}user_profile`, JSON.stringify(userProfile));
+  }, [userProfile, userScopeKey]);
 
   const loadLessonDetail = async (courseId: string, lessonId: string): Promise<LearnerLessonDetail> => {
     if (!useBackend) {
@@ -426,8 +451,11 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     if (useBackend) {
       try {
         setCourseError(null);
-        await authService.request(`/api/v1/courses/${courseId}/enrol`, { method: 'POST' });
+        const created = await authService.request<{ id: string }>(`/api/v1/courses/${courseId}/enrol`, {
+          method: 'POST',
+        });
         setEnrolledCourseIds((prev) => [...prev, courseId]);
+        setEnrolmentIdsByCourse((prev) => ({ ...prev, [courseId]: created.id }));
         setCourseProgress((prev) => ({
           ...prev,
           [courseId]: {
@@ -461,6 +489,43 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
         isCompleted: false,
       },
     }));
+    return true;
+  };
+
+  const cancelEnrolment = async (courseId: string): Promise<boolean> => {
+    if (!enrolledCourseIds.includes(courseId)) return false;
+
+    if (useBackend) {
+      const enrolmentId = enrolmentIdsByCourse[courseId];
+      if (!enrolmentId) {
+        setCourseError('Active enrolment record ID not found. Please refresh and try again.');
+        return false;
+      }
+      try {
+        setCourseError(null);
+        await authService.request(`/api/v1/courses/enrolments/${enrolmentId}/cancel`, {
+          method: 'POST',
+        });
+        setEnrolledCourseIds((prev) => prev.filter((id) => id !== courseId));
+        setEnrolmentIdsByCourse((prev) => {
+          const next = { ...prev };
+          delete next[courseId];
+          return next;
+        });
+        setCourseProgress((prev) => {
+          const next = { ...prev };
+          delete next[courseId];
+          return next;
+        });
+        await loadCourseDetail(courseId);
+        return true;
+      } catch (err) {
+        setCourseError(err instanceof Error ? err.message : 'Failed to cancel course enrolment.');
+        return false;
+      }
+    }
+
+    setEnrolledCourseIds((prev) => prev.filter((id) => id !== courseId));
     return true;
   };
 
@@ -606,7 +671,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   };
 
   const generateCertificateForCourse = (courseId: string): Certificate | null => {
-    const course = DEMO_COURSES.find((c) => c.id === courseId);
+    const course = activeCoursesList.find((c) => c.id === courseId);
     if (!course) return null;
 
     const certId = `CERT-TREDA-${courseId.toUpperCase().slice(-6)}-${Date.now().toString().slice(-4)}`;
@@ -780,6 +845,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
         loadCourseDetail,
         loadLessonDetail,
         enrollCourse,
+        cancelEnrolment,
         isEnrolled,
         getProgress,
         calculateCourseProgressPercentage,

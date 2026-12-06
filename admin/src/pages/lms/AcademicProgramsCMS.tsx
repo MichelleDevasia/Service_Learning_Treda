@@ -11,6 +11,9 @@ import {
   Video,
   FileCheck2,
   AlertTriangle,
+  Pencil,
+  Power,
+  Layers,
 } from 'lucide-react';
 import { adminAuthService } from '../../services/adminAuthService';
 import { adminDataService } from '../../services/adminDataService';
@@ -20,7 +23,12 @@ interface BackendProgramme {
   id: string;
   code: string;
   name: string;
+  department: string;
+  degreeType: string;
+  durationLabel?: string | null;
   totalSemesters: number;
+  description?: string | null;
+  isActive: boolean;
 }
 
 interface BackendSemester {
@@ -55,16 +63,43 @@ export const AcademicProgramsCMS: React.FC = () => {
         : []
   );
 
-  // Modal State for New Subject
+  // Modal State for Create/Edit Subject
   const [showAddSubjectModal, setShowAddSubjectModal] = useState(false);
+  const [editingSubjectId, setEditingSubjectId] = useState<string | null>(null);
   const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
   const [newFaculty, setNewFaculty] = useState('');
   const [newCredits, setNewCredits] = useState(4);
   const [newHours, setNewHours] = useState(60);
+  const [subjectTargetSemId, setSubjectTargetSemId] = useState('');
 
-  // Modal State for New Resource
+  // Modal State for Create/Edit Semester
+  const [showSemesterModal, setShowSemesterModal] = useState(false);
+  const [editingSemesterId, setEditingSemesterId] = useState<string | null>(null);
+  const [semNumberInput, setSemNumberInput] = useState(1);
+  const [semNameInput, setSemNameInput] = useState('');
+  const [semError, setSemError] = useState<string | null>(null);
+
+  // Programme Management Modal & Panel State
+  const [showProgrammeDirectory, setShowProgrammeDirectory] = useState(false);
+  const [showProgrammeModal, setShowProgrammeModal] = useState(false);
+  const [editingProgrammeId, setEditingProgrammeId] = useState<string | null>(null);
+  const [progCode, setProgCode] = useState('');
+  const [progName, setProgName] = useState('');
+  const [progDepartment, setProgDepartment] = useState('Counselling & Social Work');
+  const [progDegreeType, setProgDegreeType] = useState('Postgraduate');
+  const [progDurationLabel, setProgDurationLabel] = useState('2 Years');
+  const [progTotalSemesters, setProgTotalSemesters] = useState(4);
+  const [progDescription, setProgDescription] = useState('');
+  const [progIsActive, setProgIsActive] = useState(true);
+  const [progSaving, setProgSaving] = useState(false);
+  const [progError, setProgError] = useState<string | null>(null);
+  const [progSuccess, setProgSuccess] = useState<string | null>(null);
+  const [loadingProgrammeData, setLoadingProgrammeData] = useState(false);
+
+  // Modal State for Create/Edit Resource
   const [showAddResourceModal, setShowAddResourceModal] = useState(false);
+  const [editingResourceId, setEditingResourceId] = useState<string | null>(null);
   const [resTitle, setResTitle] = useState('');
   const [resDesc, setResDesc] = useState('');
   const [resUrl, setResUrl] = useState('');
@@ -82,10 +117,28 @@ export const AcademicProgramsCMS: React.FC = () => {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
+  const validateSelectedFile = (file: File | null): string | null => {
+    if (!file) return null;
+    const allowed = ['.pdf', '.doc', '.docx', '.ppt', '.pptx'];
+    const lower = file.name.toLowerCase();
+    if (!allowed.some((ext) => lower.endsWith(ext))) {
+      return `Unsupported file format. Allowed formats: ${allowed.join(', ')}`;
+    }
+    const maxBytes = 25 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      return 'File exceeds the 25 MB maximum upload limit.';
+    }
+    return null;
+  };
+
   const openAddResourceModal = () => {
+    setEditingResourceId(null);
     setUploadError(null);
     setSelectedFile(null);
     setUploadProgress(0);
+    setResTitle('');
+    setResDesc('');
+    setResUrl('');
     setUploadMode(activeFolder === 'videos' ? 'url' : 'file');
     setResType(
       activeFolder === 'videos'
@@ -96,6 +149,19 @@ export const AcademicProgramsCMS: React.FC = () => {
             ? 'Fieldwork Rubric'
             : 'PDF Document'
     );
+    setShowAddResourceModal(true);
+  };
+
+  const openEditResourceModal = (res: SubjectResource) => {
+    setEditingResourceId(res.id);
+    setUploadError(null);
+    setSelectedFile(null);
+    setUploadProgress(0);
+    setResTitle(res.title);
+    setResDesc(res.description || '');
+    setResUrl(res.url && res.url !== '#' ? res.url : '');
+    setResType(res.fileType || 'PDF Document');
+    setUploadMode(res.url && res.url !== '#' && !res.url.includes('/download') ? 'url' : 'file');
     setShowAddResourceModal(true);
   };
 
@@ -207,6 +273,63 @@ export const AcademicProgramsCMS: React.FC = () => {
     [loadBackendMaterials]
   );
 
+  const handleProgrammeChange = useCallback(
+    async (programmeId: string) => {
+      if (!useBackend) return;
+      setApiError(null);
+      setSelectedProgrammeId(programmeId);
+      setSubjects([]);
+      setActiveSubject(null);
+      setResources([]);
+      setSemesters([]);
+      setSelectedSemesterId('');
+      setLoadingProgrammeData(true);
+      try {
+        const sems = await adminAuthService.request<BackendSemester[]>(
+          `/api/v1/admin/academic/programmes/${programmeId}/semesters`
+        );
+        setSemesters(sems);
+        const firstSem = sems[0];
+        if (firstSem) {
+          setSelectedSemester(firstSem.semesterNumber);
+          setSelectedSemesterId(firstSem.id);
+          await loadBackendSemesterSubjects(firstSem.id, programmeId, firstSem.semesterNumber);
+        } else {
+          setSelectedSemester(1);
+        }
+      } catch (err) {
+        setApiError(err instanceof Error ? err.message : 'Failed to load programme semesters.');
+      } finally {
+        setLoadingProgrammeData(false);
+      }
+    },
+    [useBackend, loadBackendSemesterSubjects]
+  );
+
+  const refreshProgrammes = useCallback(
+    async (preferredProgrammeId?: string) => {
+      if (!useBackend) return;
+      const progs = await adminAuthService.request<BackendProgramme[]>(
+        '/api/v1/admin/academic/programmes'
+      );
+      setProgrammes(progs);
+      const target =
+        (preferredProgrammeId && progs.find((p) => p.id === preferredProgrammeId)) ||
+        progs.find((p) => p.id === selectedProgrammeId) ||
+        progs[0];
+      if (!target) {
+        setSelectedProgrammeId('');
+        setSemesters([]);
+        setSubjects([]);
+        setActiveSubject(null);
+        setResources([]);
+        return;
+      }
+      await handleProgrammeChange(target.id);
+    },
+    [useBackend, selectedProgrammeId, handleProgrammeChange]
+  );
+
   useEffect(() => {
     if (!useBackend) return;
     let mounted = true;
@@ -244,6 +367,127 @@ export const AcademicProgramsCMS: React.FC = () => {
     };
   }, [useBackend, loadBackendSemesterSubjects]);
 
+  const openAddProgrammeModal = () => {
+    setEditingProgrammeId(null);
+    setProgCode('');
+    setProgName('');
+    setProgDepartment('Counselling & Social Work');
+    setProgDegreeType('Postgraduate');
+    setProgDurationLabel('2 Years');
+    setProgTotalSemesters(4);
+    setProgDescription('');
+    setProgIsActive(true);
+    setProgError(null);
+    setShowProgrammeModal(true);
+  };
+
+  const openEditProgrammeModal = (prog: BackendProgramme) => {
+    setEditingProgrammeId(prog.id);
+    setProgCode(prog.code);
+    setProgName(prog.name);
+    setProgDepartment(prog.department || 'Academic Directorate');
+    setProgDegreeType(prog.degreeType || 'Postgraduate');
+    setProgDurationLabel(prog.durationLabel || '');
+    setProgTotalSemesters(prog.totalSemesters);
+    setProgDescription(prog.description || '');
+    setProgIsActive(prog.isActive);
+    setProgError(null);
+    setShowProgrammeModal(true);
+  };
+
+  const handleSaveProgramme = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!useBackend) return;
+    setProgError(null);
+    setProgSuccess(null);
+
+    if (!editingProgrammeId && progCode.trim().length < 2) {
+      setProgError('Programme code must be at least 2 characters.');
+      return;
+    }
+    if (progName.trim().length < 2) {
+      setProgError('Programme name must be at least 2 characters.');
+      return;
+    }
+    if (progTotalSemesters < 1 || progTotalSemesters > 20) {
+      setProgError('Total semesters must be between 1 and 20.');
+      return;
+    }
+
+    setProgSaving(true);
+    try {
+      if (editingProgrammeId) {
+        const updated = await adminAuthService.request<BackendProgramme>(
+          `/api/v1/admin/academic/programmes/${editingProgrammeId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              name: progName.trim(),
+              department: progDepartment.trim() || 'Academic Directorate',
+              degreeType: progDegreeType,
+              durationLabel: progDurationLabel.trim() || undefined,
+              totalSemesters: progTotalSemesters,
+              description: progDescription.trim() || undefined,
+              isActive: progIsActive,
+              autoCreateSemesters: true,
+            }),
+          }
+        );
+        setShowProgrammeModal(false);
+        setProgSuccess(`Programme ${updated.code} (${updated.name}) updated.`);
+        await refreshProgrammes(updated.id);
+      } else {
+        const created = await adminAuthService.request<BackendProgramme>(
+          '/api/v1/admin/academic/programmes',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              code: progCode.trim(),
+              name: progName.trim(),
+              department: progDepartment.trim() || 'Academic Directorate',
+              degreeType: progDegreeType,
+              durationLabel: progDurationLabel.trim() || undefined,
+              totalSemesters: progTotalSemesters,
+              description: progDescription.trim() || undefined,
+              isActive: progIsActive,
+              autoCreateSemesters: true,
+            }),
+          }
+        );
+        setShowProgrammeModal(false);
+        setProgSuccess(
+          `Created programme ${created.code} (${created.name}) with ${created.totalSemesters} semesters.`
+        );
+        await refreshProgrammes(created.id);
+      }
+    } catch (err) {
+      setProgError(err instanceof Error ? err.message : 'Failed to save academic programme.');
+    } finally {
+      setProgSaving(false);
+    }
+  };
+
+  const handleToggleProgrammeActive = async (prog: BackendProgramme) => {
+    if (!useBackend) return;
+    setApiError(null);
+    setProgSuccess(null);
+    try {
+      const updated = await adminAuthService.request<BackendProgramme>(
+        `/api/v1/admin/academic/programmes/${prog.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ isActive: !prog.isActive }),
+        }
+      );
+      setProgSuccess(
+        `Programme ${updated.code} ${updated.isActive ? 'activated' : 'deactivated'}.`
+      );
+      await refreshProgrammes(selectedProgrammeId || updated.id);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to update programme status.');
+    }
+  };
+
   const handleSemesterChange = async (sem: number, semId?: string) => {
     setSelectedSemester(sem);
     if (useBackend) {
@@ -277,13 +521,119 @@ export const AcademicProgramsCMS: React.FC = () => {
     setResources(adminDataService.getSubjectResources(subject.id));
   };
 
+  const openAddSemesterModal = () => {
+    setEditingSemesterId(null);
+    const nextNum = semesters.length > 0 ? Math.max(...semesters.map((s) => s.semesterNumber)) + 1 : 1;
+    setSemNumberInput(nextNum);
+    setSemNameInput(`Semester ${nextNum}`);
+    setSemError(null);
+    setShowSemesterModal(true);
+  };
+
+  const openEditSemesterModal = (sem: BackendSemester) => {
+    setEditingSemesterId(sem.id);
+    setSemNumberInput(sem.semesterNumber);
+    setSemNameInput(sem.name);
+    setSemError(null);
+    setShowSemesterModal(true);
+  };
+
+  const handleSaveSemester = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!useBackend || !selectedProgrammeId || !semNameInput.trim()) return;
+    setSemError(null);
+    try {
+      let targetSem: BackendSemester;
+      if (editingSemesterId) {
+        targetSem = await adminAuthService.request<BackendSemester>(
+          `/api/v1/admin/academic/semesters/${editingSemesterId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ name: semNameInput.trim() }),
+          }
+        );
+      } else {
+        targetSem = await adminAuthService.request<BackendSemester>(
+          `/api/v1/admin/academic/programmes/${selectedProgrammeId}/semesters`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              semesterNumber: Number(semNumberInput),
+              name: semNameInput.trim(),
+            }),
+          }
+        );
+      }
+      const sems = await adminAuthService.request<BackendSemester[]>(
+        `/api/v1/admin/academic/programmes/${selectedProgrammeId}/semesters`
+      );
+      setSemesters(sems);
+      setSelectedSemester(targetSem.semesterNumber);
+      setSelectedSemesterId(targetSem.id);
+      await loadBackendSemesterSubjects(targetSem.id, selectedProgrammeId, targetSem.semesterNumber);
+      setShowSemesterModal(false);
+    } catch (err) {
+      setSemError(err instanceof Error ? err.message : 'Failed to save semester.');
+    }
+  };
+
+  const openAddSubjectModal = () => {
+    setEditingSubjectId(null);
+    setNewCode('');
+    setNewName('');
+    setNewFaculty('');
+    setNewCredits(4);
+    setNewHours(60);
+    setSubjectTargetSemId(selectedSemesterId);
+    setShowAddSubjectModal(true);
+  };
+
+  const openEditSubjectModal = (sub: AcademicSubject) => {
+    setEditingSubjectId(sub.id);
+    setNewCode(sub.code);
+    setNewName(sub.name);
+    setNewFaculty(sub.faculty);
+    setNewCredits(sub.credits);
+    setNewHours(sub.hours);
+    setSubjectTargetSemId(selectedSemesterId);
+    setShowAddSubjectModal(true);
+  };
+
   const handleCreateSubject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCode || !newName || !newFaculty) return;
     setApiError(null);
 
     if (useBackend) {
-      if (!selectedSemesterId) {
+      if (editingSubjectId) {
+        try {
+          await adminAuthService.request(`/api/v1/admin/academic/subjects/${editingSubjectId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              code: newCode,
+              name: newName,
+              facultyName: newFaculty,
+              credits: newCredits,
+              hours: newHours,
+            }),
+          });
+          if (selectedSemesterId && selectedProgrammeId) {
+            await loadBackendSemesterSubjects(selectedSemesterId, selectedProgrammeId, selectedSemester);
+          }
+          setShowAddSubjectModal(false);
+          setEditingSubjectId(null);
+          setNewCode('');
+          setNewName('');
+          setNewFaculty('');
+        } catch (err) {
+          setApiError(err instanceof Error ? err.message : 'Failed to update academic subject.');
+        }
+        return;
+      }
+
+      const targetSemId = subjectTargetSemId || selectedSemesterId;
+      const targetSemObj = semesters.find((s) => s.id === targetSemId);
+      if (!targetSemId || !targetSemObj) {
         setApiError('Select or configure an active programme semester before adding a subject.');
         return;
       }
@@ -299,11 +649,13 @@ export const AcademicProgramsCMS: React.FC = () => {
             mindMapTopics: ['Unit 1 Overview', 'Unit 2 Core Foundations', 'Practical Fieldwork Application'],
           }),
         });
-        await adminAuthService.request(`/api/v1/admin/academic/semesters/${selectedSemesterId}/subjects`, {
+        await adminAuthService.request(`/api/v1/admin/academic/semesters/${targetSemId}/subjects`, {
           method: 'POST',
           body: JSON.stringify({ subjectId: created.id }),
         });
-        await loadBackendSemesterSubjects(selectedSemesterId, selectedProgrammeId, selectedSemester);
+        setSelectedSemesterId(targetSemId);
+        setSelectedSemester(targetSemObj.semesterNumber);
+        await loadBackendSemesterSubjects(targetSemId, selectedProgrammeId, targetSemObj.semesterNumber);
         setShowAddSubjectModal(false);
         setNewCode('');
         setNewName('');
@@ -370,9 +722,68 @@ export const AcademicProgramsCMS: React.FC = () => {
     setUploadSuccess(null);
 
     if (useBackend) {
+      if (editingResourceId && uploadMode === 'url') {
+        setIsUploading(true);
+        try {
+          await adminAuthService.request(`/api/v1/admin/academic/materials/${editingResourceId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              title: resTitle.trim(),
+              description: resDesc.trim() || undefined,
+              folder: activeFolder,
+              fileType: resType,
+              fileUrl: resUrl.trim() || undefined,
+            }),
+          });
+          await loadBackendMaterials(activeSubject.id);
+          setShowAddResourceModal(false);
+          setEditingResourceId(null);
+          setResTitle('');
+          setResDesc('');
+          setResUrl('');
+          setUploadSuccess(`Updated "${resTitle.trim()}" in ${activeFolder.toUpperCase()} folder.`);
+        } catch (err) {
+          setUploadError(err instanceof Error ? err.message : 'Failed to update learning material.');
+        } finally {
+          setIsUploading(false);
+        }
+        return;
+      }
+
       if (uploadMode === 'file') {
+        if (!selectedFile && editingResourceId) {
+          // Metadata-only update for an existing uploaded file
+          setIsUploading(true);
+          try {
+            await adminAuthService.request(`/api/v1/admin/academic/materials/${editingResourceId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                title: resTitle.trim(),
+                description: resDesc.trim() || undefined,
+                folder: activeFolder,
+                fileType: resType,
+              }),
+            });
+            await loadBackendMaterials(activeSubject.id);
+            setShowAddResourceModal(false);
+            setEditingResourceId(null);
+            setResTitle('');
+            setResDesc('');
+            setUploadSuccess(`Updated "${resTitle.trim()}" in ${activeFolder.toUpperCase()} folder.`);
+          } catch (err) {
+            setUploadError(err instanceof Error ? err.message : 'Failed to update learning material.');
+          } finally {
+            setIsUploading(false);
+          }
+          return;
+        }
         if (!selectedFile) {
           setUploadError('Please choose a PDF, Word, or PowerPoint file to upload.');
+          return;
+        }
+        const fileValidationError = validateSelectedFile(selectedFile);
+        if (fileValidationError) {
+          setUploadError(fileValidationError);
           return;
         }
         setIsUploading(true);
@@ -394,14 +805,22 @@ export const AcademicProgramsCMS: React.FC = () => {
             formData,
             (pct) => setUploadProgress(pct)
           );
+          if (editingResourceId) {
+            await adminAuthService.request(`/api/v1/admin/academic/materials/${editingResourceId}`, {
+              method: 'DELETE',
+            });
+          }
           await loadBackendMaterials(activeSubject.id);
           setShowAddResourceModal(false);
+          setEditingResourceId(null);
           setResTitle('');
           setResDesc('');
           setResUrl('');
           setSelectedFile(null);
           setUploadProgress(0);
-          setUploadSuccess(`Uploaded "${selectedFile.name}" to ${activeFolder.toUpperCase()} folder.`);
+          setUploadSuccess(
+            `${editingResourceId ? 'Replaced file with' : 'Uploaded'} "${selectedFile.name}" in ${activeFolder.toUpperCase()} folder.`
+          );
         } catch (err) {
           setUploadError(err instanceof Error ? err.message : 'Failed to upload file.');
         } finally {
@@ -457,7 +876,10 @@ export const AcademicProgramsCMS: React.FC = () => {
     setResUrl('');
   };
 
-  const handleDeleteResource = async (id: string) => {
+  const handleDeleteResource = async (id: string, title?: string) => {
+    if (!window.confirm(`Remove "${title || 'this learning material'}" from ${activeFolder.toUpperCase()} folder?`)) {
+      return;
+    }
     setApiError(null);
     if (useBackend) {
       try {
@@ -478,6 +900,7 @@ export const AcademicProgramsCMS: React.FC = () => {
   };
 
   const filteredResources = resources.filter((r) => r.folderType === activeFolder);
+  const selectedProgramme = programmes.find((p) => p.id === selectedProgrammeId) || null;
 
   return (
     <div className="space-y-6 text-left animate-in fade-in duration-200">
@@ -489,7 +912,7 @@ export const AcademicProgramsCMS: React.FC = () => {
               Student LMS Engine
             </span>
             <span className="text-xs text-slate-400">
-              Curriculum & Folder Management (Google Classroom Structure)
+              Dynamic Multi-Programme Curriculum & Folder Management
             </span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
@@ -497,18 +920,144 @@ export const AcademicProgramsCMS: React.FC = () => {
             <span>Academic Programs & Subject Curricula</span>
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Configure Master of Social Work (MSW) and MSc programs, organize semester subjects, and populate the 5 folders for enrolled students.
+            Create and manage academic programmes, configure semester curricula, and populate the 5 subject folders for enrolled students.
           </p>
         </div>
 
-        <button
-          onClick={() => setShowAddSubjectModal(true)}
-          className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-md shrink-0"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>Add New Subject</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {useBackend && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowProgrammeDirectory((prev) => !prev)}
+                className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer border border-slate-700"
+              >
+                <Layers className="w-4 h-4 text-emerald-400" />
+                <span>{showProgrammeDirectory ? 'Hide Programmes' : `Manage Programmes (${programmes.length})`}</span>
+              </button>
+              <button
+                type="button"
+                onClick={openAddProgrammeModal}
+                className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>Add Programme</span>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={openAddSubjectModal}
+            className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-md"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Add New Subject</span>
+          </button>
+        </div>
       </div>
+
+      {progSuccess && (
+        <div className="px-4 py-2.5 rounded-xl bg-emerald-950/60 border border-emerald-700/60 text-emerald-200 text-xs flex items-center justify-between gap-2">
+          <span>{progSuccess}</span>
+          <button
+            type="button"
+            onClick={() => setProgSuccess(null)}
+            className="text-emerald-300 hover:text-white font-semibold cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Collapsible Programme Management Directory */}
+      {useBackend && showProgrammeDirectory && (
+        <div className="p-5 rounded-3xl bg-slate-900/80 border border-slate-800 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-white">Academic Programmes Directory</h2>
+              <p className="text-xs text-slate-400">
+                All programmes stored in PostgreSQL. Create, edit, or activate/deactivate programmes without code changes.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openAddProgrammeModal}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>New Programme</span>
+            </button>
+          </div>
+
+          {programmes.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500 bg-slate-950 rounded-2xl border border-slate-800">
+              No academic programmes configured yet. Click &ldquo;Add Programme&rdquo; to create your first programme.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {programmes.map((prog) => {
+                const isSelected = prog.id === selectedProgrammeId;
+                return (
+                  <div
+                    key={prog.id}
+                    onClick={() => handleProgrammeChange(prog.id)}
+                    className={`p-4 rounded-2xl border transition-all cursor-pointer space-y-2 ${
+                      isSelected
+                        ? 'bg-slate-800/90 border-emerald-500/70 shadow-lg'
+                        : 'bg-slate-950/80 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                          {prog.code}
+                        </span>
+                        <span className="text-[10px] text-slate-400">{prog.degreeType}</span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                          prog.isActive
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {prog.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
+
+                    <div className="text-xs font-bold text-white">{prog.name}</div>
+                    <div className="text-[11px] text-slate-400">
+                      {prog.department} • {prog.totalSemesters} {prog.totalSemesters === 1 ? 'Semester' : 'Semesters'}
+                    </div>
+
+                    <div
+                      className="pt-2 border-t border-slate-800/80 flex items-center justify-end gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openEditProgrammeModal(prog)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProgrammeActive(prog)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Power className="w-3 h-3" />
+                        <span>{prog.isActive ? 'Deactivate' : 'Activate'}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Semester Switcher Tabs */}
       {apiError && (
@@ -518,28 +1067,99 @@ export const AcademicProgramsCMS: React.FC = () => {
         </div>
       )}
 
+      {/* Dynamic Programme Selector Bar */}
+      {useBackend && (
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-900/70 border border-slate-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold mr-1">
+              Programme:
+            </span>
+            {programmes.map((prog) => {
+              const isSelected = prog.id === selectedProgrammeId;
+              return (
+                <button
+                  key={prog.id}
+                  type="button"
+                  onClick={() => handleProgrammeChange(prog.id)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-all flex items-center gap-1.5 ${
+                    isSelected
+                      ? 'bg-emerald-600 text-white shadow-md'
+                      : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  <span>{prog.code}</span>
+                  {!prog.isActive && (
+                    <span className="text-[9px] px-1 rounded bg-slate-800 text-slate-400">Inactive</span>
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={openAddProgrammeModal}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-950 hover:bg-slate-800 text-emerald-400 border border-dashed border-emerald-500/40 cursor-pointer flex items-center gap-1"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Add Programme</span>
+            </button>
+          </div>
+
+          {selectedProgramme && (
+            <div className="text-xs text-slate-300 flex items-center gap-2">
+              <span className="font-semibold text-white">{selectedProgramme.name}</span>
+              <span className="text-slate-500">•</span>
+              <span className="text-slate-400">{selectedProgramme.degreeType}</span>
+              <span className="text-slate-500">•</span>
+              <span className="text-emerald-400">{selectedProgramme.totalSemesters} Semesters</span>
+              {loadingProgrammeData && <span className="text-amber-300 ml-1">Loading...</span>}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex items-center gap-2 border-b border-slate-800 pb-3 overflow-x-auto">
         <span className="text-xs text-slate-500 uppercase tracking-wider font-semibold mr-2 shrink-0">
           {useBackend
-            ? `Program: ${programmes.find((p) => p.id === selectedProgrammeId)?.code || 'Not Configured'}`
+            ? `Program: ${selectedProgramme?.code || 'Not Configured'}`
             : 'Program: MSW (2025–2027)'}
         </span>
         {(useBackend
-          ? semesters.map((s) => ({ num: s.semesterNumber, id: s.id, label: s.name }))
-          : [1, 2, 3, 4].map((num) => ({ num, id: '', label: `Semester ${num}` }))
+          ? semesters.map((s) => ({ num: s.semesterNumber, id: s.id, label: s.name, raw: s }))
+          : [1, 2, 3, 4].map((num) => ({ num, id: '', label: `Semester ${num}`, raw: null }))
         ).map((sem) => (
-          <button
-            key={sem.id || sem.num}
-            onClick={() => handleSemesterChange(sem.num, sem.id)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-all shrink-0 ${
-              selectedSemester === sem.num
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
-            }`}
-          >
-            {sem.label}
-          </button>
+          <div key={sem.id || sem.num} className="inline-flex items-center gap-1 shrink-0">
+            <button
+              onClick={() => handleSemesterChange(sem.num, sem.id)}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-all shrink-0 ${
+                selectedSemester === sem.num
+                  ? 'bg-emerald-600 text-white shadow-md'
+                  : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+              }`}
+            >
+              {sem.label}
+            </button>
+            {useBackend && sem.raw && selectedSemester === sem.num && (
+              <button
+                type="button"
+                onClick={() => openEditSemesterModal(sem.raw!)}
+                className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-emerald-300 cursor-pointer"
+                title="Rename / Edit Semester"
+              >
+                <Pencil className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         ))}
+        {useBackend && selectedProgrammeId && (
+          <button
+            type="button"
+            onClick={openAddSemesterModal}
+            className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-950 hover:bg-slate-800 text-emerald-400 border border-dashed border-emerald-500/40 cursor-pointer flex items-center gap-1 shrink-0"
+          >
+            <PlusCircle className="w-3.5 h-3.5" />
+            <span>Add Semester</span>
+          </button>
+        )}
       </div>
 
       {/* Two-Column Subject List & Folder Content Workspace */}
@@ -572,17 +1192,32 @@ export const AcademicProgramsCMS: React.FC = () => {
                       <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-950 text-emerald-400 border border-slate-800">
                         {sub.code}
                       </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteSubject(sub.id);
-                        }}
-                        className="p-1 rounded text-slate-500 hover:text-rose-400 transition-colors"
-                        title="Delete subject"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        {useBackend && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditSubjectModal(sub);
+                            }}
+                            className="p-1 rounded text-slate-500 hover:text-amber-400 transition-colors"
+                            title="Edit subject"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteSubject(sub.id);
+                          }}
+                          className="p-1 rounded text-slate-500 hover:text-rose-400 transition-colors"
+                          title="Delete subject"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     <h3 className="text-xs font-bold text-white mt-2 leading-snug">
@@ -712,14 +1347,26 @@ export const AcademicProgramsCMS: React.FC = () => {
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteResource(res.id)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 transition-colors"
-                          title="Remove resource"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          {useBackend && (
+                            <button
+                              type="button"
+                              onClick={() => openEditResourceModal(res)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-amber-400 transition-colors"
+                              title="Edit / Replace resource"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteResource(res.id, res.title)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 transition-colors"
+                            title="Remove resource"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -755,12 +1402,34 @@ export const AcademicProgramsCMS: React.FC = () => {
       {showAddSubjectModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
           <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-white mb-1">Create Academic Subject</h3>
+            <h3 className="text-base font-bold text-white mb-1">
+              {editingSubjectId ? 'Edit Academic Subject' : 'Create Academic Subject'}
+            </h3>
             <p className="text-xs text-slate-400 mb-4">
-              Adding to Master of Social Work • Semester {selectedSemester}
+              Adding to{' '}
+              <strong className="text-emerald-400">
+                {selectedProgramme ? `${selectedProgramme.code} — ${selectedProgramme.name}` : 'Master of Social Work'}
+              </strong>{' '}
+              • Semester {semesters.find((s) => s.id === (subjectTargetSemId || selectedSemesterId))?.semesterNumber || selectedSemester}
             </p>
 
             <form onSubmit={handleCreateSubject} className="space-y-3 text-xs">
+              {useBackend && semesters.length > 0 && (
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Target Semester *</label>
+                  <select
+                    value={subjectTargetSemId || selectedSemesterId}
+                    onChange={(e) => setSubjectTargetSemId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500"
+                  >
+                    {semesters.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {selectedProgramme?.code} — {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-slate-300 mb-1">Subject Code *</label>
                 <input
@@ -846,7 +1515,11 @@ export const AcademicProgramsCMS: React.FC = () => {
       {showAddResourceModal && activeSubject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
           <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-white mb-1">Upload to {activeFolder.toUpperCase()} Folder</h3>
+            <h3 className="text-base font-bold text-white mb-1">
+              {editingResourceId
+                ? `Edit / Replace in ${activeFolder.toUpperCase()} Folder`
+                : `Upload to ${activeFolder.toUpperCase()} Folder`}
+            </h3>
             <p className="text-xs text-slate-400 mb-4">{activeSubject.code}: {activeSubject.name}</p>
 
             {uploadError && (
@@ -945,8 +1618,9 @@ export const AcademicProgramsCMS: React.FC = () => {
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0] || null;
-                        setSelectedFile(file);
-                        setUploadError(null);
+                        const err = validateSelectedFile(file);
+                        setUploadError(err);
+                        setSelectedFile(err ? null : file);
                       }}
                     />
                   </label>
@@ -1009,6 +1683,211 @@ export const AcademicProgramsCMS: React.FC = () => {
                     : uploadMode === 'file'
                       ? 'Upload to Folder'
                       : 'Attach to Folder'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Academic Programme Modal */}
+      {showProgrammeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <h3 className="text-base font-bold text-white mb-1">
+              {editingProgrammeId ? 'Edit Academic Programme' : 'Create Academic Programme'}
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              {editingProgrammeId
+                ? 'Update programme metadata, semester count, or active status.'
+                : 'New programmes automatically generate their configured semesters in PostgreSQL.'}
+            </p>
+
+            {progError && (
+              <div className="mb-3 px-3 py-2 rounded-xl bg-rose-950/70 border border-rose-700/60 text-rose-200 text-xs">
+                {progError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveProgramme} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Programme Code *</label>
+                  <input
+                    type="text"
+                    required
+                    disabled={Boolean(editingProgrammeId)}
+                    placeholder="e.g. MSc, BSW, MA-PSY"
+                    value={progCode}
+                    onChange={(e) => setProgCode(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-emerald-500 font-mono disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Degree Type *</label>
+                  <select
+                    value={progDegreeType}
+                    onChange={(e) => setProgDegreeType(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-emerald-500"
+                  >
+                    <option value="Postgraduate">Postgraduate</option>
+                    <option value="Undergraduate">Undergraduate</option>
+                    <option value="Diploma">Diploma</option>
+                    <option value="Certificate">Certificate</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">Programme Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Master of Science"
+                  value={progName}
+                  onChange={(e) => setProgName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">Department *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Counselling & Psychology"
+                  value={progDepartment}
+                  onChange={(e) => setProgDepartment(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Total Semesters *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    required
+                    value={progTotalSemesters}
+                    onChange={(e) => setProgTotalSemesters(parseInt(e.target.value, 10) || 1)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Duration Label</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 2 Years"
+                    value={progDurationLabel}
+                    onChange={(e) => setProgDurationLabel(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  placeholder="Programme overview..."
+                  value={progDescription}
+                  onChange={(e) => setProgDescription(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-300 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={progIsActive}
+                  onChange={(e) => setProgIsActive(e.target.checked)}
+                />
+                <span>Active Programme</span>
+              </label>
+
+              <div className="flex items-center gap-2 pt-3">
+                <button
+                  type="button"
+                  disabled={progSaving}
+                  onClick={() => setShowProgrammeModal(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={progSaving}
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold cursor-pointer"
+                >
+                  {progSaving
+                    ? 'Saving...'
+                    : editingProgrammeId
+                      ? 'Save Programme'
+                      : 'Create Programme'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create / Edit Semester Modal */}
+      {showSemesterModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
+          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
+            <h3 className="text-base font-bold text-white mb-1">
+              {editingSemesterId ? 'Edit Semester' : 'Add Programme Semester'}
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              Programme: <strong className="text-emerald-400">{selectedProgramme?.code}</strong>
+            </p>
+            {semError && (
+              <div className="mb-3 px-3 py-2 rounded-xl bg-rose-950/70 border border-rose-700/60 text-rose-200 text-xs">
+                {semError}
+              </div>
+            )}
+            <form onSubmit={handleSaveSemester} className="space-y-3 text-xs">
+              {!editingSemesterId && (
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Semester Number *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    required
+                    value={semNumberInput}
+                    onChange={(e) => setSemNumberInput(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">Semester Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Semester 5"
+                  value={semNameInput}
+                  onChange={(e) => setSemNameInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500"
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowSemesterModal(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                >
+                  {editingSemesterId ? 'Save Semester' : 'Create Semester'}
                 </button>
               </div>
             </form>

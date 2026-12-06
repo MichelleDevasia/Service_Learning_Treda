@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FileCheck2,
   Calendar,
@@ -7,25 +7,51 @@ import {
   Eye,
   FileText,
   X,
-  Play,
-  RotateCcw,
 } from 'lucide-react';
 import {
   SCHEDULED_EXAMINATIONS,
-  STUDENT_QUIZZES,
   STUDENT_EXAM_RESULTS,
 } from '../../../data/studentData';
-import { QuizRunner } from './QuizRunner';
-import { useStudentPortal } from '../../../context/StudentPortalContext';
-import type { QuizItem, ExamResultRecord } from '../../../types/student';
+import { authService } from '../../../services/authService';
+import type { ExamResultRecord } from '../../../types/student';
+
+interface BackendExamResult {
+  id: string;
+  examName: string;
+  subjectCode: string;
+  subjectName: string;
+  marksObtained: number;
+  maxMarks: number;
+  percentage: number;
+  grade: string;
+  resultStatus: string;
+  evaluatedDate: string;
+  teacherRemark?: {
+    remarkText: string;
+    positiveFeedback?: string | null;
+    areasForImprovement?: string | null;
+    generalComments?: string | null;
+    authorName?: string | null;
+    status: 'draft' | 'published';
+    publishedAt?: string | null;
+  } | null;
+}
 
 export const ExamPortalView: React.FC = () => {
-  const { quizSubmissions } = useStudentPortal();
-
-  const [activeTab, setActiveTab] = useState<'exams' | 'quizzes' | 'results'>('exams');
-  const [activeQuiz, setActiveQuiz] = useState<QuizItem | null>(null);
+  const useBackend = authService.isBackendConfigured();
+  const [activeTab, setActiveTab] = useState<'exams' | 'results'>('exams');
   const [viewingResult, setViewingResult] = useState<ExamResultRecord | null>(null);
+  const [viewingBackendResult, setViewingBackendResult] = useState<BackendExamResult | null>(null);
+  const [backendResults, setBackendResults] = useState<BackendExamResult[]>([]);
   const [viewingHallTicket, setViewingHallTicket] = useState(false);
+
+  useEffect(() => {
+    if (!useBackend) return;
+    authService
+      .request<BackendExamResult[]>('/api/v1/student/assessments/final-results')
+      .then(setBackendResults)
+      .catch(() => setBackendResults([]));
+  }, [useBackend]);
 
   return (
     <div className="space-y-6 text-left">
@@ -41,22 +67,21 @@ export const ExamPortalView: React.FC = () => {
                 Academic Examination & Assessment Portal
               </h1>
               <p className="text-xs text-slate-400">
-                Official evaluations, continuous assessment quizzes, and university semester scorecards.
+                Official programme examinations, hall tickets, and semester scorecards.
               </p>
             </div>
           </div>
         </div>
 
-        {/* 3 Main Sections Tab Navigation */}
+        {/* 2 Main Sections Tab Navigation */}
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800 self-start md:self-auto">
           {[
             { id: 'exams', label: 'A. Examinations' },
-            { id: 'quizzes', label: 'B. Quizzes' },
-            { id: 'results', label: 'C. Examination Results' },
+            { id: 'results', label: 'B. Examination Results' },
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as 'exams' | 'quizzes' | 'results')}
+              onClick={() => setActiveTab(tab.id as 'exams' | 'results')}
               className={`px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === tab.id
                   ? 'bg-emerald-600 text-white shadow-sm'
@@ -146,80 +171,7 @@ export const ExamPortalView: React.FC = () => {
         </div>
       )}
 
-      {/* SECTION B: QUIZZES */}
-      {activeTab === 'quizzes' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between pb-2">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Interactive Academic Quizzes
-              </span>
-              <p className="text-xs text-slate-400">
-                Practice multiple-choice evaluations with automated immediate scoring and clinical rationale.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {STUDENT_QUIZZES.map((quiz) => {
-              const previousAttempt = quizSubmissions[quiz.id];
-
-              return (
-                <div
-                  key={quiz.id}
-                  className="p-5 sm:p-6 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col justify-between space-y-4"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                        {quiz.subjectCode}
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        {quiz.questions.length} MCQs • {quiz.timeLimitMinutes} Mins
-                      </span>
-                    </div>
-
-                    <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
-                      {quiz.title}
-                    </h3>
-                    <p className="text-xs text-slate-400">
-                      Evaluates understanding of core theoretical foundations and diagnostic competencies.
-                    </p>
-                  </div>
-
-                  {previousAttempt ? (
-                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
-                      <div>
-                        <span className="text-slate-400 block text-[11px]">Previous Best Score:</span>
-                        <strong className="text-emerald-400 font-bold">
-                          {previousAttempt.score} / {previousAttempt.maxScore} ({previousAttempt.percentage}%)
-                        </strong>
-                      </div>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300">
-                        {previousAttempt.passed ? 'PASSED' : 'NEEDS PRACTICE'}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-400">
-                      Not yet attempted. Passing threshold: {quiz.passingPercentage}%.
-                    </div>
-                  )}
-
-                  <button
-                    onClick={() => setActiveQuiz(quiz)}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer shadow"
-                  >
-                    {previousAttempt ? <RotateCcw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                    <span>{previousAttempt ? 'Review or Retake Quiz' : 'Start Interactive Quiz'}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* SECTION C: EXAMINATION RESULTS */}
+      {/* SECTION B: EXAMINATION RESULTS */}
       {activeTab === 'results' && (
         <div className="space-y-4">
           <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-800/50 text-xs text-emerald-200">
@@ -240,7 +192,46 @@ export const ExamPortalView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 text-slate-300">
-                {STUDENT_EXAM_RESULTS.map((res) => {
+                {useBackend && backendResults.length > 0
+                  ? backendResults.map((res) => (
+                      <tr key={res.id} className="hover:bg-slate-850/60 transition-colors">
+                        <td className="px-4 py-3.5">
+                          <span className="font-mono text-emerald-400 font-bold block">
+                            {res.subjectCode}
+                          </span>
+                          <span className="text-white font-medium line-clamp-1">
+                            {res.subjectName}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-400 whitespace-nowrap">
+                          {res.examName}
+                        </td>
+                        <td className="px-4 py-3.5 font-bold text-white whitespace-nowrap">
+                          {res.marksObtained} / {res.maxMarks}
+                        </td>
+                        <td className="px-4 py-3.5 font-bold text-emerald-400 whitespace-nowrap">
+                          {res.percentage}%
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <span className="font-semibold text-white">{res.grade}</span>
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            {res.resultStatus}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          <button
+                            onClick={() => setViewingBackendResult(res)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>{res.teacherRemark ? 'View & Remarks' : 'Detailed View'}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  : STUDENT_EXAM_RESULTS.map((res) => {
                   const pct = Math.round((res.marksObtained / res.maxMarks) * 100);
                   return (
                     <tr key={res.id} className="hover:bg-slate-850/60 transition-colors">
@@ -293,9 +284,88 @@ export const ExamPortalView: React.FC = () => {
         </div>
       )}
 
-      {/* Quiz Modal Runner */}
-      {activeQuiz && (
-        <QuizRunner quiz={activeQuiz} onClose={() => setActiveQuiz(null)} />
+      {/* Backend Examination Result + Published Teacher Remarks Modal */}
+      {viewingBackendResult && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in">
+          <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-6 text-left relative space-y-4">
+            <button
+              onClick={() => setViewingBackendResult(null)}
+              className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div>
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 inline-block mb-1">
+                Official Examination Result
+              </span>
+              <h3 className="text-base font-bold text-white">
+                {viewingBackendResult.subjectCode}: {viewingBackendResult.subjectName}
+              </h3>
+              <span className="text-xs text-slate-400 block">
+                {viewingBackendResult.examName} • Evaluated {viewingBackendResult.evaluatedDate}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-3 gap-2 text-center text-xs">
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase font-bold">Marks</span>
+                <strong className="text-white text-sm">
+                  {viewingBackendResult.marksObtained} / {viewingBackendResult.maxMarks}
+                </strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase font-bold">Percentage</span>
+                <strong className="text-emerald-400 text-sm">{viewingBackendResult.percentage}%</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase font-bold">Grade</span>
+                <strong className="text-white text-sm">{viewingBackendResult.grade}</strong>
+              </div>
+            </div>
+
+            {viewingBackendResult.teacherRemark &&
+              viewingBackendResult.teacherRemark.status === 'published' && (
+                <div className="p-4 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-emerald-300 uppercase tracking-wider text-[10px]">
+                      Teacher Remarks ({viewingBackendResult.teacherRemark.authorName || 'Faculty'})
+                    </span>
+                    <span className="text-[10px] text-emerald-400 font-semibold">Published</span>
+                  </div>
+                  <p className="text-slate-200 leading-relaxed">
+                    {viewingBackendResult.teacherRemark.remarkText}
+                  </p>
+                  {viewingBackendResult.teacherRemark.positiveFeedback && (
+                    <div className="text-emerald-300/90">
+                      <strong>Positive Feedback:</strong>{' '}
+                      {viewingBackendResult.teacherRemark.positiveFeedback}
+                    </div>
+                  )}
+                  {viewingBackendResult.teacherRemark.areasForImprovement && (
+                    <div className="text-amber-300/90">
+                      <strong>Areas for Improvement:</strong>{' '}
+                      {viewingBackendResult.teacherRemark.areasForImprovement}
+                    </div>
+                  )}
+                  {viewingBackendResult.teacherRemark.generalComments && (
+                    <div className="text-slate-300">
+                      <strong>Comments:</strong>{' '}
+                      {viewingBackendResult.teacherRemark.generalComments}
+                    </div>
+                  )}
+                </div>
+              )}
+
+            <div className="flex justify-end">
+              <button
+                onClick={() => setViewingBackendResult(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold cursor-pointer hover:bg-slate-700"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Detailed Result Scorecard Modal */}

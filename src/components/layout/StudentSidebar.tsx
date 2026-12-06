@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   GraduationCap,
+  LayoutDashboard,
   BookOpen,
   FileCheck2,
   Award,
@@ -13,6 +14,7 @@ import {
 import { useStudentPortal } from '../../context/StudentPortalContext';
 
 export type StudentNavSection =
+  | 'personal-dashboard'
   | 'class-portal'
   | 'exam-portal'
   | 'certification'
@@ -37,6 +39,13 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   {
+    id: 'personal-dashboard',
+    label: 'Personal Dashboard',
+    badge: 'Home',
+    icon: <LayoutDashboard className="w-4 h-4" />,
+    description: 'Timetable, Calendar, Deadlines, Holidays & To-do',
+  },
+  {
     id: 'class-portal',
     label: 'Class Portal',
     badge: 'Core',
@@ -48,7 +57,7 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Exam Portal',
     badge: 'Tests',
     icon: <FileCheck2 className="w-4 h-4" />,
-    description: 'Scheduled Exams, Quizzes & Results',
+    description: 'Scheduled Examinations & Results',
   },
   {
     id: 'certification',

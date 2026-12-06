@@ -52,64 +52,87 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
-        {items.map((sem) => {
-          const isSelected = activeSemester === sem.id;
-          const hasAuthoritativeSem = currentSemesterNumber > 0;
-          const isCurrent = hasAuthoritativeSem && sem.id === currentSemesterNumber;
-          const isPrevious = hasAuthoritativeSem && sem.id < currentSemesterNumber;
-          const isUpcoming = hasAuthoritativeSem && sem.id > currentSemesterNumber;
-
-          return (
-            <button
-              key={sem.id}
-              onClick={() => onSelectSemester(sem.id as SemesterId)}
-              className={`p-3.5 rounded-2xl text-left border transition-all duration-200 cursor-pointer relative overflow-hidden group ${
-                isSelected
-                  ? 'bg-gradient-to-br from-emerald-950/60 to-slate-900 border-emerald-500 shadow-md ring-1 ring-emerald-500/50'
-                  : 'bg-slate-900/80 hover:bg-slate-850 border-slate-800 hover:border-slate-700'
-              }`}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {[
+          { label: 'First Year', sems: items.filter((s) => s.id <= 2) },
+          { label: 'Second Year', sems: items.filter((s) => s.id >= 3) },
+        ]
+          .filter((group) => group.sems.length > 0)
+          .map((group) => (
+            <div
+              key={group.label}
+              className="p-3.5 rounded-2xl bg-slate-900/40 border border-slate-800/80 space-y-2.5"
             >
-              {isCurrent && (
-                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  Current
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">
+                  {group.label}
                 </span>
-              )}
-
-              {isPrevious && (
-                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800 text-slate-400">
-                  Previous
-                </span>
-              )}
-
-              {isUpcoming && (
-                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800/80 text-blue-300">
-                  Upcoming
-                </span>
-              )}
-
-              <div className="flex items-center gap-1.5 mb-1">
-                {isPrevious ? (
-                  <History className="w-3.5 h-3.5 text-slate-400" />
-                ) : (
-                  <Clock className={`w-3.5 h-3.5 ${isCurrent ? 'text-emerald-400' : 'text-slate-500'}`} />
-                )}
-                <span className={`text-xs sm:text-sm font-bold ${isSelected ? 'text-white' : 'text-slate-200'}`}>
-                  {sem.title}
+                <span className="text-[10px] text-slate-400">
+                  {group.sems.map((s) => `Sem ${s.id}`).join(' • ')}
                 </span>
               </div>
 
-              <div className="text-[11px] text-slate-400 truncate">
-                {sem.period}
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                {group.sems.map((sem) => {
+                  const isSelected = activeSemester === sem.id;
+                  const hasAuthoritativeSem = currentSemesterNumber > 0;
+                  const isCurrent = hasAuthoritativeSem && sem.id === currentSemesterNumber;
+                  const isPrevious = hasAuthoritativeSem && sem.id < currentSemesterNumber;
+                  const isUpcoming = hasAuthoritativeSem && sem.id > currentSemesterNumber;
 
-              <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px]">
-                <span className="text-slate-500 font-medium">Credits</span>
-                <span className="font-semibold text-emerald-400">{sem.credits} ECTS</span>
+                  return (
+                    <button
+                      key={sem.id}
+                      onClick={() => onSelectSemester(sem.id as SemesterId)}
+                      className={`p-3.5 rounded-2xl text-left border transition-all duration-200 cursor-pointer relative overflow-hidden group ${
+                        isSelected
+                          ? 'bg-gradient-to-br from-emerald-950/60 to-slate-900 border-emerald-500 shadow-md ring-1 ring-emerald-500/50'
+                          : 'bg-slate-900/80 hover:bg-slate-850 border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      {isCurrent && (
+                        <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                          Current
+                        </span>
+                      )}
+
+                      {isPrevious && (
+                        <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800 text-slate-400">
+                          Previous
+                        </span>
+                      )}
+
+                      {isUpcoming && (
+                        <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800/80 text-blue-300">
+                          Upcoming
+                        </span>
+                      )}
+
+                      <div className="flex items-center gap-1.5 mb-1">
+                        {isPrevious ? (
+                          <History className="w-3.5 h-3.5 text-slate-400" />
+                        ) : (
+                          <Clock className={`w-3.5 h-3.5 ${isCurrent ? 'text-emerald-400' : 'text-slate-500'}`} />
+                        )}
+                        <span className={`text-xs sm:text-sm font-bold ${isSelected ? 'text-white' : 'text-slate-200'}`}>
+                          {sem.title}
+                        </span>
+                      </div>
+
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {sem.period}
+                      </div>
+
+                      <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px]">
+                        <span className="text-slate-500 font-medium">Credits</span>
+                        <span className="font-semibold text-emerald-400">{sem.credits} ECTS</span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
-            </button>
-          );
-        })}
+            </div>
+          ))}
       </div>
     </div>
   );

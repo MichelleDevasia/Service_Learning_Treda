@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -58,7 +58,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
 
   // Active module & activity tab
   const [activeModuleIndex, setActiveModuleIndex] = useState(0);
-  const currentModule: CourseModule = course.modules[activeModuleIndex] || course.modules[0];
+  const currentModule: CourseModule | undefined = course.modules[activeModuleIndex] || course.modules[0];
 
   // Learning mode tabs
   const [learningTab, setLearningTab] = useState<
@@ -142,12 +142,106 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   const [feedbackSuggestions, setFeedbackSuggestions] = useState('');
   const [feedbackSubmittedSuccess, setFeedbackSubmittedSuccess] = useState(false);
 
-  // Helpers
-  const activeVideo: CourseVideo | undefined = currentModule.videos[activeVideoIndex];
-  const activeAssignment: CourseAssignment | undefined = currentModule.assignments[activeAssignmentIndex];
-  const activeQuiz: CourseQuiz | undefined = currentModule.quizzes[activeQuizIndex];
+  // Backend-managed Course Feedback state
+  const useBackendFeedback = authService.isBackendConfigured();
+  const [backendFeedbackForms, setBackendFeedbackForms] = useState<
+    Array<{
+      form: {
+        id: string;
+        title: string;
+        description?: string | null;
+        instructions?: string | null;
+        allowResubmission: boolean;
+        questions: Array<{
+          id: string;
+          sequenceOrder: number;
+          questionType: 'star_rating' | 'text' | 'multiple_choice' | 'yes_no';
+          questionText: string;
+          isRequired: boolean;
+          options?: string[] | null;
+          ratingLabels?: Record<string, string> | null;
+        }>;
+      };
+      hasSubmitted: boolean;
+    }>
+  >([]);
+  const [backendFeedbackAnswers, setBackendFeedbackAnswers] = useState<
+    Record<string, { ratingValue?: number; textValue?: string; choiceValue?: string; booleanValue?: boolean }>
+  >({});
+  const [backendFeedbackError, setBackendFeedbackError] = useState<string | null>(null);
+  const [submittingBackendFeedback, setSubmittingBackendFeedback] = useState(false);
 
-  const currentModulePct = calculateModuleProgressPercentage(course.id, currentModule.id);
+  const loadBackendCourseFeedback = async () => {
+    if (!useBackendFeedback || !course.id) return;
+    setBackendFeedbackError(null);
+    try {
+      const items = await authService.request<typeof backendFeedbackForms>(
+        `/api/v1/courses/${course.id}/feedback-forms`,
+      );
+      setBackendFeedbackForms(items);
+    } catch (err) {
+      setBackendFeedbackError(
+        err instanceof Error ? err.message : 'Failed to load course feedback form.',
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (learningTab === 'feedback' && useBackendFeedback) {
+      void loadBackendCourseFeedback();
+    }
+  }, [learningTab, useBackendFeedback, course.id]);
+
+  const handleBackendFeedbackSubmit = async (
+    e: React.FormEvent,
+    formItem: (typeof backendFeedbackForms)[number]['form'],
+  ) => {
+    e.preventDefault();
+    setBackendFeedbackError(null);
+    for (const q of formItem.questions) {
+      const ans = backendFeedbackAnswers[q.id];
+      if (!q.isRequired) continue;
+      if (
+        !ans ||
+        (q.questionType === 'star_rating' && !ans.ratingValue) ||
+        (q.questionType === 'text' && !ans.textValue?.trim()) ||
+        (q.questionType === 'multiple_choice' && !ans.choiceValue) ||
+        (q.questionType === 'yes_no' && ans.booleanValue === undefined)
+      ) {
+        setBackendFeedbackError(`Please answer required question: "${q.questionText}"`);
+        return;
+      }
+    }
+    setSubmittingBackendFeedback(true);
+    try {
+      await authService.request(`/api/v1/feedback-forms/${formItem.id}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({
+          answers: formItem.questions
+            .map((q) => {
+              const ans = backendFeedbackAnswers[q.id];
+              if (!ans) return null;
+              return { questionId: q.id, ...ans };
+            })
+            .filter(Boolean),
+        }),
+      });
+      await loadBackendCourseFeedback();
+    } catch (err) {
+      setBackendFeedbackError(
+        err instanceof Error ? err.message : 'Failed to submit course feedback.',
+      );
+    } finally {
+      setSubmittingBackendFeedback(false);
+    }
+  };
+
+  // Helpers
+  const activeVideo: CourseVideo | undefined = currentModule?.videos?.[activeVideoIndex];
+  const activeAssignment: CourseAssignment | undefined = currentModule?.assignments?.[activeAssignmentIndex];
+  const activeQuiz: CourseQuiz | undefined = currentModule?.quizzes?.[activeQuizIndex];
+
+  const currentModulePct = currentModule ? calculateModuleProgressPercentage(course.id, currentModule.id) : 0;
 
   const isVideoDone = (vidId: string) => progress?.completedVideoIds.includes(vidId) || false;
   const isAssignmentDone = (asgId: string) => progress?.submittedAssignmentIds.includes(asgId) || false;
@@ -186,6 +280,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
 
   // Handle Final Assessment Submission
   const handleScoreFinalAssessment = () => {
+    if (course.finalAssessment.questions.length === 0) return;
     let correct = 0;
     course.finalAssessment.questions.forEach((q) => {
       if (faAnswers[q.id] === q.correctIndex) correct++;
@@ -292,7 +387,24 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       </div>
 
       {/* TAB 1: MODULAR LEARNING ENVIRONMENT */}
-      {learningTab === 'learn' && (
+      {learningTab === 'learn' && !currentModule && (
+        <div className="p-10 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4">
+          <BookOpen className="w-10 h-10 text-slate-500 mx-auto" />
+          <h3 className="text-base font-bold text-white">Course Content Not Available Yet</h3>
+          <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+            No published modules or lessons are currently available for this course. Please check back soon or return to the course overview.
+          </p>
+          <button
+            type="button"
+            onClick={onExit}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Course Overview</span>
+          </button>
+        </div>
+      )}
+      {learningTab === 'learn' && currentModule && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Main Learning Canvas (8 cols) */}
           <div className="lg:col-span-8 space-y-5">
@@ -347,6 +459,13 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             </div>
 
             {/* A. VIDEO PLAYER ACTIVITY */}
+            {activeActivityType === 'video' && !activeVideo && (
+              <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400 space-y-2">
+                <Video className="w-8 h-8 text-slate-600 mx-auto" />
+                <p className="font-semibold text-slate-200">No lessons published in this module yet.</p>
+                <p>Select another module or check back once the instructor publishes lessons.</p>
+              </div>
+            )}
             {activeActivityType === 'video' && activeVideo && (
               <div className="space-y-4">
                 {currentModule.videos.length > 1 && (
@@ -493,15 +612,57 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                   )}
                                 </div>
                                 {mat.fileUrl && (
-                                  <a
-                                    href={mat.fileUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-teal-300 font-semibold shrink-0 inline-flex items-center gap-1"
-                                  >
-                                    <Download className="w-3.5 h-3.5" />
-                                    <span>Open</span>
-                                  </a>
+                                  mat.fileUrl.startsWith('/api/') ? (
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+                                        try {
+                                          const resp = await fetch(`${apiBase}${mat.fileUrl}`, {
+                                            credentials: 'include',
+                                          });
+                                          if (!resp.ok) {
+                                            const errData = await resp.json().catch(() => ({}));
+                                            alert(
+                                              errData.detail ||
+                                                (resp.status === 401
+                                                  ? 'Your session has expired. Please sign in again.'
+                                                  : `Failed to download material (status ${resp.status}).`)
+                                            );
+                                            return;
+                                          }
+                                          const blob = await resp.blob();
+                                          const disp = resp.headers.get('content-disposition') || '';
+                                          const match = disp.match(/filename="?([^"]+)"?/i);
+                                          const filename = match?.[1] || `${mat.title}`;
+                                          const objUrl = URL.createObjectURL(blob);
+                                          const a = document.createElement('a');
+                                          a.href = objUrl;
+                                          a.download = filename;
+                                          document.body.appendChild(a);
+                                          a.click();
+                                          a.remove();
+                                          URL.revokeObjectURL(objUrl);
+                                        } catch {
+                                          alert('Network error occurred while downloading the material.');
+                                        }
+                                      }}
+                                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-teal-300 font-semibold shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Download className="w-3.5 h-3.5" />
+                                      <span>Download</span>
+                                    </button>
+                                  ) : (
+                                    <a
+                                      href={mat.fileUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-teal-300 font-semibold shrink-0 inline-flex items-center gap-1"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                      <span>Open</span>
+                                    </a>
+                                  )
                                 )}
                               </div>
                             ))}
@@ -898,7 +1059,14 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
 
           {/* Threads List */}
           <div className="space-y-4">
-            {courseDiscussions.map((thread) => (
+            {courseDiscussions.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400 space-y-2">
+                <MessageSquare className="w-8 h-8 text-slate-600 mx-auto" />
+                <p className="font-semibold text-slate-200">No discussions started yet.</p>
+                <p>Be the first to post a question or clinical reflection for this course.</p>
+              </div>
+            ) : (
+            courseDiscussions.map((thread) => (
               <div
                 key={thread.id}
                 className="p-5 sm:p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4"
@@ -985,7 +1153,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   </div>
                 </div>
               </div>
-            ))}
+            ))
+            )}
           </div>
 
           {/* New Question Modal */}
@@ -1323,7 +1492,15 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             </div>
           ) : (
             <div className="space-y-4">
-              {course.finalAssessment.questions.map((q, qIndex) => {
+              {course.finalAssessment.questions.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400 space-y-2">
+                  <Award className="w-8 h-8 text-slate-600 mx-auto" />
+                  <p className="font-semibold text-slate-200">Final Assessment Not Configured Yet</p>
+                  <p>No final examination questions are available for this course yet.</p>
+                </div>
+              ) : (
+                <>
+                  {course.finalAssessment.questions.map((q, qIndex) => {
                 const chosen = faAnswers[q.id];
                 return (
                   <div
@@ -1371,6 +1548,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   Submit Final Assessment
                 </button>
               </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -1386,7 +1565,199 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             </p>
           </div>
 
-          {feedbackSubmittedSuccess ? (
+          {useBackendFeedback ? (
+            <div className="space-y-4">
+              {backendFeedbackError && (
+                <div className="p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+                  {backendFeedbackError}
+                </div>
+              )}
+              {backendFeedbackForms.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400">
+                  No feedback form has been published for this course yet.
+                </div>
+              ) : (
+                backendFeedbackForms.map(({ form, hasSubmitted }) => (
+                  <div
+                    key={form.id}
+                    className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5"
+                  >
+                    <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+                      <div>
+                        <h4 className="text-sm font-bold text-white">{form.title}</h4>
+                        {(form.instructions || form.description) && (
+                          <p className="text-xs text-slate-400 mt-1">
+                            {form.instructions || form.description}
+                          </p>
+                        )}
+                      </div>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                          hasSubmitted
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {hasSubmitted ? 'Submitted' : 'Pending'}
+                      </span>
+                    </div>
+
+                    {hasSubmitted && !form.allowResubmission ? (
+                      <div className="p-6 rounded-xl bg-emerald-950/40 border border-emerald-700/60 text-center space-y-2">
+                        <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
+                        <div className="text-sm font-bold text-white">
+                          Feedback Submitted!
+                        </div>
+                        <p className="text-xs text-emerald-300">
+                          Thank you. Your response has been recorded.
+                        </p>
+                      </div>
+                    ) : (
+                      <form
+                        onSubmit={(e) => void handleBackendFeedbackSubmit(e, form)}
+                        className="space-y-4 text-xs"
+                      >
+                        {form.questions.map((q) => {
+                          const current = backendFeedbackAnswers[q.id] || {};
+                          const labels = q.ratingLabels || {
+                            '1': 'Very Poor',
+                            '2': 'Poor',
+                            '3': 'Average',
+                            '4': 'Good',
+                            '5': 'Excellent',
+                          };
+                          return (
+                            <div
+                              key={q.id}
+                              className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2"
+                            >
+                              <div className="font-semibold text-slate-100">
+                                {q.sequenceOrder}. {q.questionText}{' '}
+                                {q.isRequired ? (
+                                  <span className="text-rose-400">* Required</span>
+                                ) : (
+                                  <span className="text-slate-500">(Optional)</span>
+                                )}
+                              </div>
+
+                              {q.questionType === 'star_rating' && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {[1, 2, 3, 4, 5].map((star) => (
+                                    <button
+                                      key={star}
+                                      type="button"
+                                      onClick={() =>
+                                        setBackendFeedbackAnswers((prev) => ({
+                                          ...prev,
+                                          [q.id]: { ...prev[q.id], ratingValue: star },
+                                        }))
+                                      }
+                                      className="p-1 cursor-pointer"
+                                      title={labels[String(star)] || `${star} Stars`}
+                                    >
+                                      <Star
+                                        className={`w-5 h-5 ${
+                                          star <= (current.ratingValue || 0)
+                                            ? 'text-amber-400 fill-amber-400'
+                                            : 'text-slate-700'
+                                        }`}
+                                      />
+                                    </button>
+                                  ))}
+                                  {current.ratingValue && (
+                                    <span className="text-amber-300 font-semibold ml-2">
+                                      {current.ratingValue} ★ —{' '}
+                                      {labels[String(current.ratingValue)] || ''}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              {q.questionType === 'text' && (
+                                <textarea
+                                  rows={3}
+                                  value={current.textValue || ''}
+                                  onChange={(e) =>
+                                    setBackendFeedbackAnswers((prev) => ({
+                                      ...prev,
+                                      [q.id]: { ...prev[q.id], textValue: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="Enter your feedback..."
+                                  className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white outline-none focus:border-teal-500"
+                                />
+                              )}
+
+                              {q.questionType === 'multiple_choice' && (
+                                <div className="space-y-1.5">
+                                  {(q.options || []).map((opt) => (
+                                    <label
+                                      key={opt}
+                                      className="flex items-center gap-2 text-slate-300 cursor-pointer"
+                                    >
+                                      <input
+                                        type="radio"
+                                        name={`fb-${q.id}`}
+                                        checked={current.choiceValue === opt}
+                                        onChange={() =>
+                                          setBackendFeedbackAnswers((prev) => ({
+                                            ...prev,
+                                            [q.id]: { ...prev[q.id], choiceValue: opt },
+                                          }))
+                                        }
+                                      />
+                                      <span>{opt}</span>
+                                    </label>
+                                  ))}
+                                </div>
+                              )}
+
+                              {q.questionType === 'yes_no' && (
+                                <div className="flex gap-3">
+                                  {[
+                                    { val: true, label: 'Yes' },
+                                    { val: false, label: 'No' },
+                                  ].map((opt) => (
+                                    <button
+                                      key={String(opt.val)}
+                                      type="button"
+                                      onClick={() =>
+                                        setBackendFeedbackAnswers((prev) => ({
+                                          ...prev,
+                                          [q.id]: { ...prev[q.id], booleanValue: opt.val },
+                                        }))
+                                      }
+                                      className={`px-3.5 py-1.5 rounded-lg border font-semibold ${
+                                        current.booleanValue === opt.val
+                                          ? 'bg-teal-600 border-teal-500 text-white'
+                                          : 'bg-slate-900 border-slate-800 text-slate-300'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        <button
+                          type="submit"
+                          disabled={submittingBackendFeedback}
+                          className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white font-bold cursor-pointer"
+                        >
+                          {submittingBackendFeedback
+                            ? 'Submitting...'
+                            : 'Submit Course Feedback'}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          ) : feedbackSubmittedSuccess ? (
             <div className="p-8 rounded-2xl bg-emerald-950/40 border border-emerald-700 text-center space-y-3">
               <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
               <h4 className="text-base font-bold text-white">Thank You for Your Evaluation!</h4>

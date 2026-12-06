@@ -9,6 +9,7 @@ import { AdminDashboardOverview } from './pages/AdminDashboardOverview';
 import { LoginPageCMS } from './pages/cms/LoginPageCMS';
 import { AcademicProgramsCMS } from './pages/lms/AcademicProgramsCMS';
 import { CourseManagerCMS } from './pages/lms/CourseManagerCMS';
+import { CourseFeedbackCMS } from './pages/lms/CourseFeedbackCMS';
 import { AssessmentManagerCMS } from './pages/lms/AssessmentManagerCMS';
 import { SessionBookingsCMS } from './pages/operations/SessionBookingsCMS';
 import { UserManagerCMS } from './pages/users/UserManagerCMS';
@@ -91,6 +92,7 @@ export const AdminApp: React.FC = () => {
       {currentSection === 'cms-login' && <LoginPageCMS />}
       {currentSection === 'academic-lms' && <AcademicProgramsCMS />}
       {currentSection === 'courses-lms' && <CourseManagerCMS />}
+      {currentSection === 'course-feedback' && <CourseFeedbackCMS />}
       {currentSection === 'assessments' && <AssessmentManagerCMS />}
       {currentSection === 'bookings' && <SessionBookingsCMS />}
       {currentSection === 'users' && <UserManagerCMS />}

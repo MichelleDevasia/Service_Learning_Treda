@@ -14,6 +14,7 @@ import { SemesterSelector } from '../../components/student/ClassPortal/SemesterS
 import { SubjectCard } from '../../components/student/ClassPortal/SubjectCard';
 import { SubjectDetailView } from '../../components/student/ClassPortal/SubjectDetailView';
 import { AcademicCalendarView } from '../../components/student/ClassPortal/AcademicCalendarView';
+import { PersonalDashboardView } from '../../components/student/PersonalDashboard/PersonalDashboardView';
 import { ExamPortalView } from '../../components/student/ExamPortal/ExamPortalView';
 import { AchievementView } from '../../components/student/AchievementDashboard/AchievementView';
 import { JournalsView } from '../../components/student/JournalsNewsletters/JournalsView';
@@ -23,6 +24,21 @@ import { CourseOverviewPage } from '../../components/user/CoursesPortal/CourseOv
 import { CourseLearningEnvironment } from '../../components/user/CoursesPortal/CourseLearningEnvironment';
 import { Calendar, Layers } from 'lucide-react';
 import type { Course } from '../../types/course';
+
+const VALID_SECTIONS: StudentNavSection[] = [
+  'personal-dashboard',
+  'class-portal',
+  'exam-portal',
+  'certification',
+  'achievements',
+  'publications',
+  'attendance',
+];
+
+function getInitialStudentSection(): StudentNavSection {
+  const hash = window.location.hash.replace(/^#/, '') as StudentNavSection;
+  return VALID_SECTIONS.includes(hash) ? hash : 'personal-dashboard';
+}
 
 const StudentDashboardContent: React.FC = () => {
   const {
@@ -37,8 +53,19 @@ const StudentDashboardContent: React.FC = () => {
     selectSubject,
   } = useStudentPortal();
 
-  const [currentSection, setCurrentSection] = useState<StudentNavSection>('class-portal');
+  const [currentSection, setCurrentSection] = useState<StudentNavSection>(
+    getInitialStudentSection,
+  );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const navigateSection = (sec: StudentNavSection) => {
+    setCurrentSection(sec);
+    if (window.location.hash !== `#${sec}`) {
+      window.history.replaceState(null, '', `#${sec}`);
+    }
+    setSelectedCertCourse(null);
+    setLearningCertCourse(null);
+  };
 
   // Class Portal sub-view: whether to show Timetable/Calendar instead of subjects grid
   const [classPortalSubView, setClassPortalSubView] = useState<'subjects' | 'calendar'>('subjects');
@@ -71,18 +98,24 @@ const StudentDashboardContent: React.FC = () => {
         {/* Sidebar */}
         <StudentSidebar
           currentSection={currentSection}
-          onSelectSection={(sec) => {
-            setCurrentSection(sec);
-            // Reset course views when changing main section
-            setSelectedCertCourse(null);
-            setLearningCertCourse(null);
-          }}
+          onSelectSection={navigateSection}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
         />
 
         {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          {/* SECTION 0: PERSONAL DASHBOARD (DEFAULT POST-LOGIN LANDING PAGE) */}
+          {currentSection === 'personal-dashboard' && (
+            <PersonalDashboardView
+              onOpenClassPortal={() => navigateSection('class-portal')}
+              onOpenSubject={(subjectId, category) => {
+                selectSubject(subjectId, category);
+                navigateSection('class-portal');
+              }}
+            />
+          )}
+
           {/* SECTION 1: CLASS PORTAL */}
           {currentSection === 'class-portal' && (
             <div className="space-y-6">

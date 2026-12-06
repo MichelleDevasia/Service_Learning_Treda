@@ -55,6 +55,7 @@ interface StudentPortalContextType {
   selectSubject: (subjectId: string | null, category?: SubjectResourceCategory) => void;
   selectCategory: (category: SubjectResourceCategory) => void;
   addTodo: (text: string, dueDate: string, priority: 'low' | 'medium' | 'high', category: string) => void;
+  editTodo: (id: string, updates: Partial<Pick<ToDoTask, 'text' | 'dueDate' | 'priority' | 'category'>>) => void;
   toggleTodo: (id: string) => void;
   deleteTodo: (id: string) => void;
   submitStudentAssignment: (subjectId: string, assignmentId: string, fileName: string) => void;
@@ -156,7 +157,7 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
             name: s.name,
           }))
         );
-        if (e.currentSemesterNumber >= 1 && e.currentSemesterNumber <= 4) {
+        if (e.currentSemesterNumber >= 1) {
           setActiveSemesterState(e.currentSemesterNumber as SemesterId);
         }
         setBackendSubjects(
@@ -164,7 +165,7 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
             id: s.id,
             code: s.code,
             name: s.name,
-            semester: (Math.min(4, Math.max(1, s.semesterNumber)) as SemesterId),
+            semester: s.semesterNumber as SemesterId,
             academicYear: e.academicYearLabel,
             credits: s.credits,
             facultyName: s.facultyName || 'TREDA Faculty',
@@ -197,13 +198,27 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
   const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<SubjectResourceCategory>('videos');
 
+  const todoStorageKey = `${STORAGE_KEY_PREFIX}todos_${currentUserId || 'guest'}`;
+
   const [todos, setTodos] = useState<ToDoTask[]>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}todos`);
+    const saved = localStorage.getItem(todoStorageKey);
     if (saved) {
       try { return JSON.parse(saved); } catch { /* ignore */ }
     }
-    return INITIAL_STUDENT_TODOS;
+    return useBackend ? [] : INITIAL_STUDENT_TODOS;
   });
+
+  // Reload student-private todos whenever the authenticated student changes
+  useEffect(() => {
+    const saved = localStorage.getItem(todoStorageKey);
+    if (saved) {
+      try {
+        setTodos(JSON.parse(saved));
+        return;
+      } catch { /* ignore */ }
+    }
+    setTodos(useBackend ? [] : INITIAL_STUDENT_TODOS);
+  }, [todoStorageKey, useBackend]);
 
   const [quizSubmissions, setQuizSubmissions] = useState<Record<string, QuizSubmission>>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}quiz_results`);
@@ -234,8 +249,8 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [activeSemester]);
 
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}todos`, JSON.stringify(todos));
-  }, [todos]);
+    localStorage.setItem(todoStorageKey, JSON.stringify(todos));
+  }, [todos, todoStorageKey]);
 
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY_PREFIX}quiz_results`, JSON.stringify(quizSubmissions));
@@ -376,7 +391,7 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
             id: res.subject.id,
             code: res.subject.code,
             name: res.subject.name,
-            semester: Math.min(4, Math.max(1, res.subject.semesterNumber)) as SemesterId,
+            semester: res.subject.semesterNumber as SemesterId,
             academicYear: backendProfile.academicYear,
             credits: res.subject.credits,
             facultyName: res.subject.facultyName || 'TREDA Faculty',
@@ -430,6 +445,15 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
       completed: false,
     };
     setTodos((prev) => [newTodo, ...prev]);
+  };
+
+  const editTodo = (
+    id: string,
+    updates: Partial<Pick<ToDoTask, 'text' | 'dueDate' | 'priority' | 'category'>>,
+  ) => {
+    setTodos((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, ...updates } : t))
+    );
   };
 
   const toggleTodo = (id: string) => {
@@ -523,6 +547,7 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
         selectSubject,
         selectCategory,
         addTodo,
+        editTodo,
         toggleTodo,
         deleteTodo,
         submitStudentAssignment,

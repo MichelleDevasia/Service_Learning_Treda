@@ -1,4 +1,4 @@
-export type SemesterId = 1 | 2 | 3 | 4;
+export type SemesterId = number;
 
 export type SubjectResourceCategory =
   | 'videos'

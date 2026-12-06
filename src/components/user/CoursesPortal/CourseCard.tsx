@@ -75,8 +75,14 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, onSelectCourse }
           <div className="flex items-center justify-between gap-2 pt-1">
             <div className="flex items-center gap-1.5 text-amber-400 text-xs font-bold">
               <Star className="w-3.5 h-3.5 fill-amber-400" />
-              <span>{course.rating}</span>
-              <span className="text-slate-500 text-[11px] font-normal">({course.ratingCount})</span>
+              {course.rating !== null && course.ratingCount > 0 ? (
+                <>
+                  <span>{course.rating}</span>
+                  <span className="text-slate-500 text-[11px] font-normal">({course.ratingCount})</span>
+                </>
+              ) : (
+                <span className="text-slate-400 text-[11px] font-normal">No ratings yet</span>
+              )}
             </div>
 
             <button

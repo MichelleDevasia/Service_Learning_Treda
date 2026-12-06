@@ -27,10 +27,18 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
   onBack,
   onStartLearning,
 }) => {
-  const { courses, enrollCourse, isEnrolled, calculateCourseProgressPercentage, courseError } = useCourseLearning();
+  const {
+    courses,
+    enrollCourse,
+    cancelEnrolment,
+    isEnrolled,
+    calculateCourseProgressPercentage,
+    courseError,
+  } = useCourseLearning();
   const activeCourse = courses.find((c) => c.id === course.id) || course;
   const enrolled = isEnrolled(activeCourse.id);
   const progressPct = enrolled ? calculateCourseProgressPercentage(activeCourse.id) : 0;
+  const [cancelling, setCancelling] = useState(false);
 
   // Track expanded syllabus modules
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({
@@ -55,6 +63,13 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
     if (success) {
       setShowEnrollConfirm(true);
     }
+  };
+
+  const handleCancelClick = async () => {
+    if (!window.confirm(`Cancel your enrolment in "${activeCourse.title}"?`)) return;
+    setCancelling(true);
+    await cancelEnrolment(activeCourse.id);
+    setCancelling(false);
   };
 
   return (
@@ -88,12 +103,21 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
           </div>
 
           <h1 className="text-xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight">
-            {course.title}
+            {activeCourse.title}
           </h1>
 
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            {course.fullDescription}
+            {activeCourse.summary || activeCourse.shortDescription || 'Course summary will be added by faculty soon.'}
           </p>
+
+          {activeCourse.fullDescription && activeCourse.fullDescription !== activeCourse.summary && (
+            <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-1.5">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-400 block">
+                Course Description
+              </span>
+              <p className="text-xs text-slate-300 leading-relaxed">{activeCourse.fullDescription}</p>
+            </div>
+          )}
 
           {/* Quick Metrics Bar */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
@@ -101,8 +125,14 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Rating</span>
               <div className="flex items-center gap-1 mt-0.5 text-amber-400 font-bold text-xs">
                 <Star className="w-3.5 h-3.5 fill-amber-400" />
-                <span>{course.rating}</span>
-                <span className="text-slate-400 font-normal">({course.ratingCount} reviews)</span>
+                {activeCourse.rating !== null && activeCourse.ratingCount > 0 ? (
+                  <>
+                    <span>{activeCourse.rating}</span>
+                    <span className="text-slate-400 font-normal">({activeCourse.ratingCount} reviews)</span>
+                  </>
+                ) : (
+                  <span className="text-slate-400 font-normal">Not available yet</span>
+                )}
               </div>
             </div>
 
@@ -110,38 +140,42 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Duration</span>
               <div className="flex items-center gap-1 mt-0.5 text-white font-bold text-xs">
                 <Clock className="w-3.5 h-3.5 text-teal-400" />
-                <span>{course.estimatedHours} Hours</span>
+                <span>{activeCourse.estimatedHours} Hours</span>
               </div>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Level</span>
-              <span className="text-white font-bold text-xs block mt-0.5">{course.level}</span>
+              <span className="text-white font-bold text-xs block mt-0.5">{activeCourse.level}</span>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
               <span className="text-[10px] uppercase font-bold text-slate-500 block">Languages</span>
               <span className="text-white font-bold text-xs block mt-0.5 truncate">
-                {course.languages.join(', ')}
+                {activeCourse.languages.length > 0 ? activeCourse.languages.join(', ') : 'English'}
               </span>
             </div>
           </div>
 
-          {/* Section C: Demonstration Learner Analytics */}
+          {/* Course Enrolment & Completion */}
           <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 block">
-                Learner Statistics (Demonstration Metrics)
+                Course Enrolment & Completion
               </span>
-              <div className="flex items-center gap-4 mt-1 text-xs text-slate-300">
-                <span>Total Enrolled: <strong className="text-white">{course.enrolledCount.toLocaleString()}</strong></span>
+              <div className="flex flex-wrap items-center gap-4 mt-1 text-xs text-slate-300">
+                <span>Total Enrolled: <strong className="text-white">{activeCourse.enrolledCount.toLocaleString()}</strong></span>
                 <span>•</span>
-                <span>Certified Graduates: <strong className="text-teal-400">{course.completedCount.toLocaleString()}</strong></span>
+                <span>
+                  Completed Learners:{' '}
+                  <strong className="text-teal-400">
+                    {activeCourse.completedCount !== null
+                      ? activeCourse.completedCount.toLocaleString()
+                      : 'Not available yet'}
+                  </strong>
+                </span>
               </div>
             </div>
-            <span className="text-[10px] text-slate-400 italic">
-              Verified clinical course cohort demonstration data
-            </span>
           </div>
         </div>
 
@@ -177,10 +211,19 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
                 </div>
 
                 <button
-                  onClick={() => onStartLearning(course)}
+                  onClick={() => onStartLearning(activeCourse)}
                   className="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold transition-all shadow-lg hover:shadow-teal-900/30 cursor-pointer"
                 >
                   Resume Learning Environment
+                </button>
+
+                <button
+                  type="button"
+                  disabled={cancelling}
+                  onClick={handleCancelClick}
+                  className="w-full py-2.5 rounded-2xl bg-slate-950 hover:bg-rose-950/60 border border-slate-800 hover:border-rose-700/60 disabled:opacity-50 text-slate-300 hover:text-rose-300 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  {cancelling ? 'Cancelling Enrolment...' : 'Cancel Enrolment'}
                 </button>
               </div>
             ) : (
@@ -219,14 +262,20 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
         <h3 className="text-base font-bold text-white">
           What You Will Master in This Certification:
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm text-slate-300">
-          {course.learningOutcomes.map((outcome, idx) => (
-            <div key={idx} className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950/60 border border-slate-850">
-              <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
-              <span>{outcome}</span>
-            </div>
-          ))}
-        </div>
+        {activeCourse.learningOutcomes.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            Learning outcomes will be updated by course faculty.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm text-slate-300">
+            {activeCourse.learningOutcomes.map((outcome, idx) => (
+              <div key={idx} className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950/60 border border-slate-850">
+                <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
+                <span>{outcome}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Section B: Course Syllabus & Modular Breakdown */}
@@ -241,12 +290,17 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
             </h3>
           </div>
           <span className="text-xs text-slate-400">
-            {course.modules.length} Modules • Self-paced learning
+            {activeCourse.modules.length} Modules • Self-paced learning
           </span>
         </div>
 
         <div className="space-y-3">
-          {course.modules.map((mod) => {
+          {activeCourse.modules.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-slate-950/80 border border-slate-800 text-center text-xs text-slate-400">
+              Course syllabus modules are currently being prepared.
+            </div>
+          ) : (
+            activeCourse.modules.map((mod) => {
             const isExpanded = !!expandedModules[mod.id];
             return (
               <div
@@ -327,7 +381,8 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
                 )}
               </div>
             );
-          })}
+          })
+          )}
         </div>
       </div>
 
@@ -335,16 +390,30 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
       <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
         <h3 className="text-base font-bold text-white">Course Faculty & Clinical Director</h3>
         <div className="flex items-start gap-4">
-          <img
-            src={course.instructor.avatarUrl}
-            alt={course.instructor.name}
-            className="w-14 h-14 rounded-2xl object-cover border border-teal-500/40 shrink-0 shadow"
-          />
+          {activeCourse.instructor?.avatarUrl ? (
+            <img
+              src={activeCourse.instructor.avatarUrl}
+              alt={activeCourse.instructor.name}
+              className="w-14 h-14 rounded-2xl object-cover border border-teal-500/40 shrink-0 shadow"
+            />
+          ) : (
+            <div className="w-14 h-14 rounded-2xl bg-teal-950 border border-teal-500/40 text-teal-300 flex items-center justify-center font-bold text-lg shrink-0">
+              {(activeCourse.instructor?.name || 'T').charAt(0)}
+            </div>
+          )}
           <div className="space-y-1 text-xs">
-            <h4 className="text-sm font-bold text-white">{course.instructor.name}</h4>
-            <span className="text-teal-400 block">{course.instructor.role}</span>
-            <span className="text-slate-400 block">{course.instructor.organization}</span>
-            <p className="text-slate-300 leading-relaxed pt-1">{course.instructor.bio}</p>
+            <h4 className="text-sm font-bold text-white">
+              {activeCourse.instructor?.name || 'TREDA Faculty'}
+            </h4>
+            <span className="text-teal-400 block">
+              {activeCourse.instructor?.role || 'Course Instructor'}
+            </span>
+            <span className="text-slate-400 block">
+              {activeCourse.instructor?.organization || 'TREDA Research Association'}
+            </span>
+            <p className="text-slate-300 leading-relaxed pt-1">
+              {activeCourse.instructor?.bio || 'Faculty biography will be updated soon.'}
+            </p>
           </div>
         </div>
       </div>

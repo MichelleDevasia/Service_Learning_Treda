@@ -13,6 +13,7 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import { useCourseLearning } from '../../../context/CourseLearningContext';
+import { authService } from '../../../services/authService';
 import type { Course } from '../../../types/course';
 
 interface OverallDashboardViewProps {
@@ -20,11 +21,13 @@ interface OverallDashboardViewProps {
 }
 
 export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOpenLearning }) => {
+  const useBackend = authService.isBackendConfigured();
   const {
     userProfile,
     updateUserProfile,
     courses,
     enrolledCourseIds,
+    cancelEnrolment,
     courseProgress,
     calculateCourseProgressPercentage,
     certificates,
@@ -203,6 +206,20 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
                         <span>{isDone ? 'View Course' : 'Resume Course'}</span>
                       </button>
 
+                      {!isDone && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (window.confirm(`Cancel your enrolment in "${c.title}"?`)) {
+                              await cancelEnrolment(c.id);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 text-xs font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+
                       {hasCert && (
                         <button
                           onClick={() => {
@@ -235,6 +252,11 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
           </div>
         </div>
 
+        {useBackend ? (
+          <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400">
+            No backend assessment records available yet. Module quizzes and final examinations will appear here once assessment grading is enabled.
+          </div>
+        ) : (
         <div className="space-y-4">
           {ASSESSMENT_RECORDS.map((rec, i) => (
             <div key={i} className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
@@ -285,6 +307,7 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {/* 15.4 CERTIFICATES GALLERY COMPONENT */}

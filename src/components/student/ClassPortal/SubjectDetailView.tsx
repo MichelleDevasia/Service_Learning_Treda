@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { Subject, SubjectResourceCategory } from '../../../types/student';
 import { SubjectMindMap } from './SubjectMindMap';
+import { StudentAssessmentsPanel } from './StudentAssessmentsPanel';
 import { useStudentPortal } from '../../../context/StudentPortalContext';
 
 interface SubjectDetailViewProps {
@@ -265,13 +266,14 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
 
       {/* CATEGORY 2: ASSIGNMENTS */}
       {activeCategory === 'assignments' && (
-        <div className="space-y-4">
-          {subject.assignments.length === 0 ? (
-            <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-slate-400 text-xs">
-              No assignments posted for this subject at this time.
-            </div>
-          ) : (
-            subject.assignments.map((asg) => {
+        <div className="space-y-6">
+          <StudentAssessmentsPanel subject={subject} />
+          {subject.assignments.length > 0 && (
+            <div className="space-y-4">
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Subject Legacy Assignments
+              </div>
+              {subject.assignments.map((asg) => {
               const isSubmittedLocally = !!studentSubmissions[asg.id];
               const isGraded = asg.submissionStatus === 'graded';
 
@@ -361,7 +363,8 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                   </div>
                 </div>
               );
-            })
+            })}
+            </div>
           )}
         </div>
       )}

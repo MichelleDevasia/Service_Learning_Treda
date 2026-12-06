@@ -9,6 +9,7 @@ import {
   Users,
   ShieldCheck,
   Building2,
+  MessageSquare,
 } from 'lucide-react';
 
 export type AdminSection =
@@ -16,6 +17,7 @@ export type AdminSection =
   | 'cms-login'
   | 'academic-lms'
   | 'courses-lms'
+  | 'course-feedback'
   | 'assessments'
   | 'bookings'
   | 'users'
@@ -67,6 +69,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Courses LMS (Community)',
       category: 'LMS Administration',
       icon: <BookOpen className="w-4 h-4" />,
+    },
+    {
+      id: 'course-feedback',
+      label: 'Course Feedback',
+      category: 'LMS Administration',
+      icon: <MessageSquare className="w-4 h-4" />,
     },
     {
       id: 'assessments',

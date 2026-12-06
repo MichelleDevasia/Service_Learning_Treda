@@ -61,8 +61,8 @@ export interface Course {
   languages: string[];
   estimatedHours: number;
   enrolledCount: number;
-  completedCount: number;
-  rating: number;
+  completedCount: number | null;
+  rating: number | null;
   ratingCount: number;
   instructor: CourseInstructor;
   modules: CourseModule[];

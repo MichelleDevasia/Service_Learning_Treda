@@ -14,10 +14,17 @@ import {
   FileText,
   UserPlus,
   Users,
+  ChevronDown,
+  ChevronRight,
+  ArrowUp,
+  ArrowDown,
+  Pencil,
+  ExternalLink,
+  AlignLeft,
 } from 'lucide-react';
 import { adminAuthService } from '../../services/adminAuthService';
 import { adminDataService } from '../../services/adminDataService';
-import type { Course, CourseModule } from '../../types/admin';
+import type { Course } from '../../types/admin';
 
 interface BackendCategory {
   id: string;
@@ -64,22 +71,66 @@ interface BackendLessonMaterial {
   isPublished: boolean;
 }
 
+type LessonType = 'video' | 'document' | 'text' | 'external_resource';
+
+interface BackendLesson {
+  id: string;
+  moduleId: string;
+  title: string;
+  description?: string | null;
+  lessonType: LessonType;
+  sequenceOrder: number;
+  durationSeconds?: number | null;
+  contentText?: string | null;
+  resourceUrl?: string | null;
+  videoProvider?: 'bunny' | 'youtube' | 'html5' | null;
+  bunnyVideoId?: string | null;
+  videoResolution?: string | null;
+  isTranscoded: boolean;
+  isPublished: boolean;
+  materials: BackendLessonMaterial[];
+}
+
+interface ManagedLesson {
+  id: string;
+  moduleId: string;
+  title: string;
+  description: string;
+  lessonType: LessonType;
+  sequenceOrder: number;
+  durationMinutes: number;
+  contentText: string;
+  resourceUrl: string;
+  videoProvider: 'bunny' | 'youtube' | 'html5';
+  bunnyVideoId: string;
+  resolution: string;
+  isTranscoded: boolean;
+  isPublished: boolean;
+  materials: BackendLessonMaterial[];
+}
+
+interface ManagedModule {
+  id: string;
+  courseId: string;
+  title: string;
+  description: string;
+  order: number;
+  estimatedMinutes?: number | null;
+  isPublished: boolean;
+  lessons: ManagedLesson[];
+}
+
 interface BackendCourseDetail extends BackendCourseListItem {
   instructors: BackendInstructor[];
   modules: Array<{
     id: string;
     courseId: string;
     title: string;
+    description?: string | null;
     sequenceOrder: number;
-    lessons: Array<{
-      id: string;
-      title: string;
-      durationSeconds?: number | null;
-      bunnyVideoId?: string | null;
-      videoResolution?: string | null;
-      isTranscoded: boolean;
-      materials: BackendLessonMaterial[];
-    }>;
+    estimatedMinutes?: number | null;
+    isPublished: boolean;
+    lessons: BackendLesson[];
   }>;
 }
 
@@ -93,13 +144,38 @@ export const CourseManagerCMS: React.FC = () => {
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(() =>
     useBackend ? null : adminDataService.getCourses()[0] || null
   );
-  const [modules, setModules] = useState<CourseModule[]>(() =>
+  const [modules, setModules] = useState<ManagedModule[]>(() =>
     useBackend
       ? []
       : adminDataService.getCourses()[0]
-        ? adminDataService.getCourseModules(adminDataService.getCourses()[0].id)
+        ? adminDataService.getCourseModules(adminDataService.getCourses()[0].id).map((m) => ({
+            id: m.id,
+            courseId: m.courseId,
+            title: m.title,
+            description: '',
+            order: m.order,
+            isPublished: true,
+            lessons: m.lessons.map((l, idx) => ({
+              id: l.id,
+              moduleId: m.id,
+              title: l.title,
+              description: '',
+              lessonType: 'video',
+              sequenceOrder: idx + 1,
+              durationMinutes: l.durationMinutes,
+              contentText: '',
+              resourceUrl: '',
+              videoProvider: 'bunny',
+              bunnyVideoId: l.bunnyVideoId,
+              resolution: l.resolution,
+              isTranscoded: l.isTranscoded,
+              isPublished: true,
+              materials: [],
+            })),
+          }))
         : []
   );
+  const [expandedModuleIds, setExpandedModuleIds] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState<boolean>(useBackend);
   const [apiError, setApiError] = useState<string | null>(null);
   const [apiSuccess, setApiSuccess] = useState<string | null>(null);
@@ -118,16 +194,30 @@ export const CourseManagerCMS: React.FC = () => {
   const [instructorName, setInstructorName] = useState('Dr. Joseph Kurian');
   const [instructorTitle, setInstructorTitle] = useState('Senior Consultant Psychologist');
 
-  // New Module Modal
-  const [showAddModule, setShowAddModule] = useState(false);
+  // Module Add / Edit Modal
+  const [showModuleModal, setShowModuleModal] = useState(false);
+  const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
   const [moduleTitle, setModuleTitle] = useState('');
+  const [moduleDescription, setModuleDescription] = useState('');
+  const [moduleEstimatedMinutes, setModuleEstimatedMinutes] = useState<string>('');
+  const [modulePublished, setModulePublished] = useState(true);
 
-  // New Lesson / Bunny Stream Video Modal
-  const [showAddVideo, setShowAddVideo] = useState(false);
-  const [videoTitle, setVideoTitle] = useState('');
-  const [bunnyId, setBunnyId] = useState('');
-  const [duration, setDuration] = useState(25);
+  // Lesson Add / Edit Modal (supports Video, Document, Text, External Resource)
+  const [showLessonModal, setShowLessonModal] = useState(false);
+  const [editingLessonId, setEditingLessonId] = useState<string | null>(null);
   const [targetModuleId, setTargetModuleId] = useState('');
+  const [lessonTitle, setLessonTitle] = useState('');
+  const [lessonDescription, setLessonDescription] = useState('');
+  const [lessonType, setLessonType] = useState<LessonType>('video');
+  const [lessonSequenceOrder, setLessonSequenceOrder] = useState<string>('');
+  const [lessonPublished, setLessonPublished] = useState(true);
+  const [lessonDuration, setLessonDuration] = useState(25);
+  const [lessonContentText, setLessonContentText] = useState('');
+  const [lessonResourceUrl, setLessonResourceUrl] = useState('');
+  const [lessonVideoProvider, setLessonVideoProvider] = useState<'bunny' | 'youtube' | 'html5'>('bunny');
+  const [bunnyId, setBunnyId] = useState('');
+  const [lessonVideoResolution, setLessonVideoResolution] = useState('1080p Full HD');
+  const [lessonIsTranscoded, setLessonIsTranscoded] = useState(true);
 
   // Assign Instructor Modal
   const [showAssignInstructor, setShowAssignInstructor] = useState(false);
@@ -136,10 +226,16 @@ export const CourseManagerCMS: React.FC = () => {
   const [instOrg, setInstOrg] = useState('TREDA Research Association');
   const [instPrimary, setInstPrimary] = useState(false);
 
-  // Add Lesson Material Modal
-  const [showAddMaterial, setShowAddMaterial] = useState(false);
+  // Add / Edit Lesson Material Modal
+  const [showMaterialModal, setShowMaterialModal] = useState(false);
+  const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
   const [matTargetLessonId, setMatTargetLessonId] = useState('');
   const [matTargetLessonTitle, setMatTargetLessonTitle] = useState('');
+  const [matUploadMode, setMatUploadMode] = useState<'file' | 'url'>('file');
+  const [matSelectedFile, setMatSelectedFile] = useState<File | null>(null);
+  const [matUploading, setMatUploading] = useState(false);
+  const [matUploadProgress, setMatUploadProgress] = useState(0);
+  const [matModalError, setMatModalError] = useState<string | null>(null);
   const [matType, setMatType] = useState<'document' | 'video' | 'link'>('document');
   const [matTitle, setMatTitle] = useState('');
   const [matDesc, setMatDesc] = useState('');
@@ -181,22 +277,41 @@ export const CourseManagerCMS: React.FC = () => {
         });
       });
       setLessonMaterials(matMap);
-      setModules(
-        detail.modules.map((m) => ({
-          id: m.id,
-          courseId: m.courseId,
-          title: m.title,
-          order: m.sequenceOrder,
-          lessons: m.lessons.map((l) => ({
-            id: l.id,
-            title: l.title,
-            durationMinutes: l.durationSeconds ? Math.max(1, Math.round(l.durationSeconds / 60)) : 0,
-            bunnyVideoId: l.bunnyVideoId || 'unlinked',
-            resolution: l.videoResolution || '1080p Full HD',
-            isTranscoded: l.isTranscoded,
-          })),
-        }))
-      );
+      const mappedModules: ManagedModule[] = detail.modules.map((m) => ({
+        id: m.id,
+        courseId: m.courseId,
+        title: m.title,
+        description: m.description || '',
+        order: m.sequenceOrder,
+        estimatedMinutes: m.estimatedMinutes ?? null,
+        isPublished: m.isPublished,
+        lessons: m.lessons.map((l) => ({
+          id: l.id,
+          moduleId: l.moduleId || m.id,
+          title: l.title,
+          description: l.description || '',
+          lessonType: l.lessonType || 'video',
+          sequenceOrder: l.sequenceOrder,
+          durationMinutes: l.durationSeconds ? Math.max(1, Math.round(l.durationSeconds / 60)) : 0,
+          contentText: l.contentText || '',
+          resourceUrl: l.resourceUrl || '',
+          videoProvider: l.videoProvider || 'bunny',
+          bunnyVideoId: l.bunnyVideoId || '',
+          resolution: l.videoResolution || '1080p Full HD',
+          isTranscoded: l.isTranscoded,
+          isPublished: l.isPublished,
+          materials: l.materials || [],
+        })),
+      }));
+      setModules(mappedModules);
+      setExpandedModuleIds((prev) => {
+        const next = { ...prev };
+        const hasAnyOpen = mappedModules.some((m) => next[m.id]);
+        if (!hasAnyOpen && mappedModules.length > 0) {
+          next[mappedModules[0].id] = true;
+        }
+        return next;
+      });
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Failed to load course modules.');
       setModules([]);
@@ -243,14 +358,42 @@ export const CourseManagerCMS: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [useBackend]);
 
+  const mapMockModules = (courseId: string): ManagedModule[] =>
+    adminDataService.getCourseModules(courseId).map((m) => ({
+      id: m.id,
+      courseId: m.courseId,
+      title: m.title,
+      description: '',
+      order: m.order,
+      isPublished: true,
+      lessons: m.lessons.map((l, idx) => ({
+        id: l.id,
+        moduleId: m.id,
+        title: l.title,
+        description: '',
+        lessonType: 'video',
+        sequenceOrder: idx + 1,
+        durationMinutes: l.durationMinutes,
+        contentText: '',
+        resourceUrl: '',
+        videoProvider: 'bunny',
+        bunnyVideoId: l.bunnyVideoId,
+        resolution: l.resolution,
+        isTranscoded: l.isTranscoded,
+        isPublished: true,
+        materials: [],
+      })),
+    }));
+
   const handleSelectCourse = async (course: Course) => {
     setSelectedCourse(course);
+    setExpandedModuleIds({});
     if (useBackend) {
       setApiError(null);
       await loadBackendCourseDetail(course.id);
       return;
     }
-    setModules(adminDataService.getCourseModules(course.id));
+    setModules(mapMockModules(course.id));
   };
 
   const handleToggleStatus = async (id: string) => {
@@ -307,7 +450,7 @@ export const CourseManagerCMS: React.FC = () => {
     setCourses(updated);
     setSelectedCourse(updated[0] || null);
     if (updated[0]) {
-      setModules(adminDataService.getCourseModules(updated[0].id));
+      setModules(mapMockModules(updated[0].id));
     } else {
       setModules([]);
     }
@@ -381,68 +524,293 @@ export const CourseManagerCMS: React.FC = () => {
     setTitle('');
   };
 
-  const handleCreateModule = async (e: React.FormEvent) => {
+  const toggleModuleExpand = (moduleId: string) => {
+    setExpandedModuleIds((prev) => ({ ...prev, [moduleId]: !prev[moduleId] }));
+  };
+
+  const openAddModuleModal = () => {
+    setEditingModuleId(null);
+    setModuleTitle('');
+    setModuleDescription('');
+    setModuleEstimatedMinutes('');
+    setModulePublished(true);
+    setShowModuleModal(true);
+  };
+
+  const openEditModuleModal = (mod: ManagedModule) => {
+    setEditingModuleId(mod.id);
+    setModuleTitle(mod.title);
+    setModuleDescription(mod.description || '');
+    setModuleEstimatedMinutes(mod.estimatedMinutes != null ? String(mod.estimatedMinutes) : '');
+    setModulePublished(mod.isPublished);
+    setShowModuleModal(true);
+  };
+
+  const handleSaveModule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!useBackend || !selectedCourse || !moduleTitle.trim()) return;
+    if (!useBackend || !selectedCourse || moduleTitle.trim().length < 2) return;
     setApiError(null);
+    setApiSuccess(null);
+    const estMins = moduleEstimatedMinutes.trim() ? parseInt(moduleEstimatedMinutes, 10) : undefined;
     try {
-      await adminAuthService.request(`/api/v1/admin/courses/${selectedCourse.id}/modules`, {
-        method: 'POST',
-        body: JSON.stringify({ title: moduleTitle.trim() }),
-      });
-      setModuleTitle('');
-      setShowAddModule(false);
+      if (editingModuleId) {
+        await adminAuthService.request(`/api/v1/admin/courses/modules/${editingModuleId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            title: moduleTitle.trim(),
+            description: moduleDescription.trim() || undefined,
+            estimatedMinutes: Number.isFinite(estMins) ? estMins : undefined,
+            isPublished: modulePublished,
+          }),
+        });
+        setApiSuccess(`Module "${moduleTitle.trim()}" updated.`);
+      } else {
+        const created = await adminAuthService.request<{ id: string }>(
+          `/api/v1/admin/courses/${selectedCourse.id}/modules`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              title: moduleTitle.trim(),
+              description: moduleDescription.trim() || undefined,
+              estimatedMinutes: Number.isFinite(estMins) ? estMins : undefined,
+              isPublished: modulePublished,
+            }),
+          }
+        );
+        setExpandedModuleIds((prev) => ({ ...prev, [created.id]: true }));
+        setApiSuccess(`Module "${moduleTitle.trim()}" created.`);
+      }
+      setShowModuleModal(false);
       await loadBackendCourseDetail(selectedCourse.id);
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Failed to create module.');
+      setApiError(err instanceof Error ? err.message : 'Failed to save module.');
     }
   };
 
-  const handleAddVideoLesson = async (e: React.FormEvent) => {
+  const handleToggleModulePublish = async (mod: ManagedModule) => {
+    if (!useBackend || !selectedCourse) return;
+    setApiError(null);
+    setApiSuccess(null);
+    try {
+      await adminAuthService.request(`/api/v1/admin/courses/modules/${mod.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isPublished: !mod.isPublished }),
+      });
+      setApiSuccess(`Module "${mod.title}" ${!mod.isPublished ? 'published' : 'set to draft'}.`);
+      await loadBackendCourseDetail(selectedCourse.id);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to update module publication.');
+    }
+  };
+
+  const handleDeleteModule = async (mod: ManagedModule) => {
+    if (!useBackend || !selectedCourse) return;
+    if (!window.confirm(`Delete module "${mod.title}" and all its lessons?`)) return;
+    setApiError(null);
+    setApiSuccess(null);
+    try {
+      await adminAuthService.request(`/api/v1/admin/courses/modules/${mod.id}`, {
+        method: 'DELETE',
+      });
+      setApiSuccess(`Module "${mod.title}" deleted.`);
+      await loadBackendCourseDetail(selectedCourse.id);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to delete module.');
+    }
+  };
+
+  const handleReorderModule = async (moduleIndex: number, direction: -1 | 1) => {
+    if (!useBackend || !selectedCourse) return;
+    const targetIndex = moduleIndex + direction;
+    if (targetIndex < 0 || targetIndex >= modules.length) return;
+    const reordered = [...modules];
+    const [moved] = reordered.splice(moduleIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+    setApiError(null);
+    setApiSuccess(null);
+    try {
+      await adminAuthService.request(`/api/v1/admin/courses/${selectedCourse.id}/modules/reorder`, {
+        method: 'PUT',
+        body: JSON.stringify({ orderedIds: reordered.map((m) => m.id) }),
+      });
+      setApiSuccess('Module order updated.');
+      await loadBackendCourseDetail(selectedCourse.id);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to reorder modules.');
+    }
+  };
+
+  const openAddLessonModal = (modId: string, presetType: LessonType = 'video') => {
+    setEditingLessonId(null);
+    setTargetModuleId(modId);
+    setLessonTitle('');
+    setLessonDescription('');
+    setLessonType(presetType);
+    const mod = modules.find((m) => m.id === modId);
+    setLessonSequenceOrder(mod ? String(mod.lessons.length + 1) : '1');
+    setLessonPublished(true);
+    setLessonDuration(25);
+    setLessonContentText('');
+    setLessonResourceUrl('');
+    setLessonVideoProvider('bunny');
+    setBunnyId('');
+    setLessonVideoResolution('1080p Full HD');
+    setLessonIsTranscoded(true);
+    setShowLessonModal(true);
+  };
+
+  const openEditLessonModal = (les: ManagedLesson) => {
+    setEditingLessonId(les.id);
+    setTargetModuleId(les.moduleId);
+    setLessonTitle(les.title);
+    setLessonDescription(les.description || '');
+    setLessonType(les.lessonType);
+    setLessonSequenceOrder(String(les.sequenceOrder));
+    setLessonPublished(les.isPublished);
+    setLessonDuration(les.durationMinutes || 15);
+    setLessonContentText(les.contentText || '');
+    setLessonResourceUrl(les.resourceUrl || '');
+    setLessonVideoProvider(les.videoProvider || 'bunny');
+    setBunnyId(les.bunnyVideoId || '');
+    setLessonVideoResolution(les.resolution || '1080p Full HD');
+    setLessonIsTranscoded(les.isTranscoded);
+    setShowLessonModal(true);
+  };
+
+  const handleSaveLesson = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetModuleId || !videoTitle || !bunnyId) return;
+    if (!targetModuleId || lessonTitle.trim().length < 2) return;
 
     if (useBackend) {
       setApiError(null);
+      setApiSuccess(null);
+
+      if (lessonType === 'video' && lessonVideoProvider === 'bunny' && !bunnyId.trim() && !lessonResourceUrl.trim()) {
+        setApiError('Enter a Bunny Stream Video ID or Video URL for a video lesson.');
+        return;
+      }
+      if (lessonType === 'text' && !lessonContentText.trim()) {
+        setApiError('Enter lesson content for a text lesson.');
+        return;
+      }
+      if (lessonType === 'external_resource' && !lessonResourceUrl.trim()) {
+        setApiError('Enter an external resource URL.');
+        return;
+      }
+
+      const seq = lessonSequenceOrder.trim() ? parseInt(lessonSequenceOrder, 10) : undefined;
+      const payload: Record<string, unknown> = {
+        title: lessonTitle.trim(),
+        description: lessonDescription.trim() || undefined,
+        lessonType,
+        durationSeconds: lessonDuration > 0 ? lessonDuration * 60 : undefined,
+        isPublished: lessonPublished,
+      };
+      if (!editingLessonId && seq && Number.isFinite(seq) && seq >= 1) {
+        payload.sequenceOrder = seq;
+      }
+      if (lessonType === 'video') {
+        payload.videoProvider = lessonVideoProvider;
+        payload.bunnyVideoId = bunnyId.trim() || undefined;
+        payload.resourceUrl = lessonResourceUrl.trim() || undefined;
+        payload.videoResolution = lessonVideoResolution.trim() || '1080p Full HD';
+        payload.isTranscoded = lessonIsTranscoded;
+      } else if (lessonType === 'text') {
+        payload.contentText = lessonContentText.trim();
+      } else if (lessonType === 'external_resource' || lessonType === 'document') {
+        payload.resourceUrl = lessonResourceUrl.trim() || undefined;
+      }
+
       try {
-        await adminAuthService.request(`/api/v1/admin/courses/modules/${targetModuleId}/lessons`, {
-          method: 'POST',
-          body: JSON.stringify({
-            title: videoTitle.trim(),
-            lessonType: 'video',
-            durationSeconds: duration * 60,
-            videoProvider: 'bunny',
-            bunnyVideoId: bunnyId.trim(),
-            videoResolution: '1080p Full HD',
-            isTranscoded: true,
-          }),
-        });
-        setShowAddVideo(false);
-        setVideoTitle('');
-        setBunnyId('');
+        if (editingLessonId) {
+          await adminAuthService.request(`/api/v1/admin/courses/lessons/${editingLessonId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          });
+          setApiSuccess(`Lesson "${lessonTitle.trim()}" updated.`);
+        } else {
+          await adminAuthService.request(`/api/v1/admin/courses/modules/${targetModuleId}/lessons`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          setExpandedModuleIds((prev) => ({ ...prev, [targetModuleId]: true }));
+          setApiSuccess(`Lesson "${lessonTitle.trim()}" added.`);
+        }
+        setShowLessonModal(false);
         if (selectedCourse) {
           await loadBackendCourseDetail(selectedCourse.id);
         }
       } catch (err) {
-        setApiError(err instanceof Error ? err.message : 'Failed to add video lesson.');
+        setApiError(err instanceof Error ? err.message : 'Failed to save lesson.');
       }
       return;
     }
 
     adminDataService.addLesson(targetModuleId, {
-      title: videoTitle,
-      durationMinutes: duration,
+      title: lessonTitle,
+      durationMinutes: lessonDuration,
       bunnyVideoId: bunnyId,
       resolution: '1080p Full HD',
       isTranscoded: true,
     });
 
     if (selectedCourse) {
-      setModules(adminDataService.getCourseModules(selectedCourse.id));
+      setModules(mapMockModules(selectedCourse.id));
     }
-    setShowAddVideo(false);
-    setVideoTitle('');
-    setBunnyId('');
+    setShowLessonModal(false);
+  };
+
+  const handleToggleLessonPublish = async (les: ManagedLesson) => {
+    if (!useBackend || !selectedCourse) return;
+    setApiError(null);
+    setApiSuccess(null);
+    try {
+      await adminAuthService.request(`/api/v1/admin/courses/lessons/${les.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isPublished: !les.isPublished }),
+      });
+      setApiSuccess(`Lesson "${les.title}" ${!les.isPublished ? 'published' : 'set to draft'}.`);
+      await loadBackendCourseDetail(selectedCourse.id);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to update lesson publication.');
+    }
+  };
+
+  const handleDeleteLesson = async (les: ManagedLesson) => {
+    if (!useBackend || !selectedCourse) return;
+    if (!window.confirm(`Delete lesson "${les.title}"?`)) return;
+    setApiError(null);
+    setApiSuccess(null);
+    try {
+      await adminAuthService.request(`/api/v1/admin/courses/lessons/${les.id}`, {
+        method: 'DELETE',
+      });
+      setApiSuccess(`Lesson "${les.title}" deleted.`);
+      await loadBackendCourseDetail(selectedCourse.id);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to delete lesson.');
+    }
+  };
+
+  const handleReorderLesson = async (mod: ManagedModule, lessonIndex: number, direction: -1 | 1) => {
+    if (!useBackend || !selectedCourse) return;
+    const targetIndex = lessonIndex + direction;
+    if (targetIndex < 0 || targetIndex >= mod.lessons.length) return;
+    const reordered = [...mod.lessons];
+    const [moved] = reordered.splice(lessonIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+    setApiError(null);
+    setApiSuccess(null);
+    try {
+      await adminAuthService.request(`/api/v1/admin/courses/modules/${mod.id}/lessons/reorder`, {
+        method: 'PUT',
+        body: JSON.stringify({ orderedIds: reordered.map((l) => l.id) }),
+      });
+      setApiSuccess('Lesson order updated.');
+      await loadBackendCourseDetail(selectedCourse.id);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to reorder lessons.');
+    }
   };
 
   const handleAssignInstructor = async (e: React.FormEvent) => {
@@ -491,37 +859,122 @@ export const CourseManagerCMS: React.FC = () => {
     }
   };
 
-  const handleCreateLessonMaterial = async (e: React.FormEvent) => {
+  const openAddMaterialModal = (lessonId: string, lessonTitleText: string) => {
+    setEditingMaterialId(null);
+    setMatTargetLessonId(lessonId);
+    setMatTargetLessonTitle(lessonTitleText);
+    setMatUploadMode('file');
+    setMatSelectedFile(null);
+    setMatUploadProgress(0);
+    setMatModalError(null);
+    setMatType('document');
+    setMatTitle('');
+    setMatDesc('');
+    setMatUrl('');
+    setMatFileType('PDF');
+    setMatPublished(true);
+    setShowMaterialModal(true);
+  };
+
+  const openEditMaterialModal = (mat: BackendLessonMaterial, lessonTitleText: string) => {
+    setEditingMaterialId(mat.id);
+    setMatTargetLessonId(mat.lessonId);
+    setMatTargetLessonTitle(lessonTitleText);
+    setMatUploadMode('url');
+    setMatSelectedFile(null);
+    setMatUploadProgress(0);
+    setMatModalError(null);
+    setMatType(mat.materialType);
+    setMatTitle(mat.title);
+    setMatDesc(mat.description || '');
+    setMatUrl(mat.fileUrl || '');
+    setMatFileType(mat.fileType || 'PDF');
+    setMatPublished(mat.isPublished);
+    setShowMaterialModal(true);
+  };
+
+  const handleSaveLessonMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!useBackend || !matTargetLessonId) return;
+    setMatModalError(null);
     if (matTitle.trim().length < 2) {
-      setApiError('Material title must be at least 2 characters.');
+      setMatModalError('Material title must be at least 2 characters.');
       return;
     }
     setApiError(null);
     setApiSuccess(null);
+
+    if (!editingMaterialId && matUploadMode === 'file') {
+      if (!matSelectedFile) {
+        setMatModalError('Please choose a PDF, Word, or PowerPoint file to upload.');
+        return;
+      }
+      setMatUploading(true);
+      setMatUploadProgress(0);
+      try {
+        const formData = new FormData();
+        formData.append('file', matSelectedFile);
+        formData.append('title', matTitle.trim());
+        if (matDesc.trim()) formData.append('description', matDesc.trim());
+        if (matFileType.trim()) formData.append('fileType', matFileType.trim());
+        formData.append('isPublished', String(matPublished));
+        await adminAuthService.uploadFormData(
+          `/api/v1/admin/courses/lessons/${matTargetLessonId}/materials/upload`,
+          formData,
+          (pct) => setMatUploadProgress(pct)
+        );
+        setShowMaterialModal(false);
+        setMatSelectedFile(null);
+        setApiSuccess(`Uploaded "${matSelectedFile.name}" to lesson.`);
+        if (selectedCourse) {
+          await loadBackendCourseDetail(selectedCourse.id);
+        }
+      } catch (err) {
+        setMatModalError(err instanceof Error ? err.message : 'Failed to upload lesson material.');
+      } finally {
+        setMatUploading(false);
+      }
+      return;
+    }
+
+    if (matUrl.trim() && !/^https?:\/\//i.test(matUrl.trim()) && !matUrl.trim().startsWith('/api/')) {
+      setMatModalError('Resource URL must start with http:// or https://.');
+      return;
+    }
+
     try {
-      await adminAuthService.request(`/api/v1/admin/courses/lessons/${matTargetLessonId}/materials`, {
-        method: 'POST',
-        body: JSON.stringify({
-          materialType: matType,
-          title: matTitle.trim(),
-          description: matDesc.trim() || undefined,
-          fileUrl: matUrl.trim() || undefined,
-          fileType: matFileType.trim() || undefined,
-          isPublished: matPublished,
-        }),
-      });
-      setShowAddMaterial(false);
-      setMatTitle('');
-      setMatDesc('');
-      setMatUrl('');
-      setApiSuccess('Learning material attached to lesson.');
+      if (editingMaterialId) {
+        await adminAuthService.request(`/api/v1/admin/courses/materials/${editingMaterialId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            title: matTitle.trim(),
+            description: matDesc.trim() || undefined,
+            fileUrl: matUrl.trim() || undefined,
+            fileType: matFileType.trim() || undefined,
+            isPublished: matPublished,
+          }),
+        });
+        setApiSuccess(`Material "${matTitle.trim()}" updated.`);
+      } else {
+        await adminAuthService.request(`/api/v1/admin/courses/lessons/${matTargetLessonId}/materials`, {
+          method: 'POST',
+          body: JSON.stringify({
+            materialType: matType,
+            title: matTitle.trim(),
+            description: matDesc.trim() || undefined,
+            fileUrl: matUrl.trim() || undefined,
+            fileType: matFileType.trim() || undefined,
+            isPublished: matPublished,
+          }),
+        });
+        setApiSuccess('Learning material attached to lesson.');
+      }
+      setShowMaterialModal(false);
       if (selectedCourse) {
         await loadBackendCourseDetail(selectedCourse.id);
       }
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Failed to attach lesson material.');
+      setMatModalError(err instanceof Error ? err.message : 'Failed to save lesson material.');
     }
   };
 
@@ -717,7 +1170,7 @@ export const CourseManagerCMS: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setShowAddModule(true)}
+                        onClick={openAddModuleModal}
                         className="px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <PlusCircle className="w-3.5 h-3.5" />
@@ -728,8 +1181,7 @@ export const CourseManagerCMS: React.FC = () => {
                   <button
                     onClick={() => {
                       if (modules.length > 0) {
-                        setTargetModuleId(modules[0].id);
-                        setShowAddVideo(true);
+                        openAddLessonModal(modules[0].id, 'video');
                       } else {
                         alert('Please create a module first.');
                       }
@@ -816,114 +1268,314 @@ export const CourseManagerCMS: React.FC = () => {
                     <div>No modules configured for this course yet.</div>
                   </div>
                 ) : (
-                  modules.map((mod) => (
-                    <div
-                      key={mod.id}
-                      className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="w-5 h-5 rounded-full bg-indigo-600/20 text-indigo-400 text-[10px] font-bold flex items-center justify-center">
-                            {mod.order}
-                          </span>
-                          <span className="text-xs font-bold text-white">{mod.title}</span>
-                        </div>
-                        <span className="text-[10px] text-slate-400">
-                          {mod.lessons.length} Video Lessons
-                        </span>
-                      </div>
-
-                      {/* Video Lessons Table in this Module */}
-                      <div className="space-y-2 pl-6">
-                        {mod.lessons.map((les) => {
-                          const mats = lessonMaterials[les.id] || [];
-                          return (
-                            <div
-                              key={les.id}
-                              className="p-2.5 rounded-xl bg-slate-900 border border-slate-800/80 space-y-2 text-xs"
+                  modules.map((mod, modIdx) => {
+                    const isExpanded = Boolean(expandedModuleIds[mod.id]);
+                    return (
+                      <div
+                        key={mod.id}
+                        className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleModuleExpand(mod.id)}
+                              className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 cursor-pointer"
+                              title={isExpanded ? 'Collapse module' : 'Expand module'}
                             >
-                              <div className="flex items-center justify-between gap-3">
-                                <div className="flex items-center gap-2.5">
-                                  <Video className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-                                  <div>
-                                    <div className="text-slate-200 font-medium">{les.title}</div>
-                                    <div className="flex items-center gap-2 text-[10px] text-slate-500 mt-0.5">
-                                      <span className="font-mono text-indigo-300">ID: {les.bunnyVideoId}</span>
-                                      <span>•</span>
-                                      <span>{les.resolution}</span>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center gap-2 shrink-0">
-                                  <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                                    <Clock className="w-3 h-3" />
-                                    <span>{les.durationMinutes}m</span>
-                                  </span>
-                                  {useBackend && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setMatTargetLessonId(les.id);
-                                        setMatTargetLessonTitle(les.title);
-                                        setShowAddMaterial(true);
-                                      }}
-                                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-teal-300 cursor-pointer flex items-center gap-1"
-                                    >
-                                      <FileText className="w-3 h-3" />
-                                      <span>+ Material</span>
-                                    </button>
-                                  )}
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-950/80 text-emerald-400 border border-emerald-800/40">
-                                    Transcoded
-                                  </span>
-                                </div>
-                              </div>
-
-                              {useBackend && mats.length > 0 && (
-                                <div className="pl-5 pt-1.5 border-t border-slate-800/70 space-y-1">
-                                  {mats.map((mat) => (
-                                    <div
-                                      key={mat.id}
-                                      className="flex items-center justify-between gap-2 text-[11px] text-slate-300 bg-slate-950/70 px-2.5 py-1.5 rounded-lg"
-                                    >
-                                      <div className="truncate">
-                                        <span className="font-mono text-[10px] text-teal-400 mr-1.5">
-                                          [{mat.materialType.toUpperCase()}]
-                                        </span>
-                                        <span>{mat.title}</span>
-                                      </div>
-                                      <div className="flex items-center gap-2 shrink-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleToggleMaterialPublish(mat)}
-                                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer ${
-                                            mat.isPublished
-                                              ? 'bg-emerald-500/20 text-emerald-300'
-                                              : 'bg-slate-800 text-slate-400'
-                                          }`}
-                                        >
-                                          {mat.isPublished ? 'Published' : 'Draft'}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDeleteLessonMaterial(mat.id)}
-                                          className="text-slate-500 hover:text-rose-400 cursor-pointer"
-                                          title="Remove Material"
-                                        >
-                                          <Trash2 className="w-3 h-3" />
-                                        </button>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
+                              {isExpanded ? (
+                                <ChevronDown className="w-4 h-4 text-indigo-400" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4 text-slate-400" />
                               )}
-                            </div>
-                          );
-                        })}
+                            </button>
+                            <span className="w-5 h-5 rounded-full bg-indigo-600/20 text-indigo-400 text-[10px] font-bold flex items-center justify-center shrink-0">
+                              {mod.order}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleModuleExpand(mod.id)}
+                              className="text-xs font-bold text-white hover:text-indigo-300 text-left truncate cursor-pointer"
+                            >
+                              {mod.title}
+                            </button>
+                            {useBackend && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleModulePublish(mod)}
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase cursor-pointer ${
+                                  mod.isPublished
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-slate-800 text-slate-400 border border-slate-700'
+                                }`}
+                                title="Toggle module publication"
+                              >
+                                {mod.isPublished ? 'Published' : 'Draft'}
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10px] text-slate-400 mr-1">
+                              {mod.lessons.length} {mod.lessons.length === 1 ? 'Lesson' : 'Lessons'}
+                            </span>
+                            {useBackend && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openAddLessonModal(mod.id, 'video')}
+                                  className="px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <PlusCircle className="w-3 h-3" />
+                                  <span>Add Lesson</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={modIdx === 0}
+                                  onClick={() => handleReorderModule(modIdx, -1)}
+                                  className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-30 text-slate-400 hover:text-white cursor-pointer"
+                                  title="Move module up"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={modIdx === modules.length - 1}
+                                  onClick={() => handleReorderModule(modIdx, 1)}
+                                  className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-30 text-slate-400 hover:text-white cursor-pointer"
+                                  title="Move module down"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModuleModal(mod)}
+                                  className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-amber-300 cursor-pointer"
+                                  title="Edit module"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteModule(mod)}
+                                  className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-rose-400 cursor-pointer"
+                                  title="Delete module"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {mod.description && isExpanded && (
+                          <p className="text-[11px] text-slate-400 pl-7">{mod.description}</p>
+                        )}
+
+                        {isExpanded && (
+                          <div className="space-y-2 pl-6">
+                            {mod.lessons.length === 0 ? (
+                              <div className="p-4 rounded-xl bg-slate-900/60 border border-dashed border-slate-800 text-center text-[11px] text-slate-500">
+                                No lessons in this module yet. Click <strong className="text-indigo-300">+ Add Lesson</strong> to create Video, Document, Text, or External Resource lessons.
+                              </div>
+                            ) : (
+                              mod.lessons.map((les, lesIdx) => {
+                                const mats = lessonMaterials[les.id] || [];
+                                const LessonIcon =
+                                  les.lessonType === 'video'
+                                    ? Video
+                                    : les.lessonType === 'text'
+                                      ? AlignLeft
+                                      : les.lessonType === 'external_resource'
+                                        ? ExternalLink
+                                        : FileText;
+                                const typeBadgeLabel =
+                                  les.lessonType === 'external_resource'
+                                    ? 'EXTERNAL'
+                                    : les.lessonType.toUpperCase();
+
+                                return (
+                                  <div
+                                    key={les.id}
+                                    className="p-3 rounded-xl bg-slate-900 border border-slate-800/80 space-y-2 text-xs"
+                                  >
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                      <div className="flex items-start gap-2.5 min-w-0">
+                                        <LessonIcon className="w-3.5 h-3.5 text-teal-400 shrink-0 mt-0.5" />
+                                        <div className="min-w-0">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[10px] font-mono text-slate-500">
+                                              #{les.sequenceOrder}
+                                            </span>
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                                              {typeBadgeLabel}
+                                            </span>
+                                            <span className="text-slate-200 font-semibold">{les.title}</span>
+                                          </div>
+                                          {les.description && (
+                                            <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">
+                                              {les.description}
+                                            </p>
+                                          )}
+                                          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500 mt-0.5">
+                                            {les.lessonType === 'video' && (
+                                              <>
+                                                <span className="font-mono text-indigo-300">
+                                                  {les.bunnyVideoId ? `Bunny: ${les.bunnyVideoId}` : les.videoProvider}
+                                                </span>
+                                                <span>•</span>
+                                                <span>{les.resolution}</span>
+                                              </>
+                                            )}
+                                            {les.lessonType === 'external_resource' && les.resourceUrl && (
+                                              <span className="font-mono text-teal-300 truncate max-w-xs">
+                                                {les.resourceUrl}
+                                              </span>
+                                            )}
+                                            {les.lessonType === 'text' && les.contentText && (
+                                              <span className="text-slate-400 truncate max-w-xs">
+                                                {les.contentText}
+                                              </span>
+                                            )}
+                                            {les.durationMinutes > 0 && (
+                                              <span className="flex items-center gap-1">
+                                                <Clock className="w-3 h-3" />
+                                                <span>{les.durationMinutes}m</span>
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        {useBackend && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleLessonPublish(les)}
+                                              className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase cursor-pointer ${
+                                                les.isPublished
+                                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                                  : 'bg-slate-800 text-slate-400'
+                                              }`}
+                                              title="Toggle lesson publication"
+                                            >
+                                              {les.isPublished ? 'Published' : 'Draft'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={lesIdx === 0}
+                                              onClick={() => handleReorderLesson(mod, lesIdx, -1)}
+                                              className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 cursor-pointer"
+                                              title="Move lesson up"
+                                            >
+                                              <ArrowUp className="w-3 h-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={lesIdx === mod.lessons.length - 1}
+                                              onClick={() => handleReorderLesson(mod, lesIdx, 1)}
+                                              className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 cursor-pointer"
+                                              title="Move lesson down"
+                                            >
+                                              <ArrowDown className="w-3 h-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => openEditLessonModal(les)}
+                                              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 cursor-pointer"
+                                              title="Edit lesson"
+                                            >
+                                              <Pencil className="w-3 h-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => openAddMaterialModal(les.id, les.title)}
+                                              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-teal-300 cursor-pointer flex items-center gap-1"
+                                            >
+                                              <FileText className="w-3 h-3" />
+                                              <span>+ Material</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteLesson(les)}
+                                              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-rose-400 cursor-pointer"
+                                              title="Delete lesson"
+                                            >
+                                              <Trash2 className="w-3 h-3" />
+                                            </button>
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {useBackend && (
+                                      <div className="pl-5 pt-1.5 border-t border-slate-800/70 space-y-1">
+                                        <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                                          Learning Materials ({mats.length})
+                                        </div>
+                                        {mats.length === 0 ? (
+                                          <div className="text-[11px] text-slate-500">
+                                            No supplementary materials attached yet.
+                                          </div>
+                                        ) : (
+                                          mats.map((mat) => (
+                                            <div
+                                              key={mat.id}
+                                              className="flex items-center justify-between gap-2 text-[11px] text-slate-300 bg-slate-950/70 px-2.5 py-1.5 rounded-lg"
+                                            >
+                                              <div className="truncate">
+                                                <span className="font-mono text-[10px] text-teal-400 mr-1.5">
+                                                  [{mat.materialType.toUpperCase()}]
+                                                </span>
+                                                <span>{mat.title}</span>
+                                                {mat.fileType && (
+                                                  <span className="text-slate-500 ml-1.5">({mat.fileType})</span>
+                                                )}
+                                              </div>
+                                              <div className="flex items-center gap-2 shrink-0">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => openEditMaterialModal(mat, les.title)}
+                                                  className="text-slate-400 hover:text-amber-300 cursor-pointer"
+                                                  title="Edit Material"
+                                                >
+                                                  <Pencil className="w-3 h-3" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleToggleMaterialPublish(mat)}
+                                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer ${
+                                                    mat.isPublished
+                                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                                      : 'bg-slate-800 text-slate-400'
+                                                  }`}
+                                                >
+                                                  {mat.isPublished ? 'Published' : 'Draft'}
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleDeleteLessonMaterial(mat.id)}
+                                                  className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                                                  title="Remove Material"
+                                                >
+                                                  <Trash2 className="w-3 h-3" />
+                                                </button>
+                                              </div>
+                                            </div>
+                                          ))
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -1000,25 +1652,65 @@ export const CourseManagerCMS: React.FC = () => {
         </div>
       )}
 
-      {/* Attach Lesson Material Modal */}
-      {showAddMaterial && (
+      {/* Attach / Edit Lesson Material Modal */}
+      {showMaterialModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
           <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-white mb-1">Attach Lesson Material</h3>
-            <p className="text-xs text-slate-400 mb-4">Lesson: {matTargetLessonTitle}</p>
-            <form onSubmit={handleCreateLessonMaterial} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Material Type *</label>
-                <select
-                  value={matType}
-                  onChange={(e) => setMatType(e.target.value as 'document' | 'video' | 'link')}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
-                >
-                  <option value="document">Document (PDF / Reading)</option>
-                  <option value="link">External Link</option>
-                  <option value="video">Supplementary Video</option>
-                </select>
+            <h3 className="text-base font-bold text-white mb-1">
+              {editingMaterialId ? 'Edit Lesson Material' : 'Attach Lesson Material'}
+            </h3>
+            <p className="text-xs text-slate-400 mb-3">Lesson: {matTargetLessonTitle}</p>
+
+            {matModalError && (
+              <div className="mb-3 px-3 py-2 rounded-xl bg-rose-950/70 border border-rose-700/60 text-rose-200 text-xs">
+                {matModalError}
               </div>
+            )}
+
+            <form onSubmit={handleSaveLessonMaterial} className="space-y-3">
+              {!editingMaterialId && (
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMatUploadMode('file');
+                      setMatModalError(null);
+                    }}
+                    className={`py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                      matUploadMode === 'file' ? 'bg-teal-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Direct File Upload
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMatUploadMode('url');
+                      setMatModalError(null);
+                    }}
+                    className={`py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                      matUploadMode === 'url' ? 'bg-teal-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    External URL
+                  </button>
+                </div>
+              )}
+
+              {!editingMaterialId && matUploadMode === 'url' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Material Type *</label>
+                  <select
+                    value={matType}
+                    onChange={(e) => setMatType(e.target.value as 'document' | 'video' | 'link')}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
+                  >
+                    <option value="document">Document (PDF / Reading)</option>
+                    <option value="link">External Link</option>
+                    <option value="video">Supplementary Video</option>
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">Title *</label>
                 <input
@@ -1030,16 +1722,62 @@ export const CourseManagerCMS: React.FC = () => {
                   className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Resource URL</label>
-                <input
-                  type="text"
-                  value={matUrl}
-                  onChange={(e) => setMatUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
-                />
-              </div>
+
+              {!editingMaterialId && matUploadMode === 'file' ? (
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-slate-300">
+                    Choose File * (.pdf, .doc, .docx, .ppt, .pptx)
+                  </label>
+                  <label className="flex flex-col items-center justify-center gap-1 px-4 py-3 rounded-xl bg-slate-950 border border-dashed border-slate-700 hover:border-teal-500/70 cursor-pointer text-center">
+                    <span className="text-xs font-semibold text-teal-300">
+                      {matSelectedFile ? 'Change Selected File' : 'Click to Choose File'}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.ppt,.pptx"
+                      className="hidden"
+                      onChange={(e) => {
+                        setMatSelectedFile(e.target.files?.[0] || null);
+                        setMatModalError(null);
+                      }}
+                    />
+                  </label>
+                  {matSelectedFile && (
+                    <div className="px-3 py-1.5 rounded-lg bg-slate-950 border border-teal-800/60 flex items-center justify-between text-[11px] text-teal-300">
+                      <span className="truncate">{matSelectedFile.name}</span>
+                      <span className="font-mono text-slate-400 ml-2 shrink-0">
+                        {(matSelectedFile.size / 1024).toFixed(1)} KB
+                      </span>
+                    </div>
+                  )}
+                  {matUploading && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] text-teal-300">
+                        <span>Uploading...</span>
+                        <span>{matUploadProgress}%</span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-teal-500 transition-all"
+                          style={{ width: `${matUploadProgress}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Resource URL</label>
+                  <input
+                    type="text"
+                    value={matUrl}
+                    onChange={(e) => setMatUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
+                  />
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">File Type</label>
@@ -1071,16 +1809,24 @@ export const CourseManagerCMS: React.FC = () => {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddMaterial(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 font-semibold cursor-pointer"
+                  disabled={matUploading}
+                  onClick={() => setShowMaterialModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs text-slate-300 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-xs text-white font-bold cursor-pointer"
+                  disabled={matUploading}
+                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-xs text-white font-bold cursor-pointer"
                 >
-                  Attach Material
+                  {matUploading
+                    ? 'Uploading...'
+                    : editingMaterialId
+                      ? 'Save Material'
+                      : matUploadMode === 'file'
+                        ? 'Upload Material'
+                        : 'Attach Material'}
                 </button>
               </div>
             </form>
@@ -1088,13 +1834,15 @@ export const CourseManagerCMS: React.FC = () => {
         </div>
       )}
 
-      {/* Add Module Modal */}
-      {showAddModule && (
+      {/* Add / Edit Module Modal */}
+      {showModuleModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
           <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-white mb-1">Add Course Module</h3>
-            <p className="text-xs text-slate-400 mb-4">Add an ordered module to {selectedCourse?.title}</p>
-            <form onSubmit={handleCreateModule} className="space-y-4">
+            <h3 className="text-base font-bold text-white mb-1">
+              {editingModuleId ? 'Edit Course Module' : 'Add Course Module'}
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">{selectedCourse?.title}</p>
+            <form onSubmit={handleSaveModule} className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">Module Title *</label>
                 <input
@@ -1106,10 +1854,41 @@ export const CourseManagerCMS: React.FC = () => {
                   className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={moduleDescription}
+                  onChange={(e) => setModuleDescription(e.target.value)}
+                  placeholder="Optional module overview..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Est. Minutes</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={moduleEstimatedMinutes}
+                    onChange={(e) => setModuleEstimatedMinutes(e.target.value)}
+                    placeholder="e.g., 60"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-300 pt-5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={modulePublished}
+                    onChange={(e) => setModulePublished(e.target.checked)}
+                  />
+                  <span>Published</span>
+                </label>
+              </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddModule(false)}
+                  onClick={() => setShowModuleModal(false)}
                   className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 font-semibold cursor-pointer"
                 >
                   Cancel
@@ -1118,7 +1897,7 @@ export const CourseManagerCMS: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-bold cursor-pointer"
                 >
-                  Create Module
+                  {editingModuleId ? 'Save Module' : 'Create Module'}
                 </button>
               </div>
             </form>
@@ -1263,78 +2042,205 @@ export const CourseManagerCMS: React.FC = () => {
         </div>
       )}
 
-      {/* Add Video Lesson Modal */}
-      {showAddVideo && (
+      {/* Add / Edit Lesson Modal */}
+      {showLessonModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-white mb-1">Link Bunny Stream Video</h3>
-            <p className="text-xs text-slate-400 mb-4">Attach video lesson to module</p>
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
+            <h3 className="text-base font-bold text-white mb-1">
+              {editingLessonId ? 'Edit Lesson' : 'Add Lesson'}
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              Configure lesson content, sequence order, and publication status
+            </p>
 
-            <form onSubmit={handleAddVideoLesson} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-300 mb-1">Select Target Module *</label>
-                <select
-                  value={targetModuleId}
-                  onChange={(e) => setTargetModuleId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500"
-                >
-                  {modules.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      Module {m.order}: {m.title}
-                    </option>
-                  ))}
-                </select>
+            <form onSubmit={handleSaveLesson} className="space-y-3 text-xs">
+              {!editingLessonId && (
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Target Module *</label>
+                  <select
+                    value={targetModuleId}
+                    onChange={(e) => setTargetModuleId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-indigo-500"
+                  >
+                    {modules.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        Module {m.order}: {m.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Lesson Type *</label>
+                  <select
+                    value={lessonType}
+                    onChange={(e) => setLessonType(e.target.value as LessonType)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-indigo-500"
+                  >
+                    <option value="video">Video</option>
+                    <option value="document">Document</option>
+                    <option value="text">Text</option>
+                    <option value="external_resource">External Resource</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">Sequence Order</label>
+                  <input
+                    type="number"
+                    min={1}
+                    disabled={Boolean(editingLessonId)}
+                    value={lessonSequenceOrder}
+                    onChange={(e) => setLessonSequenceOrder(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-indigo-500 disabled:opacity-50"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-300 mb-1">Video Lesson Title *</label>
+                <label className="block font-semibold text-slate-300 mb-1">Lesson Title *</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Clinical Demonstration: Cognitive Distortions"
-                  value={videoTitle}
-                  onChange={(e) => setVideoTitle(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500"
+                  value={lessonTitle}
+                  onChange={(e) => setLessonTitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-300 mb-1">Bunny Stream Video ID *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. bvy_cbt_1080p_984"
-                  value={bunnyId}
-                  onChange={(e) => setBunnyId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500 font-mono"
+                <label className="block font-semibold text-slate-300 mb-1">Description / Instructions</label>
+                <textarea
+                  rows={2}
+                  placeholder="Brief overview or study instructions for learners..."
+                  value={lessonDescription}
+                  onChange={(e) => setLessonDescription(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-indigo-500"
                 />
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-300 mb-1">Duration (Minutes)</label>
+              {lessonType === 'video' && (
+                <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-300 mb-1">Video Provider</label>
+                      <select
+                        value={lessonVideoProvider}
+                        onChange={(e) =>
+                          setLessonVideoProvider(e.target.value as 'bunny' | 'youtube' | 'html5')
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white"
+                      >
+                        <option value="bunny">Bunny Stream</option>
+                        <option value="youtube">YouTube</option>
+                        <option value="html5">HTML5 / Direct URL</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-300 mb-1">Duration (Minutes)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={300}
+                        value={lessonDuration}
+                        onChange={(e) => setLessonDuration(parseInt(e.target.value, 10) || 15)}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-300 mb-1">
+                      Bunny Stream Video ID {lessonVideoProvider === 'bunny' ? '*' : '(Optional)'}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. bvy_cbt_1080p_984"
+                      value={bunnyId}
+                      onChange={(e) => setBunnyId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white font-mono"
+                    />
+                  </div>
+                  {lessonVideoProvider !== 'bunny' && (
+                    <div>
+                      <label className="block font-semibold text-slate-300 mb-1">Video URL</label>
+                      <input
+                        type="text"
+                        placeholder="https://..."
+                        value={lessonResourceUrl}
+                        onChange={(e) => setLessonResourceUrl(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white font-mono"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {lessonType === 'document' && (
+                <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+                  <label className="block font-semibold text-slate-300">
+                    Document URL (Optional — you can also attach files/materials below)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="https://..."
+                    value={lessonResourceUrl}
+                    onChange={(e) => setLessonResourceUrl(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white font-mono"
+                  />
+                </div>
+              )}
+
+              {lessonType === 'text' && (
+                <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+                  <label className="block font-semibold text-slate-300">Lesson Content *</label>
+                  <textarea
+                    rows={5}
+                    placeholder="Enter the full reading / text lesson content..."
+                    value={lessonContentText}
+                    onChange={(e) => setLessonContentText(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white outline-none focus:border-indigo-500"
+                  />
+                </div>
+              )}
+
+              {lessonType === 'external_resource' && (
+                <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+                  <label className="block font-semibold text-slate-300">External Resource URL *</label>
+                  <input
+                    type="url"
+                    placeholder="https://..."
+                    value={lessonResourceUrl}
+                    onChange={(e) => setLessonResourceUrl(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white font-mono"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 text-xs text-slate-300 pt-1 cursor-pointer">
                 <input
-                  type="number"
-                  min={1}
-                  max={180}
-                  value={duration}
-                  onChange={(e) => setDuration(parseInt(e.target.value, 10) || 15)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500"
+                  type="checkbox"
+                  checked={lessonPublished}
+                  onChange={(e) => setLessonPublished(e.target.checked)}
                 />
-              </div>
+                <span>Published (visible to enrolled learners when module and course are published)</span>
+              </label>
 
               <div className="flex items-center gap-2 pt-3">
                 <button
                   type="button"
-                  onClick={() => setShowAddVideo(false)}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold"
+                  onClick={() => setShowLessonModal(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold"
+                  className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
                 >
-                  Link Video
+                  {editingLessonId ? 'Save Lesson' : 'Create Lesson'}
                 </button>
               </div>
             </form>

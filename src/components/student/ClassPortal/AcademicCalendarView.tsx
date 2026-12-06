@@ -1,45 +1,70 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Calendar as CalendarIcon,
   Clock,
   MapPin,
-  Plus,
-  CheckCircle2,
-  Trash2,
   X,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 import type { AcademicEvent } from '../../../types/student';
 import { useStudentPortal } from '../../../context/StudentPortalContext';
+import { PersonalTodoPanel } from '../PersonalDashboard/PersonalTodoPanel';
 
-export const AcademicCalendarView: React.FC = () => {
-  const { calendarEvents, todos, addTodo, toggleTodo, deleteTodo } = useStudentPortal();
+interface AcademicCalendarViewProps {
+  hideTodoSidebar?: boolean;
+  extraEvents?: AcademicEvent[];
+  title?: string;
+}
+
+export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
+  hideTodoSidebar = false,
+  extraEvents = [],
+  title = 'Academic Calendar',
+}) => {
+  const { calendarEvents } = useStudentPortal();
 
   const [currentView, setCurrentView] = useState<'month' | 'week' | 'day'>('month');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedEvent, setSelectedEvent] = useState<AcademicEvent | null>(null);
+  const [activeMonthDate, setActiveMonthDate] = useState<Date>(() => new Date());
 
-  // New To-Do Form State
-  const [showAddTodo, setShowAddTodo] = useState(false);
-  const [newTodoText, setNewTodoText] = useState('');
-  const [newTodoDueDate, setNewTodoDueDate] = useState('');
-  const [newTodoPriority] = useState<'low' | 'medium' | 'high'>('medium');
-  const [newTodoCategory, setNewTodoCategory] = useState('MSW 201');
+  const combinedEvents = useMemo(() => {
+    const map = new Map<string, AcademicEvent>();
+    [...calendarEvents, ...extraEvents].forEach((e) => map.set(e.id, e));
+    return Array.from(map.values());
+  }, [calendarEvents, extraEvents]);
 
-  const filteredEvents = calendarEvents.filter((evt) => {
+  const filteredEvents = combinedEvents.filter((evt) => {
     if (selectedCategory === 'all') return true;
     return evt.category === selectedCategory;
   });
 
-  const handleAddTodoSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTodoText.trim()) return;
-    addTodo(newTodoText.trim(), newTodoDueDate || '2026-11-10', newTodoPriority, newTodoCategory);
-    setNewTodoText('');
-    setNewTodoDueDate('');
-    setShowAddTodo(false);
+  const monthLabel = activeMonthDate.toLocaleString(undefined, {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const shiftMonth = (delta: number) => {
+    setActiveMonthDate(
+      (prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1),
+    );
   };
+
+  const monthGridDays = useMemo(() => {
+    const year = activeMonthDate.getFullYear();
+    const month = activeMonthDate.getMonth();
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{ day: number | null; iso: string | null }> = [];
+    for (let i = 0; i < firstDay; i++) cells.push({ day: null, iso: null });
+    for (let d = 1; d <= daysInMonth; d++) {
+      const mm = String(month + 1).padStart(2, '0');
+      const dd = String(d).padStart(2, '0');
+      cells.push({ day: d, iso: `${year}-${mm}-${dd}` });
+    }
+    return cells;
+  }, [activeMonthDate]);
 
   const categoryMeta: Record<
     string,
@@ -60,11 +85,11 @@ export const AcademicCalendarView: React.FC = () => {
           <div className="flex items-center gap-2">
             <CalendarIcon className="w-5 h-5 text-emerald-400" />
             <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
-              Academic Timetable & Schedule Calendar
+              {title}
             </h2>
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Synchronized schedule for MSW classes, assignment submissions, exams, and personal to-dos.
+            Interactive schedule for classes, academic events, assignment deadlines, exams, and holidays.
           </p>
         </div>
 
@@ -96,7 +121,7 @@ export const AcademicCalendarView: React.FC = () => {
               : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'
           }`}
         >
-          All Events ({calendarEvents.length})
+          All Events ({combinedEvents.length})
         </button>
         {Object.entries(categoryMeta).map(([catKey, meta]) => (
           <button
@@ -116,21 +141,92 @@ export const AcademicCalendarView: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Main Calendar Events List / Grid */}
-        <div className="lg:col-span-8 space-y-3">
+        <div className={`${hideTodoSidebar ? 'lg:col-span-12' : 'lg:col-span-8'} space-y-3`}>
           <div className="flex items-center justify-between pb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              November 2026 Academic Events
+              {monthLabel} Academic Events
             </span>
             <div className="flex items-center gap-1 text-slate-400 text-xs">
-              <button className="p-1 rounded hover:bg-slate-800 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => shiftMonth(-1)}
+                className="p-1 rounded hover:bg-slate-800 cursor-pointer"
+                title="Previous Month"
+              >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="font-semibold text-slate-200">November 2026</span>
-              <button className="p-1 rounded hover:bg-slate-800 cursor-pointer">
+              <span className="font-semibold text-slate-200 min-w-[115px] text-center">
+                {monthLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => shiftMonth(1)}
+                className="p-1 rounded hover:bg-slate-800 cursor-pointer"
+                title="Next Month"
+              >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
+
+          {currentView === 'month' && (
+            <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
+              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-slate-500 pb-2">
+                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                  <div key={d}>{d}</div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {monthGridDays.map((cell, idx) => {
+                  const dayEvents = cell.iso
+                    ? filteredEvents.filter((e) => e.date === cell.iso)
+                    : [];
+                  const isToday =
+                    cell.iso === new Date().toISOString().slice(0, 10);
+                  return (
+                    <div
+                      key={idx}
+                      className={`min-h-[64px] p-1.5 rounded-xl border text-left ${
+                        cell.day
+                          ? isToday
+                            ? 'bg-emerald-950/30 border-emerald-500/50'
+                            : 'bg-slate-900/70 border-slate-800/80'
+                          : 'bg-transparent border-transparent'
+                      }`}
+                    >
+                      {cell.day && (
+                        <>
+                          <div
+                            className={`text-[11px] font-bold ${
+                              isToday ? 'text-emerald-300' : 'text-slate-300'
+                            }`}
+                          >
+                            {cell.day}
+                          </div>
+                          <div className="space-y-0.5 mt-1">
+                            {dayEvents.slice(0, 2).map((ev) => {
+                              const meta = categoryMeta[ev.category] || categoryMeta.class;
+                              return (
+                                <button
+                                  key={ev.id}
+                                  type="button"
+                                  onClick={() => setSelectedEvent(ev)}
+                                  className={`w-full text-left px-1 py-0.5 rounded text-[9px] truncate ${meta.bg} ${meta.text} border ${meta.border} cursor-pointer`}
+                                  title={ev.title}
+                                >
+                                  {ev.title}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-3">
             {filteredEvents.map((event) => {
@@ -179,120 +275,12 @@ export const AcademicCalendarView: React.FC = () => {
           </div>
         </div>
 
-        {/* Sidebar: Personal Academic To-Do List */}
-        <div className="lg:col-span-4 space-y-4">
-          <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 text-left">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
-              <div>
-                <h3 className="text-sm font-bold text-white">Personal To-Do List</h3>
-                <span className="text-[11px] text-slate-400">
-                  {todos.filter((t) => t.completed).length} of {todos.length} tasks completed
-                </span>
-              </div>
-              <button
-                onClick={() => setShowAddTodo(!showAddTodo)}
-                className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer transition-colors"
-                title="Add Personal Task"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Quick Add To-Do Form */}
-            {showAddTodo && (
-              <form onSubmit={handleAddTodoSubmit} className="mt-3 p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
-                <input
-                  type="text"
-                  placeholder="Task title..."
-                  value={newTodoText}
-                  onChange={(e) => setNewTodoText(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
-                  autoFocus
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="date"
-                    value={newTodoDueDate}
-                    onChange={(e) => setNewTodoDueDate(e.target.value)}
-                    className="w-full px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-200 focus:outline-none"
-                  />
-                  <select
-                    value={newTodoCategory}
-                    onChange={(e) => setNewTodoCategory(e.target.value)}
-                    className="w-full px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-200 focus:outline-none"
-                  >
-                    <option value="MSW 201">MSW 201</option>
-                    <option value="MSW 202">MSW 202</option>
-                    <option value="MSW 204">MSW 204</option>
-                    <option value="Fieldwork">Fieldwork</option>
-                    <option value="Exam Prep">Exam Prep</option>
-                  </select>
-                </div>
-                <div className="flex justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddTodo(false)}
-                    className="px-2.5 py-1 text-[11px] text-slate-400 hover:text-white"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold"
-                  >
-                    Add Task
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* To-Do Items List */}
-            <div className="mt-3 space-y-2">
-              {todos.map((todo) => (
-                <div
-                  key={todo.id}
-                  className={`p-2.5 rounded-xl border transition-all flex items-start justify-between gap-2.5 ${
-                    todo.completed
-                      ? 'bg-slate-950/40 border-slate-850 opacity-60'
-                      : 'bg-slate-950/80 border-slate-800 hover:border-slate-700'
-                  }`}
-                >
-                  <button
-                    onClick={() => toggleTodo(todo.id)}
-                    className="mt-0.5 text-slate-400 hover:text-emerald-400 cursor-pointer shrink-0"
-                  >
-                    <CheckCircle2
-                      className={`w-4 h-4 ${todo.completed ? 'text-emerald-500 fill-emerald-500/20' : ''}`}
-                    />
-                  </button>
-
-                  <div className="min-w-0 flex-1">
-                    <span
-                      className={`block text-xs leading-snug ${
-                        todo.completed ? 'line-through text-slate-500' : 'text-slate-200 font-medium'
-                      }`}
-                    >
-                      {todo.text}
-                    </span>
-                    <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1">
-                      <span className="font-mono text-emerald-400">{todo.category}</span>
-                      <span>•</span>
-                      <span>Due {todo.dueDate}</span>
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={() => deleteTodo(todo.id)}
-                    className="text-slate-500 hover:text-rose-400 p-1 cursor-pointer shrink-0"
-                    title="Delete task"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
+        {/* Sidebar: Shared Personal Academic To-Do List */}
+        {!hideTodoSidebar && (
+          <div className="lg:col-span-4">
+            <PersonalTodoPanel />
           </div>
-        </div>
+        )}
       </div>
 
       {/* Event Details Modal */}
