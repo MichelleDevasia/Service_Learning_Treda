@@ -11,6 +11,7 @@ import { AcademicProgramsCMS } from './pages/lms/AcademicProgramsCMS';
 import { CourseManagerCMS } from './pages/lms/CourseManagerCMS';
 import { CourseFeedbackCMS } from './pages/lms/CourseFeedbackCMS';
 import { AssessmentManagerCMS } from './pages/lms/AssessmentManagerCMS';
+import { QuizManagementCMS } from './pages/lms/QuizManagementCMS';
 import { SessionBookingsCMS } from './pages/operations/SessionBookingsCMS';
 import { UserManagerCMS } from './pages/users/UserManagerCMS';
 import { AuditLogsCMS } from './pages/users/AuditLogsCMS';
@@ -94,6 +95,7 @@ export const AdminApp: React.FC = () => {
       {currentSection === 'courses-lms' && <CourseManagerCMS />}
       {currentSection === 'course-feedback' && <CourseFeedbackCMS />}
       {currentSection === 'assessments' && <AssessmentManagerCMS />}
+      {currentSection === 'quiz-management' && <QuizManagementCMS />}
       {currentSection === 'bookings' && <SessionBookingsCMS />}
       {currentSection === 'users' && <UserManagerCMS />}
       {currentSection === 'audit' && <AuditLogsCMS />}

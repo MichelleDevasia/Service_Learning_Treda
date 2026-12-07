@@ -25,6 +25,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     'courses-lms': 'Course Catalogue & Bunny Stream Videos (Community LMS)',
     'course-feedback': 'Course Feedback Management',
     assessments: 'Assessments, Grading & Quizzes',
+    'quiz-management': 'Quiz Management & Question Bank',
     bookings: '1-on-1 Sessions & Consultation Scheduling',
     users: 'Identity Governance & User Directory',
     audit: 'Administrative Audit Trails & Logs',

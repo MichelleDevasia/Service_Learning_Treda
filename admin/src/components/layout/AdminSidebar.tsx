@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Building2,
   MessageSquare,
+  HelpCircle,
 } from 'lucide-react';
 
 export type AdminSection =
@@ -19,6 +20,7 @@ export type AdminSection =
   | 'courses-lms'
   | 'course-feedback'
   | 'assessments'
+  | 'quiz-management'
   | 'bookings'
   | 'users'
   | 'audit';
@@ -82,6 +84,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       category: 'LMS Administration',
       icon: <ClipboardCheck className="w-4 h-4" />,
       badge: pendingBadges.evaluations,
+    },
+    {
+      id: 'quiz-management',
+      label: 'Quiz Management',
+      category: 'LMS Administration',
+      icon: <HelpCircle className="w-4 h-4" />,
     },
     {
       id: 'bookings',
