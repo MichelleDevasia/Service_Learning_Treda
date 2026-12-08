@@ -11,6 +11,7 @@ import {
   Building2,
   MessageSquare,
   HelpCircle,
+  CalendarClock,
 } from 'lucide-react';
 
 export type AdminSection =
@@ -21,6 +22,7 @@ export type AdminSection =
   | 'course-feedback'
   | 'assessments'
   | 'quiz-management'
+  | 'admission-management'
   | 'bookings'
   | 'users'
   | 'audit';
@@ -90,6 +92,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Quiz Management',
       category: 'LMS Administration',
       icon: <HelpCircle className="w-4 h-4" />,
+    },
+    {
+      id: 'admission-management',
+      label: 'Admission Management',
+      category: 'LMS Administration',
+      icon: <CalendarClock className="w-4 h-4" />,
     },
     {
       id: 'bookings',

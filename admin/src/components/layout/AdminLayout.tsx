@@ -26,6 +26,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     'course-feedback': 'Course Feedback Management',
     assessments: 'Assessments, Grading & Quizzes',
     'quiz-management': 'Quiz Management & Question Bank',
+    'admission-management': 'Student Admission & Expiry Management',
     bookings: '1-on-1 Sessions & Consultation Scheduling',
     users: 'Identity Governance & User Directory',
     audit: 'Administrative Audit Trails & Logs',

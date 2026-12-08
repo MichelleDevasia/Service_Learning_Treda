@@ -22,8 +22,9 @@ import { AttendanceView } from '../../components/student/AttendanceDashboard/Att
 import { CourseDiscoveryView } from '../../components/user/CoursesPortal/CourseDiscoveryView';
 import { CourseOverviewPage } from '../../components/user/CoursesPortal/CourseOverviewPage';
 import { CourseLearningEnvironment } from '../../components/user/CoursesPortal/CourseLearningEnvironment';
-import { Calendar, Layers } from 'lucide-react';
+import { Calendar, Layers, ShieldAlert } from 'lucide-react';
 import type { Course } from '../../types/course';
+import { isStudentAdmissionExpired } from '../../services/admissionStore';
 
 const VALID_SECTIONS: StudentNavSection[] = [
   'personal-dashboard',
@@ -117,7 +118,25 @@ const StudentDashboardContent: React.FC = () => {
           )}
 
           {/* SECTION 1: CLASS PORTAL */}
-          {currentSection === 'class-portal' && (
+          {currentSection === 'class-portal' && (() => {
+            const admissionCheck = isStudentAdmissionExpired(profile?.email);
+            if (admissionCheck.expired) {
+              return (
+                <div className="p-8 rounded-2xl bg-slate-900 border border-rose-800/60 text-center space-y-3">
+                  <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
+                  <h3 className="text-lg font-bold text-white">Admission Validity Expired</h3>
+                  <p className="text-xs text-slate-300 max-w-md mx-auto">
+                    Your academic admission expired on{' '}
+                    <span className="font-mono font-semibold text-rose-300">
+                      {admissionCheck.record?.expiryDate}
+                    </span>
+                    . Access to protected class portal subjects is currently restricted. Please
+                    contact the TREDA Administrator to extend your admission validity.
+                  </p>
+                </div>
+              );
+            }
+            return (
             <div className="space-y-6">
               {activeSubject ? (
                 /* Dedicated Subject View */
@@ -199,7 +218,8 @@ const StudentDashboardContent: React.FC = () => {
                 </div>
               )}
             </div>
-          )}
+            );
+          })()}
 
           {/* SECTION 2: EXAM PORTAL */}
           {currentSection === 'exam-portal' && <ExamPortalView />}
