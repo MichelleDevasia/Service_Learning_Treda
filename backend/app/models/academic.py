@@ -40,6 +40,7 @@ class AcademicProgramme(Base):
     code: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     department: Mapped[str] = mapped_column(String(200), nullable=False)
+    degree_type: Mapped[str] = mapped_column(String(50), nullable=False, default="Postgraduate")
     duration_label: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     total_semesters: Mapped[int] = mapped_column(Integer, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

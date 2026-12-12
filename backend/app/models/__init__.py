@@ -10,6 +10,22 @@ from app.models.academic import (
     SubjectChapter,
 )
 from app.models.audit import LmsAuditLog
+from app.models.assessment import (
+    AssessmentAssignment,
+    AssessmentQuiz,
+    AssignmentSubmission,
+    QuestionBank,
+    QuestionBankQuestion,
+    QuizAttempt,
+)
+from app.models.feedback_and_remarks import (
+    CourseFeedbackAnswer,
+    CourseFeedbackForm,
+    CourseFeedbackQuestion,
+    CourseFeedbackSubmission,
+    ExamResultTeacherRemark,
+    FinalExaminationResult,
+)
 from app.models.course import (
     Course,
     CourseCategory,
@@ -48,6 +64,18 @@ __all__ = [
     "LearningMaterial",
     "StudentAcademicEnrolment",
     "LmsAuditLog",
+    "AssessmentAssignment",
+    "QuestionBank",
+    "QuestionBankQuestion",
+    "AssessmentQuiz",
+    "AssignmentSubmission",
+    "QuizAttempt",
+    "CourseFeedbackForm",
+    "CourseFeedbackQuestion",
+    "CourseFeedbackSubmission",
+    "CourseFeedbackAnswer",
+    "FinalExaminationResult",
+    "ExamResultTeacherRemark",
     "CourseCategory",
     "Course",
     "CourseInstructor",

@@ -2,6 +2,7 @@ from typing import Optional, Tuple
 import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, require_role
@@ -19,6 +20,7 @@ from app.services.course_service import (
     enrol_learner_in_course,
     get_learner_course_detail,
     get_learner_lesson_detail,
+    get_learner_lesson_material_download,
     list_categories,
     list_learner_courses,
     list_learner_enrolments,
@@ -117,4 +119,30 @@ def learner_get_lesson_detail(
     _, current_user = session_and_user
     return get_learner_lesson_detail(
         db, course_id=course_id, lesson_id=lesson_id, current_user=current_user
+    )
+
+
+@router.get("/{course_id}/lessons/{lesson_id}/materials/{material_id}/download")
+def learner_download_lesson_material(
+    course_id: uuid.UUID,
+    lesson_id: uuid.UUID,
+    material_id: uuid.UUID,
+    inline: bool = Query(default=False),
+    session_and_user: Tuple[UserSession, User] = Depends(require_role("student", "user")),
+    db: Session = Depends(get_db),
+):
+    _, current_user = session_and_user
+    mat, file_path = get_learner_lesson_material_download(
+        db,
+        course_id=course_id,
+        lesson_id=lesson_id,
+        material_id=material_id,
+        current_user=current_user,
+    )
+    return FileResponse(
+        path=file_path,
+        media_type=mat.mime_type or "application/octet-stream",
+        filename=mat.original_filename or "document",
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
     )

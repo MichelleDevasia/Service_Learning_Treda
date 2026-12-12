@@ -9,16 +9,19 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class AcademicProgrammeCreate(BaseModel):
     code: str = Field(min_length=2, max_length=50)
     name: str = Field(min_length=2, max_length=200)
-    department: str = Field(min_length=2, max_length=200)
+    department: str = Field(default="Academic Directorate", min_length=2, max_length=200)
+    degreeType: str = Field(default="Postgraduate", min_length=2, max_length=50)
     durationLabel: Optional[str] = Field(default=None, max_length=100)
     totalSemesters: int = Field(ge=1, le=20)
     description: Optional[str] = None
     isActive: bool = True
+    autoCreateSemesters: bool = False
 
 
 class AcademicProgrammeUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=200)
     department: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    degreeType: Optional[str] = Field(default=None, min_length=2, max_length=50)
     durationLabel: Optional[str] = Field(default=None, max_length=100)
     totalSemesters: Optional[int] = Field(default=None, ge=1, le=20)
     description: Optional[str] = None
@@ -32,6 +35,7 @@ class AcademicProgrammeResponse(BaseModel):
     code: str
     name: str
     department: str
+    degreeType: str = "Postgraduate"
     durationLabel: Optional[str] = None
     totalSemesters: int
     description: Optional[str] = None

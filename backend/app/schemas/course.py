@@ -109,6 +109,10 @@ class LessonMaterialResponse(BaseModel):
     durationSeconds: Optional[int] = None
     fileType: Optional[str] = None
     fileSize: Optional[str] = None
+    storageProvider: Optional[str] = None
+    originalFilename: Optional[str] = None
+    mimeType: Optional[str] = None
+    fileSizeBytes: Optional[int] = None
     languageCode: str
     keyTakeaways: list[str] = []
     metadataJson: dict[str, Any] = {}

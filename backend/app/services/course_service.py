@@ -1,3 +1,4 @@
+from pathlib import Path
 import re
 import uuid
 from typing import Optional
@@ -7,6 +8,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import utc_now
+from app.services.storage_service import ValidatedUpload, get_storage_provider
 from app.models.academic import LearningMaterial
 from app.models.course import (
     Course,
@@ -104,6 +106,10 @@ def to_lesson_material_response(m: LearningMaterial) -> LessonMaterialResponse:
         durationSeconds=m.duration_seconds,
         fileType=m.file_type,
         fileSize=m.file_size,
+        storageProvider=m.storage_provider,
+        originalFilename=m.original_filename,
+        mimeType=m.mime_type,
+        fileSizeBytes=m.file_size_bytes,
         languageCode=m.language_code,
         keyTakeaways=list(m.key_takeaways or []),
         metadataJson=dict(m.metadata_json or {}),
@@ -1168,6 +1174,93 @@ def update_lesson_material(
     return to_lesson_material_response(mat)
 
 
+def upload_lesson_material(
+    db: Session,
+    *,
+    lesson_id: uuid.UUID,
+    title: str,
+    description: Optional[str],
+    file_type: Optional[str],
+    language_code: str,
+    is_published: bool,
+    uploaded: ValidatedUpload,
+    actor: User,
+    ip_address: Optional[str],
+) -> LessonMaterialResponse:
+    clean_title = title.strip()
+    if len(clean_title) < 2 or len(clean_title) > 255:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Material title must be between 2 and 255 characters.",
+        )
+
+    row = (
+        db.query(CourseLesson, CourseModule)
+        .join(CourseModule, CourseLesson.module_id == CourseModule.id)
+        .filter(CourseLesson.id == lesson_id)
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course lesson not found.")
+    lesson, mod = row
+
+    storage = get_storage_provider()
+    storage_key = storage.save_file(
+        content=uploaded.content,
+        extension=uploaded.extension,
+        subdir=f"lessons/{lesson.id}",
+    )
+
+    material_id = uuid.uuid4()
+    resolved_file_type = (file_type or "").strip()[:30] or uploaded.default_file_type_label
+    clean_lang = (language_code or "en").strip().lower()[:16] or "en"
+
+    try:
+        mat = LearningMaterial(
+            id=material_id,
+            subject_id=None,
+            chapter_id=None,
+            lesson_id=lesson.id,
+            material_type="document",
+            title=clean_title,
+            description=description.strip() if description and description.strip() else None,
+            file_url=f"/api/v1/courses/{mod.course_id}/lessons/{lesson.id}/materials/{material_id}/download",
+            file_type=resolved_file_type,
+            file_size=uploaded.file_size_display,
+            storage_provider=storage.provider_name,
+            storage_key=storage_key,
+            original_filename=uploaded.original_filename,
+            mime_type=uploaded.mime_type,
+            file_size_bytes=uploaded.file_size_bytes,
+            language_code=clean_lang,
+            metadata_json={
+                "storageProvider": storage.provider_name,
+                "mimeType": uploaded.mime_type,
+                "fileSizeBytes": uploaded.file_size_bytes,
+            },
+            sort_order=1,
+            is_published=is_published,
+        )
+        db.add(mat)
+        db.flush()
+        log_lms_audit(
+            db,
+            actor=actor,
+            action="LESSON_MATERIAL_UPLOADED",
+            entity_type="learning_material",
+            entity_id=mat.id,
+            details=f"Uploaded file '{uploaded.original_filename}' ({uploaded.file_size_display}) to lesson '{lesson.title}'.",
+            ip_address=ip_address,
+        )
+        db.commit()
+        db.refresh(mat)
+        return to_lesson_material_response(mat)
+    except Exception:
+        db.rollback()
+        storage.delete_file(storage_key=storage_key)
+        raise
+
+
 def delete_lesson_material(
     db: Session, *, material_id: uuid.UUID, actor: User, ip_address: Optional[str]
 ) -> None:
@@ -1183,6 +1276,9 @@ def delete_lesson_material(
     if not mat:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson material not found.")
 
+    storage_provider = mat.storage_provider
+    storage_key = mat.storage_key
+
     mat.is_published = False
     mat.deleted_at = utc_now()
     log_lms_audit(
@@ -1195,6 +1291,19 @@ def delete_lesson_material(
         ip_address=ip_address,
     )
     db.commit()
+
+    if storage_key:
+        other_refs = (
+            db.query(LearningMaterial.id)
+            .filter(
+                LearningMaterial.id != mat.id,
+                LearningMaterial.storage_key == storage_key,
+                LearningMaterial.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if not other_refs:
+            get_storage_provider(storage_provider).delete_file(storage_key=storage_key)
 
 
 def list_admin_course_enrolments(db: Session, *, course_id: uuid.UUID) -> list[CourseEnrolmentResponse]:
@@ -1558,3 +1667,92 @@ def get_learner_lesson_detail(
         keyTakeaways=list(les.key_takeaways or []),
         materials=mats,
     )
+
+
+def _resolve_lesson_material_file(mat: LearningMaterial) -> Path:
+    if not mat.storage_key:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This material does not have a directly uploaded file.",
+        )
+    storage = get_storage_provider(mat.storage_provider)
+    try:
+        return storage.resolve_local_path(storage_key=mat.storage_key)
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Uploaded file could not be located in storage.",
+        ) from exc
+
+
+def get_learner_lesson_material_download(
+    db: Session,
+    *,
+    course_id: uuid.UUID,
+    lesson_id: uuid.UUID,
+    material_id: uuid.UUID,
+    current_user: User,
+) -> tuple[LearningMaterial, Path]:
+    course = _get_published_eligible_course(db, course_id=course_id, current_user=current_user)
+    enrol = (
+        db.query(CourseEnrolment)
+        .filter(
+            CourseEnrolment.user_id == current_user.id,
+            CourseEnrolment.course_id == course.id,
+            CourseEnrolment.status.in_(("active", "completed")),
+        )
+        .first()
+    )
+    if not enrol:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must enrol in this course to download lesson materials.",
+        )
+
+    lesson_row = (
+        db.query(CourseLesson)
+        .join(CourseModule, CourseLesson.module_id == CourseModule.id)
+        .filter(
+            CourseLesson.id == lesson_id,
+            CourseModule.course_id == course.id,
+            CourseModule.is_published.is_(True),
+            CourseLesson.is_published.is_(True),
+        )
+        .first()
+    )
+    if not lesson_row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson not found.")
+
+    mat = (
+        db.query(LearningMaterial)
+        .filter(
+            LearningMaterial.id == material_id,
+            LearningMaterial.lesson_id == lesson_id,
+            LearningMaterial.subject_id.is_(None),
+            LearningMaterial.deleted_at.is_(None),
+            LearningMaterial.is_published.is_(True),
+        )
+        .first()
+    )
+    if not mat:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson material not found.")
+
+    return mat, _resolve_lesson_material_file(mat)
+
+
+def get_admin_lesson_material_download(
+    db: Session, *, material_id: uuid.UUID
+) -> tuple[LearningMaterial, Path]:
+    mat = (
+        db.query(LearningMaterial)
+        .filter(
+            LearningMaterial.id == material_id,
+            LearningMaterial.lesson_id.is_not(None),
+            LearningMaterial.subject_id.is_(None),
+            LearningMaterial.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not mat:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson material not found.")
+    return mat, _resolve_lesson_material_file(mat)

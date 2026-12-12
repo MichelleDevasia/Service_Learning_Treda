@@ -1,7 +1,8 @@
 from typing import Optional, Tuple
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, require_admin_csrf, require_role
@@ -43,6 +44,7 @@ from app.services.course_service import (
     delete_lesson_material,
     delete_module,
     get_admin_course_detail,
+    get_admin_lesson_material_download,
     list_admin_course_enrolments,
     list_admin_courses,
     list_categories,
@@ -56,7 +58,9 @@ from app.services.course_service import (
     update_lesson,
     update_lesson_material,
     update_module,
+    upload_lesson_material,
 )
+from app.services.storage_service import validate_academic_upload
 
 router = APIRouter(prefix="/admin/courses", tags=["Admin Course Management"])
 
@@ -402,6 +406,56 @@ def admin_create_lesson_material(
     _, actor = session_and_user
     return create_lesson_material(
         db, lesson_id=lesson_id, payload=payload, actor=actor, ip_address=get_client_ip(request)
+    )
+
+
+@router.post(
+    "/lessons/{lesson_id}/materials/upload",
+    response_model=LessonMaterialResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def admin_upload_lesson_material(
+    lesson_id: uuid.UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    description: Optional[str] = Form(default=None),
+    fileType: Optional[str] = Form(default=None),
+    languageCode: str = Form(default="en"),
+    isPublished: bool = Form(default=True),
+    session_and_user: Tuple[UserSession, User] = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    _, actor = session_and_user
+    validated = await validate_academic_upload(file)
+    return upload_lesson_material(
+        db,
+        lesson_id=lesson_id,
+        title=title,
+        description=description,
+        file_type=fileType,
+        language_code=languageCode,
+        is_published=isPublished,
+        uploaded=validated,
+        actor=actor,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.get("/materials/{material_id}/download")
+def admin_download_lesson_material(
+    material_id: uuid.UUID,
+    inline: bool = Query(default=False),
+    _: Tuple[UserSession, User] = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    mat, file_path = get_admin_lesson_material_download(db, material_id=material_id)
+    return FileResponse(
+        path=file_path,
+        media_type=mat.mime_type or "application/octet-stream",
+        filename=mat.original_filename or "document",
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
     )
 
 
