@@ -263,6 +263,8 @@ class LearningMaterial(Base):
     video_provider: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     bunny_video_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    required_reading_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    content_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     file_type: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     file_size: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     storage_provider: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)

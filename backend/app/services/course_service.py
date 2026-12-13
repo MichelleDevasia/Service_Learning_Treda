@@ -1,14 +1,18 @@
 from pathlib import Path
 import re
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
 from typing import Optional
 
 from fastapi import HTTPException, status
+from pypdf import PdfReader
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import utc_now
 from app.services.storage_service import ValidatedUpload, get_storage_provider
+from app.services.video_provider_service import ValidatedVideoUpload, get_video_provider
 from app.models.academic import LearningMaterial
 from app.models.course import (
     Course,
@@ -36,6 +40,8 @@ from app.schemas.course import (
     CourseModuleUpdate,
     CourseResponse,
     CourseUpdate,
+    DocumentSectionResponse,
+    DocumentViewResponse,
     LearnerCourseDetailResponse,
     LearnerLessonSummaryResponse,
     LearnerModuleResponse,
@@ -43,6 +49,7 @@ from app.schemas.course import (
     LessonMaterialResponse,
     LessonMaterialUpdate,
     PaginatedCoursesResponse,
+    VideoPlaybackResponse,
 )
 from app.services.academic_service import log_lms_audit
 
@@ -93,7 +100,41 @@ def to_instructor_response(i: CourseInstructor) -> CourseInstructorResponse:
     )
 
 
-def to_lesson_material_response(m: LearningMaterial) -> LessonMaterialResponse:
+def resolve_effective_doc_reading_seconds(
+    course: Optional[Course], mat: LearningMaterial
+) -> tuple[Optional[int], str]:
+    if mat.required_reading_seconds is not None and mat.required_reading_seconds > 0:
+        return int(mat.required_reading_seconds), "document_override"
+    if course is not None and course.default_doc_reading_seconds is not None and course.default_doc_reading_seconds > 0:
+        return int(course.default_doc_reading_seconds), "course_default"
+    return None, "unconfigured"
+
+
+def resolve_material_total_pages(mat: LearningMaterial) -> tuple[int, str]:
+    if mat.storage_key:
+        try:
+            file_path = _resolve_lesson_material_file(mat)
+            ext = file_path.suffix.lower()
+            if ext == ".pdf" or mat.mime_type == "application/pdf":
+                reader = PdfReader(str(file_path))
+                if len(reader.pages) >= 1:
+                    return len(reader.pages), "pdf"
+            if ext == ".docx":
+                sections = _extract_docx_sections(file_path, mat.title)
+                return max(1, len(sections)), "docx_sections"
+        except Exception:
+            pass
+    cached = (mat.metadata_json or {}).get("totalPages") if isinstance(mat.metadata_json, dict) else None
+    if isinstance(cached, int) and cached >= 1:
+        return cached, "external"
+    return 1, "external"
+
+
+def to_lesson_material_response(
+    m: LearningMaterial, *, course: Optional[Course] = None
+) -> LessonMaterialResponse:
+    resolved_course = course or (m.lesson.module.course if m.lesson and m.lesson.module else None)
+    eff_seconds, source = resolve_effective_doc_reading_seconds(resolved_course, m)
     return LessonMaterialResponse(
         id=str(m.id),
         lessonId=str(m.lesson_id),
@@ -104,6 +145,10 @@ def to_lesson_material_response(m: LearningMaterial) -> LessonMaterialResponse:
         videoProvider=m.video_provider,
         bunnyVideoId=m.bunny_video_id,
         durationSeconds=m.duration_seconds,
+        requiredReadingSeconds=m.required_reading_seconds,
+        effectiveRequiredReadingSeconds=eff_seconds,
+        readingDurationSource=source,  # type: ignore[arg-type]
+        contentVersion=m.content_version or 1,
         fileType=m.file_type,
         fileSize=m.file_size,
         storageProvider=m.storage_provider,
@@ -139,6 +184,11 @@ def to_lesson_response(
         resourceUrl=lesson.resource_url,
         videoProvider=lesson.video_provider,
         bunnyVideoId=lesson.bunny_video_id,
+        videoMimeType=lesson.video_mime_type,
+        videoFileSizeBytes=lesson.video_file_size_bytes,
+        videoUploadStatus=lesson.video_upload_status,
+        videoProcessingStatus=lesson.video_processing_status,
+        videoActive=lesson.video_active,
         videoResolution=lesson.video_resolution,
         isTranscoded=lesson.is_transcoded,
         keyTakeaways=list(lesson.key_takeaways or []),
@@ -192,6 +242,7 @@ def to_course_response(db: Session, c: Course) -> CourseResponse:
         supportedLanguages=list(c.supported_languages or [c.language]),
         difficultyLevel=c.difficulty_level,  # type: ignore[arg-type]
         estimatedHours=c.estimated_hours,
+        defaultDocReadingSeconds=c.default_doc_reading_seconds,
         courseType=c.course_type,
         price=c.price,
         isFree=c.is_free,
@@ -441,6 +492,7 @@ def create_course(
         supported_languages=payload.supportedLanguages or [payload.language.strip()],
         difficulty_level=payload.difficultyLevel,
         estimated_hours=payload.estimatedHours,
+        default_doc_reading_seconds=payload.defaultDocReadingSeconds,
         course_type=payload.courseType.strip().lower(),
         price=0 if payload.isFree else payload.price,
         is_free=payload.isFree,
@@ -523,6 +575,10 @@ def update_course(
         course.difficulty_level = payload.difficultyLevel
     if payload.estimatedHours is not None:
         course.estimated_hours = payload.estimatedHours
+    if payload.clearDefaultDocReadingSeconds:
+        course.default_doc_reading_seconds = None
+    elif payload.defaultDocReadingSeconds is not None:
+        course.default_doc_reading_seconds = payload.defaultDocReadingSeconds
     if payload.courseType is not None:
         course.course_type = payload.courseType.strip().lower()
     if payload.isFree is not None:
@@ -963,6 +1019,10 @@ def update_lesson(
     if not lesson:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course lesson not found.")
 
+    video_source_changed = (
+        (payload.resourceUrl is not None and payload.resourceUrl != lesson.resource_url)
+        or (payload.bunnyVideoId is not None and payload.bunnyVideoId != lesson.bunny_video_id)
+    )
     if payload.title is not None:
         lesson.title = payload.title.strip()
     if payload.description is not None:
@@ -987,6 +1047,8 @@ def update_lesson(
         lesson.key_takeaways = payload.keyTakeaways
     if payload.isPublished is not None:
         lesson.is_published = payload.isPublished
+    if video_source_changed:
+        lesson.video_version = (lesson.video_version or 1) + 1
 
     log_lms_audit(
         db,
@@ -1089,6 +1151,8 @@ def create_lesson_material(
         video_provider=payload.videoProvider,
         bunny_video_id=payload.bunnyVideoId,
         duration_seconds=payload.durationSeconds,
+        required_reading_seconds=payload.requiredReadingSeconds,
+        content_version=1,
         file_type=payload.fileType,
         file_size=payload.fileSize,
         language_code=payload.languageCode.strip().lower(),
@@ -1138,13 +1202,20 @@ def update_lesson_material(
     if payload.description is not None:
         mat.description = payload.description
     if payload.fileUrl is not None:
-        mat.file_url = payload.fileUrl
+        new_url = payload.fileUrl.strip() if payload.fileUrl.strip() else None
+        if new_url != (mat.file_url or None):
+            mat.content_version = (mat.content_version or 1) + 1
+        mat.file_url = new_url
     if payload.videoProvider is not None:
         mat.video_provider = payload.videoProvider
     if payload.bunnyVideoId is not None:
         mat.bunny_video_id = payload.bunnyVideoId
     if payload.durationSeconds is not None:
         mat.duration_seconds = payload.durationSeconds
+    if payload.clearRequiredReadingSeconds:
+        mat.required_reading_seconds = None
+    elif payload.requiredReadingSeconds is not None:
+        mat.required_reading_seconds = payload.requiredReadingSeconds
     if payload.fileType is not None:
         mat.file_type = payload.fileType
     if payload.fileSize is not None:
@@ -1183,10 +1254,16 @@ def upload_lesson_material(
     file_type: Optional[str],
     language_code: str,
     is_published: bool,
+    required_reading_seconds: Optional[int] = None,
     uploaded: ValidatedUpload,
     actor: User,
     ip_address: Optional[str],
 ) -> LessonMaterialResponse:
+    if required_reading_seconds is not None and (required_reading_seconds < 1 or required_reading_seconds > 14400):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="requiredReadingSeconds must be between 1 and 14400 seconds.",
+        )
     clean_title = title.strip()
     if len(clean_title) < 2 or len(clean_title) > 255:
         raise HTTPException(
@@ -1225,6 +1302,8 @@ def upload_lesson_material(
             title=clean_title,
             description=description.strip() if description and description.strip() else None,
             file_url=f"/api/v1/courses/{mod.course_id}/lessons/{lesson.id}/materials/{material_id}/download",
+            required_reading_seconds=required_reading_seconds,
+            content_version=1,
             file_type=resolved_file_type,
             file_size=uploaded.file_size_display,
             storage_provider=storage.provider_name,
@@ -1259,6 +1338,89 @@ def upload_lesson_material(
         db.rollback()
         storage.delete_file(storage_key=storage_key)
         raise
+
+
+def replace_lesson_material(
+    db: Session,
+    *,
+    material_id: uuid.UUID,
+    title: Optional[str],
+    description: Optional[str],
+    file_type: Optional[str],
+    required_reading_seconds: Optional[int],
+    uploaded: ValidatedUpload,
+    actor: User,
+    ip_address: Optional[str],
+) -> LessonMaterialResponse:
+    if required_reading_seconds is not None and (required_reading_seconds < 1 or required_reading_seconds > 14400):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="requiredReadingSeconds must be between 1 and 14400 seconds.",
+        )
+    row = (
+        db.query(LearningMaterial, CourseLesson, CourseModule)
+        .join(CourseLesson, LearningMaterial.lesson_id == CourseLesson.id)
+        .join(CourseModule, CourseLesson.module_id == CourseModule.id)
+        .filter(
+            LearningMaterial.id == material_id,
+            LearningMaterial.lesson_id.is_not(None),
+            LearningMaterial.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson material not found.")
+    mat, lesson, mod = row
+
+    storage = get_storage_provider()
+    old_storage_key = mat.storage_key
+    new_storage_key = storage.save_file(
+        content=uploaded.content,
+        extension=uploaded.extension,
+        subdir=f"lessons/{lesson.id}",
+    )
+    try:
+        if title is not None and title.strip():
+            mat.title = title.strip()
+        if description is not None:
+            mat.description = description.strip() or None
+        if required_reading_seconds is not None:
+            mat.required_reading_seconds = required_reading_seconds
+        mat.file_url = f"/api/v1/courses/{mod.course_id}/lessons/{lesson.id}/materials/{mat.id}/download"
+        mat.file_type = (file_type or "").strip()[:30] or uploaded.default_file_type_label
+        mat.file_size = uploaded.file_size_display
+        mat.storage_provider = storage.provider_name
+        mat.storage_key = new_storage_key
+        mat.original_filename = uploaded.original_filename
+        mat.mime_type = uploaded.mime_type
+        mat.file_size_bytes = uploaded.file_size_bytes
+        mat.content_version = (mat.content_version or 1) + 1
+        mat.metadata_json = {
+            **(mat.metadata_json or {}),
+            "storageProvider": storage.provider_name,
+            "mimeType": uploaded.mime_type,
+            "fileSizeBytes": uploaded.file_size_bytes,
+            "contentVersion": mat.content_version,
+        }
+        log_lms_audit(
+            db,
+            actor=actor,
+            action="LESSON_MATERIAL_REPLACED",
+            entity_type="learning_material",
+            entity_id=mat.id,
+            details=f"Replaced material '{mat.title}' with '{uploaded.original_filename}' (v{mat.content_version}).",
+            ip_address=ip_address,
+        )
+        db.commit()
+        db.refresh(mat)
+    except Exception:
+        db.rollback()
+        storage.delete_file(storage_key=new_storage_key)
+        raise
+
+    if old_storage_key and old_storage_key != new_storage_key:
+        storage.delete_file(storage_key=old_storage_key)
+    return to_lesson_material_response(mat)
 
 
 def delete_lesson_material(
@@ -1660,6 +1822,11 @@ def get_learner_lesson_detail(
         durationSeconds=les.duration_seconds,
         videoProvider=les.video_provider,
         bunnyVideoId=les.bunny_video_id,
+        videoMimeType=les.video_mime_type,
+        videoFileSizeBytes=les.video_file_size_bytes,
+        videoUploadStatus=les.video_upload_status,
+        videoProcessingStatus=les.video_processing_status,
+        videoActive=les.video_active,
         videoResolution=les.video_resolution,
         isTranscoded=les.is_transcoded,
         resourceUrl=les.resource_url,
@@ -1756,3 +1923,310 @@ def get_admin_lesson_material_download(
     if not mat:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson material not found.")
     return mat, _resolve_lesson_material_file(mat)
+
+
+def upload_lesson_video(
+    db: Session,
+    *,
+    lesson_id: uuid.UUID,
+    uploaded: ValidatedVideoUpload,
+    provider_name: Optional[str],
+    duration_seconds: Optional[int],
+    actor: User,
+    ip_address: Optional[str],
+) -> CourseLessonResponse:
+    row = (
+        db.query(CourseLesson, CourseModule)
+        .join(CourseModule, CourseLesson.module_id == CourseModule.id)
+        .options(selectinload(CourseLesson.materials))
+        .filter(CourseLesson.id == lesson_id)
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course lesson not found.")
+    lesson, mod = row
+
+    from app.models.progress import VideoLessonCompletion
+
+    has_existing_completion = (
+        db.query(VideoLessonCompletion.id)
+        .filter(
+            VideoLessonCompletion.lesson_id == lesson.id,
+            VideoLessonCompletion.video_version == (lesson.video_version or 1),
+        )
+        .first()
+        is not None
+    )
+    is_replacing = bool(
+        lesson.video_storage_key or lesson.bunny_video_id or lesson.resource_url or has_existing_completion
+    )
+    provider = get_video_provider(provider_name)
+    if lesson.video_storage_key:
+        result = provider.replace_video(
+            lesson_id=lesson.id,
+            uploaded=uploaded,
+            previous_storage_key=lesson.video_storage_key,
+            previous_provider_video_id=lesson.bunny_video_id,
+        )
+    else:
+        result = provider.upload_video(lesson_id=lesson.id, uploaded=uploaded)
+
+    if is_replacing:
+        lesson.video_version = (lesson.video_version or 1) + 1
+    lesson.lesson_type = "video"
+    lesson.video_provider = result.provider
+    lesson.bunny_video_id = result.provider_video_id
+    lesson.video_storage_key = result.storage_key
+    lesson.video_mime_type = result.mime_type
+    lesson.video_file_size_bytes = result.file_size_bytes
+    lesson.video_upload_status = result.upload_status
+    lesson.video_processing_status = result.processing_status
+    lesson.video_active = True
+    if duration_seconds is not None and duration_seconds >= 0:
+        lesson.duration_seconds = duration_seconds
+
+    db.commit()
+    db.refresh(lesson)
+    return to_lesson_response(lesson)
+
+
+def delete_lesson_video(
+    db: Session, *, lesson_id: uuid.UUID, actor: User, ip_address: Optional[str]
+) -> CourseLessonResponse:
+    lesson = (
+        db.query(CourseLesson)
+        .options(selectinload(CourseLesson.materials))
+        .filter(CourseLesson.id == lesson_id)
+        .first()
+    )
+    if not lesson:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course lesson not found.")
+
+    provider = get_video_provider(lesson.video_provider or "local")
+    provider.delete_or_deactivate(
+        storage_key=lesson.video_storage_key,
+        provider_video_id=lesson.bunny_video_id,
+    )
+    lesson.video_storage_key = None
+    lesson.bunny_video_id = None
+    lesson.video_mime_type = None
+    lesson.video_file_size_bytes = None
+    lesson.video_upload_status = "none"
+    lesson.video_processing_status = "unconfigured"
+    lesson.video_active = False
+    lesson.video_version = (lesson.video_version or 1) + 1
+    db.commit()
+    db.refresh(lesson)
+    return to_lesson_response(lesson)
+
+
+def _get_enrolled_published_lesson(
+    db: Session, *, course_id: uuid.UUID, lesson_id: uuid.UUID, current_user: User
+) -> CourseLesson:
+    course = _get_published_eligible_course(db, course_id=course_id, current_user=current_user)
+    enrol = (
+        db.query(CourseEnrolment)
+        .filter(
+            CourseEnrolment.user_id == current_user.id,
+            CourseEnrolment.course_id == course.id,
+            CourseEnrolment.status.in_(("active", "completed")),
+        )
+        .first()
+    )
+    if not enrol:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must enrol in this course to access lesson media.",
+        )
+
+    lesson = (
+        db.query(CourseLesson)
+        .join(CourseModule, CourseLesson.module_id == CourseModule.id)
+        .filter(
+            CourseLesson.id == lesson_id,
+            CourseModule.course_id == course.id,
+            CourseModule.is_published.is_(True),
+            CourseLesson.is_published.is_(True),
+        )
+        .first()
+    )
+    if not lesson:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson not found.")
+    return lesson
+
+
+def get_learner_video_playback(
+    db: Session, *, course_id: uuid.UUID, lesson_id: uuid.UUID, current_user: User
+) -> VideoPlaybackResponse:
+    lesson = _get_enrolled_published_lesson(
+        db, course_id=course_id, lesson_id=lesson_id, current_user=current_user
+    )
+    provider_name = lesson.video_provider or "local"
+    if provider_name in ("youtube", "html5"):
+        return VideoPlaybackResponse(
+            lessonId=str(lesson.id),
+            provider=provider_name,
+            playbackUrl=lesson.resource_url if lesson.video_active else None,
+            mimeType=lesson.video_mime_type,
+            durationSeconds=lesson.duration_seconds,
+            uploadStatus=lesson.video_upload_status,
+            processingStatus="ready" if lesson.resource_url else "unconfigured",
+            isActive=lesson.video_active and bool(lesson.resource_url),
+        )
+
+    provider = get_video_provider(provider_name)
+    info = provider.get_playback_info(
+        course_id=course_id,
+        lesson_id=lesson.id,
+        storage_key=lesson.video_storage_key,
+        provider_video_id=lesson.bunny_video_id,
+        mime_type=lesson.video_mime_type,
+        duration_seconds=lesson.duration_seconds,
+        upload_status=lesson.video_upload_status,
+        processing_status=lesson.video_processing_status,
+        is_active=lesson.video_active,
+    )
+    return VideoPlaybackResponse(
+        lessonId=str(lesson.id),
+        provider=info.provider,
+        playbackUrl=info.playback_url,
+        mimeType=info.mime_type,
+        durationSeconds=info.duration_seconds,
+        uploadStatus=info.upload_status,
+        processingStatus=info.processing_status,
+        isActive=info.is_active,
+    )
+
+
+def get_learner_video_stream_path(
+    db: Session, *, course_id: uuid.UUID, lesson_id: uuid.UUID, current_user: User
+) -> tuple[CourseLesson, Path]:
+    lesson = _get_enrolled_published_lesson(
+        db, course_id=course_id, lesson_id=lesson_id, current_user=current_user
+    )
+    if not lesson.video_active or not lesson.video_storage_key:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active local video file is attached to this lesson.",
+        )
+    storage = get_storage_provider()
+    try:
+        path = storage.resolve_local_path(storage_key=lesson.video_storage_key)
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Video file could not be located in storage.",
+        ) from exc
+    return lesson, path
+
+
+def _extract_docx_sections(file_path: Path, title: str) -> list[DocumentSectionResponse]:
+    with zipfile.ZipFile(file_path, "r") as zf:
+        if "word/document.xml" not in zf.namelist():
+            raise ValueError("Invalid DOCX archive: missing word/document.xml")
+        xml_bytes = zf.read("word/document.xml")
+
+    root = ET.fromstring(xml_bytes)
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    paragraphs: list[str] = []
+    for p_el in root.findall(".//w:body/w:p", ns):
+        texts = [t.text for t in p_el.findall(".//w:t", ns) if t.text]
+        joined = "".join(texts).strip()
+        if joined:
+            paragraphs.append(joined)
+
+    if not paragraphs:
+        paragraphs = ["(Document contains no extractable text paragraphs.)"]
+
+    chunk_size = 8
+    sections: list[DocumentSectionResponse] = []
+    for idx in range(0, len(paragraphs), chunk_size):
+        page_num = (idx // chunk_size) + 1
+        sections.append(
+            DocumentSectionResponse(
+                pageNumber=page_num,
+                title=f"{title} — Section {page_num}",
+                paragraphs=paragraphs[idx : idx + chunk_size],
+            )
+        )
+    return sections
+
+
+def get_learner_document_view(
+    db: Session,
+    *,
+    course_id: uuid.UUID,
+    lesson_id: uuid.UUID,
+    material_id: uuid.UUID,
+    current_user: User,
+) -> DocumentViewResponse:
+    mat, file_path = get_learner_lesson_material_download(
+        db,
+        course_id=course_id,
+        lesson_id=lesson_id,
+        material_id=material_id,
+        current_user=current_user,
+    )
+    ext = file_path.suffix.lower()
+    base_download = f"/api/v1/courses/{course_id}/lessons/{lesson_id}/materials/{material_id}/download"
+
+    if ext == ".pdf" or mat.mime_type == "application/pdf":
+        total_pages = 1
+        try:
+            reader = PdfReader(str(file_path))
+            total_pages = max(1, len(reader.pages))
+        except Exception:
+            total_pages = 1
+        return DocumentViewResponse(
+            materialId=str(mat.id),
+            title=mat.title,
+            mimeType=mat.mime_type,
+            fileType=mat.file_type,
+            fileSize=mat.file_size,
+            viewerType="pdf",
+            previewSupported=True,
+            streamUrl=f"{base_download}?inline=true",
+            downloadUrl=base_download,
+            totalPages=total_pages,
+            sections=[],
+        )
+
+    if ext == ".docx":
+        try:
+            sections = _extract_docx_sections(file_path, mat.title)
+            return DocumentViewResponse(
+                materialId=str(mat.id),
+                title=mat.title,
+                mimeType=mat.mime_type,
+                fileType=mat.file_type,
+                fileSize=mat.file_size,
+                viewerType="docx_sections",
+                previewSupported=True,
+                downloadUrl=base_download,
+                totalPages=max(1, len(sections)),
+                sections=sections,
+            )
+        except Exception:
+            return DocumentViewResponse(
+                materialId=str(mat.id),
+                title=mat.title,
+                mimeType=mat.mime_type,
+                fileType=mat.file_type,
+                fileSize=mat.file_size,
+                viewerType="unsupported",
+                previewSupported=False,
+                unsupportedReason="Unable to parse this DOCX file for in-browser reading. Please download it to view.",
+                downloadUrl=base_download,
+            )
+
+    return DocumentViewResponse(
+        materialId=str(mat.id),
+        title=mat.title,
+        mimeType=mat.mime_type,
+        fileType=mat.file_type,
+        fileSize=mat.file_size,
+        viewerType="unsupported",
+        previewSupported=False,
+        unsupportedReason=f"In-platform preview is not supported for '{ext or mat.file_type}' files. Please download to view.",
+        downloadUrl=base_download,
+    )

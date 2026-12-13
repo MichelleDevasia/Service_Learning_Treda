@@ -69,9 +69,10 @@ class LessonMaterialCreate(BaseModel):
     title: str = Field(min_length=2, max_length=255)
     description: Optional[str] = None
     fileUrl: Optional[str] = Field(default=None, max_length=1000)
-    videoProvider: Optional[Literal["bunny", "youtube", "html5"]] = None
+    videoProvider: Optional[Literal["local", "bunny", "youtube", "html5"]] = None
     bunnyVideoId: Optional[str] = Field(default=None, max_length=120)
     durationSeconds: Optional[int] = Field(default=None, ge=0)
+    requiredReadingSeconds: Optional[int] = Field(default=None, ge=1, le=14400)
     fileType: Optional[str] = Field(default=None, max_length=30)
     fileSize: Optional[str] = Field(default=None, max_length=50)
     languageCode: str = Field(default="en", min_length=2, max_length=16)
@@ -85,9 +86,11 @@ class LessonMaterialUpdate(BaseModel):
     title: Optional[str] = Field(default=None, min_length=2, max_length=255)
     description: Optional[str] = None
     fileUrl: Optional[str] = Field(default=None, max_length=1000)
-    videoProvider: Optional[Literal["bunny", "youtube", "html5"]] = None
+    videoProvider: Optional[Literal["local", "bunny", "youtube", "html5"]] = None
     bunnyVideoId: Optional[str] = Field(default=None, max_length=120)
     durationSeconds: Optional[int] = Field(default=None, ge=0)
+    requiredReadingSeconds: Optional[int] = Field(default=None, ge=1, le=14400)
+    clearRequiredReadingSeconds: bool = False
     fileType: Optional[str] = Field(default=None, max_length=30)
     fileSize: Optional[str] = Field(default=None, max_length=50)
     languageCode: Optional[str] = Field(default=None, min_length=2, max_length=16)
@@ -107,6 +110,10 @@ class LessonMaterialResponse(BaseModel):
     videoProvider: Optional[str] = None
     bunnyVideoId: Optional[str] = None
     durationSeconds: Optional[int] = None
+    requiredReadingSeconds: Optional[int] = None
+    effectiveRequiredReadingSeconds: Optional[int] = None
+    readingDurationSource: Literal["document_override", "course_default", "unconfigured"] = "unconfigured"
+    contentVersion: int = 1
     fileType: Optional[str] = None
     fileSize: Optional[str] = None
     storageProvider: Optional[str] = None
@@ -132,7 +139,7 @@ class CourseLessonCreate(BaseModel):
     durationSeconds: Optional[int] = Field(default=None, ge=0)
     contentText: Optional[str] = None
     resourceUrl: Optional[str] = Field(default=None, max_length=1000)
-    videoProvider: Optional[Literal["bunny", "youtube", "html5"]] = None
+    videoProvider: Optional[Literal["local", "bunny", "youtube", "html5"]] = None
     bunnyVideoId: Optional[str] = Field(default=None, max_length=120)
     videoResolution: Optional[str] = Field(default=None, max_length=40)
     isTranscoded: bool = False
@@ -147,7 +154,7 @@ class CourseLessonUpdate(BaseModel):
     durationSeconds: Optional[int] = Field(default=None, ge=0)
     contentText: Optional[str] = None
     resourceUrl: Optional[str] = Field(default=None, max_length=1000)
-    videoProvider: Optional[Literal["bunny", "youtube", "html5"]] = None
+    videoProvider: Optional[Literal["local", "bunny", "youtube", "html5"]] = None
     bunnyVideoId: Optional[str] = Field(default=None, max_length=120)
     videoResolution: Optional[str] = Field(default=None, max_length=40)
     isTranscoded: Optional[bool] = None
@@ -171,6 +178,11 @@ class CourseLessonResponse(BaseModel):
     resourceUrl: Optional[str] = None
     videoProvider: Optional[str] = None
     bunnyVideoId: Optional[str] = None
+    videoMimeType: Optional[str] = None
+    videoFileSizeBytes: Optional[int] = None
+    videoUploadStatus: str = "none"
+    videoProcessingStatus: str = "unconfigured"
+    videoActive: bool = True
     videoResolution: Optional[str] = None
     isTranscoded: bool
     keyTakeaways: list[str] = []
@@ -224,6 +236,7 @@ class CourseCreate(BaseModel):
     supportedLanguages: Optional[list[str]] = None
     difficultyLevel: Literal["Beginner", "Intermediate", "Advanced"] = "Beginner"
     estimatedHours: int = Field(default=10, ge=0, le=2000)
+    defaultDocReadingSeconds: Optional[int] = Field(default=None, ge=1, le=14400)
     courseType: str = Field(default="certification", min_length=2, max_length=40)
     price: int = Field(default=0, ge=0)
     isFree: bool = True
@@ -246,6 +259,8 @@ class CourseUpdate(BaseModel):
     supportedLanguages: Optional[list[str]] = None
     difficultyLevel: Optional[Literal["Beginner", "Intermediate", "Advanced"]] = None
     estimatedHours: Optional[int] = Field(default=None, ge=0, le=2000)
+    defaultDocReadingSeconds: Optional[int] = Field(default=None, ge=1, le=14400)
+    clearDefaultDocReadingSeconds: bool = False
     courseType: Optional[str] = Field(default=None, min_length=2, max_length=40)
     price: Optional[int] = Field(default=None, ge=0)
     isFree: Optional[bool] = None
@@ -270,6 +285,7 @@ class CourseResponse(BaseModel):
     supportedLanguages: list[str] = []
     difficultyLevel: Literal["Beginner", "Intermediate", "Advanced"]
     estimatedHours: int
+    defaultDocReadingSeconds: Optional[int] = None
     courseType: str
     price: int
     isFree: bool
@@ -323,12 +339,49 @@ class LearnerLessonSummaryResponse(BaseModel):
     durationSeconds: Optional[int] = None
     videoProvider: Optional[str] = None
     bunnyVideoId: Optional[str] = None
+    videoMimeType: Optional[str] = None
+    videoFileSizeBytes: Optional[int] = None
+    videoUploadStatus: str = "none"
+    videoProcessingStatus: str = "unconfigured"
+    videoActive: bool = True
     videoResolution: Optional[str] = None
     isTranscoded: bool
     resourceUrl: Optional[str] = None
     contentText: Optional[str] = None
     keyTakeaways: list[str] = []
     materials: list[LessonMaterialResponse] = []
+
+
+class VideoPlaybackResponse(BaseModel):
+    lessonId: str
+    provider: str
+    playbackUrl: Optional[str] = None
+    mimeType: Optional[str] = None
+    durationSeconds: Optional[int] = None
+    uploadStatus: str
+    processingStatus: str
+    isActive: bool
+
+
+class DocumentSectionResponse(BaseModel):
+    pageNumber: int
+    title: str
+    paragraphs: list[str]
+
+
+class DocumentViewResponse(BaseModel):
+    materialId: str
+    title: str
+    mimeType: Optional[str] = None
+    fileType: Optional[str] = None
+    fileSize: Optional[str] = None
+    viewerType: Literal["pdf", "docx_sections", "unsupported"]
+    previewSupported: bool
+    unsupportedReason: Optional[str] = None
+    streamUrl: Optional[str] = None
+    downloadUrl: Optional[str] = None
+    totalPages: int = 1
+    sections: list[DocumentSectionResponse] = []
 
 
 class LearnerModuleResponse(BaseModel):

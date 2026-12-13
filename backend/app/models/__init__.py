@@ -34,6 +34,20 @@ from app.models.course import (
     CourseLesson,
     CourseModule,
 )
+from app.models.progress import (
+    DocumentLessonCompletion,
+    DocumentReadingProgress,
+    DocumentReadingSession,
+    VideoLessonCompletion,
+    VideoPlaybackProgress,
+    VideoPlaybackSession,
+)
+from app.models.document_assessment import (
+    DocumentAssessmentAttempt,
+    DocumentAssessmentQuestion,
+    DocumentKnowledgeAssessment,
+    DocumentRereadingCycle,
+)
 from app.models.user import (
     AdminProfile,
     AuthAuditLog,
@@ -82,4 +96,14 @@ __all__ = [
     "CourseModule",
     "CourseLesson",
     "CourseEnrolment",
+    "VideoPlaybackProgress",
+    "VideoPlaybackSession",
+    "VideoLessonCompletion",
+    "DocumentReadingProgress",
+    "DocumentReadingSession",
+    "DocumentLessonCompletion",
+    "DocumentKnowledgeAssessment",
+    "DocumentAssessmentQuestion",
+    "DocumentAssessmentAttempt",
+    "DocumentRereadingCycle",
 ]

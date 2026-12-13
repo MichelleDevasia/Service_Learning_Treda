@@ -75,20 +75,700 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   const activeQuizIndex = 0;
 
   const activeLessonSummary = currentModule?.videos?.[activeVideoIndex] || null;
+  const [videoPlayback, setVideoPlayback] = useState<{
+    provider: string;
+    playbackUrl: string | null;
+    mimeType: string | null;
+    processingStatus: string;
+    isActive: boolean;
+  } | null>(null);
+  const [videoProgress, setVideoProgress] = useState<{
+    sessionId: string | null;
+    lastPositionSeconds: number;
+    maxWatchedSeconds: number;
+    accumulatedWatchedSeconds: number;
+    watchedPercentage: number;
+    isCompleted: boolean;
+    completedAt: string | null;
+    seekWarning: string | null;
+  }>({
+    sessionId: null,
+    lastPositionSeconds: 0,
+    maxWatchedSeconds: 0,
+    accumulatedWatchedSeconds: 0,
+    watchedPercentage: 0,
+    isCompleted: false,
+    completedAt: null,
+    seekWarning: null,
+  });
+  const videoElRef = React.useRef<HTMLVideoElement | null>(null);
+  const videoSeqRef = React.useRef<number>(0);
+  const maxWatchedRef = React.useRef<number>(0);
+  const videoSessionIdRef = React.useRef<string | null>(null);
+
+  const [docViewer, setDocViewer] = useState<{
+    materialId: string;
+    lessonId: string;
+    title: string;
+    viewerType: 'pdf' | 'docx_sections' | 'unsupported';
+    previewSupported: boolean;
+    unsupportedReason?: string | null;
+    pdfObjectUrl?: string | null;
+    downloadUrl?: string | null;
+    totalPages: number;
+    currentPage: number;
+    visitedPages: number[];
+    reachedEnd: boolean;
+    accumulatedActiveSeconds: number;
+    effectiveRequiredReadingSeconds: number | null;
+    readingDurationSource: 'document_override' | 'course_default' | 'unconfigured';
+    isEligibleForCompletion: boolean;
+    isCompleted: boolean;
+    completedAt: string | null;
+    hasPublishedAssessment?: boolean;
+    assessmentPassed?: boolean;
+    rereadingRequired?: boolean;
+    retakeUnlocked?: boolean;
+    rereadingCycleNumber?: number | null;
+    rereadingStatus?: string | null;
+    reviewPositionPolicy?: 'beginning' | 'previous_position' | null;
+    startingPage?: number | null;
+    completing?: boolean;
+    completionError?: string | null;
+    inactivityPaused: boolean;
+    sessionId: string | null;
+    sections: Array<{ pageNumber: number; title: string; paragraphs: string[] }>;
+  } | null>(null);
+  const [docViewerLoading, setDocViewerLoading] = useState(false);
+  const [docAssessmentModal, setDocAssessmentModal] = useState<{
+    lessonId: string;
+    materialId: string;
+    title: string;
+    description?: string | null;
+    contentVersion: number;
+    questions: Array<{
+      id: string;
+      questionText: string;
+      options: Array<{ id: string; text: string }>;
+      displayOrder: number;
+    }>;
+    answers: Record<string, string>;
+    submitting: boolean;
+    error: string | null;
+    result: {
+      correctCount: number;
+      totalQuestions: number;
+      scorePercentage: number;
+      passed: boolean;
+      submittedAt: string;
+      triggeredRereadingCycle?: {
+        cycleNumber: number;
+        reviewPositionPolicy: 'beginning' | 'previous_position';
+        startingPage: number;
+        requiredReadingSeconds: number;
+        accumulatedActiveSeconds: number;
+        reachedEnd: boolean;
+        status: string;
+      } | null;
+      feedback: Array<{
+        questionId: string;
+        selectedOptionId: string;
+        correctOptionId: string;
+        isCorrect: boolean;
+        explanation?: string | null;
+      }>;
+    } | null;
+    retakeLocked?: boolean;
+    retakeUnlocked?: boolean;
+    activeRereadingCycle?: {
+      cycleNumber: number;
+      reviewPositionPolicy: 'beginning' | 'previous_position';
+      startingPage: number;
+      requiredReadingSeconds: number;
+      accumulatedActiveSeconds: number;
+      reachedEnd: boolean;
+      status: string;
+    } | null;
+  } | null>(null);
+  const docSeqRef = React.useRef<number>(0);
+  const docLastActivityRef = React.useRef<number>(Date.now());
+  const docViewerRef = React.useRef(docViewer);
+  docViewerRef.current = docViewer;
+
+  const sendVideoProgressHeartbeat = async (
+    lessonId: string,
+    sessionId: string,
+    isPlaying: boolean,
+  ) => {
+    const el = videoElRef.current;
+    if (!el) return;
+    videoSeqRef.current += 1;
+    try {
+      const res = await authService.request<{
+        lastPositionSeconds: number;
+        maxWatchedSeconds: number;
+        accumulatedWatchedSeconds: number;
+        watchedPercentage: number;
+        isCompleted: boolean;
+        completedAt: string | null;
+        seekRejected: boolean;
+        allowedMaxPositionSeconds: number;
+      }>(
+        `/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/${sessionId}/progress`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            sequence: videoSeqRef.current,
+            currentPositionSeconds: el.currentTime || 0,
+            isPlaying,
+            playbackRate: el.playbackRate || 1.0,
+            isTabVisible: document.visibilityState === 'visible',
+            durationSeconds: Number.isFinite(el.duration) ? Math.round(el.duration) : undefined,
+          }),
+        },
+      );
+      maxWatchedRef.current = res.maxWatchedSeconds;
+      if (res.seekRejected && el) {
+        el.currentTime = res.allowedMaxPositionSeconds;
+      }
+      setVideoProgress((prev) => ({
+        ...prev,
+        lastPositionSeconds: res.lastPositionSeconds,
+        maxWatchedSeconds: res.maxWatchedSeconds,
+        accumulatedWatchedSeconds: res.accumulatedWatchedSeconds,
+        watchedPercentage: res.watchedPercentage ?? prev.watchedPercentage,
+        isCompleted: res.isCompleted ?? prev.isCompleted,
+        completedAt: res.completedAt ?? prev.completedAt,
+        seekWarning: res.seekRejected
+          ? 'Forward skipping into unwatched sections is disabled.'
+          : null,
+      }));
+    } catch {
+      // Network interruption safe: next heartbeat or reload resumes from last persisted position
+    }
+  };
+
+  const sendDocProgressHeartbeat = async (overridePage?: number, overrideEnd?: boolean) => {
+    const cur = docViewerRef.current;
+    if (!cur || !cur.sessionId || !useBackend) return;
+    docSeqRef.current += 1;
+    const page = overridePage ?? cur.currentPage;
+    const reachedEnd = overrideEnd ?? cur.reachedEnd;
+    const hasRecentActivity = Date.now() - docLastActivityRef.current < 15000;
+    try {
+      const res = await authService.request<{
+        currentPage: number;
+        totalPages: number;
+        visitedPages: number[];
+        reachedEnd: boolean;
+        accumulatedActiveSeconds: number;
+        effectiveRequiredReadingSeconds: number | null;
+        readingDurationSource: 'document_override' | 'course_default' | 'unconfigured';
+        isEligibleForCompletion: boolean;
+        isCompleted: boolean;
+        completedAt: string | null;
+        hasPublishedAssessment: boolean;
+        assessmentPassed: boolean;
+        rereadingRequired: boolean;
+        retakeUnlocked: boolean;
+        rereadingCycleNumber?: number | null;
+        rereadingStatus?: string | null;
+        reviewPositionPolicy?: 'beginning' | 'previous_position' | null;
+        startingPage?: number | null;
+        inactivityPaused: boolean;
+      }>(
+        `/api/v1/courses/${course.id}/lessons/${cur.lessonId}/materials/${cur.materialId}/reading/${cur.sessionId}/progress`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            sequence: docSeqRef.current,
+            currentPage: page,
+            totalPages: Math.max(1, cur.totalPages),
+            scrollPercent: reachedEnd || page >= cur.totalPages ? 100 : Math.round((page / cur.totalPages) * 100),
+            reachedEnd,
+            isTabVisible: document.visibilityState === 'visible',
+            hasRecentActivity,
+          }),
+        },
+      );
+      setDocViewer((prev) =>
+        prev && prev.materialId === cur.materialId
+          ? {
+              ...prev,
+              currentPage: res.currentPage,
+              totalPages: res.totalPages,
+              visitedPages: res.visitedPages,
+              reachedEnd: res.reachedEnd,
+              accumulatedActiveSeconds: res.accumulatedActiveSeconds,
+              effectiveRequiredReadingSeconds: res.effectiveRequiredReadingSeconds,
+              readingDurationSource: res.readingDurationSource,
+              isEligibleForCompletion: res.isEligibleForCompletion,
+              isCompleted: res.isCompleted,
+              completedAt: res.completedAt,
+              hasPublishedAssessment: res.hasPublishedAssessment,
+              assessmentPassed: res.assessmentPassed,
+              rereadingRequired: res.rereadingRequired,
+              retakeUnlocked: res.retakeUnlocked,
+              rereadingCycleNumber: res.rereadingCycleNumber,
+              rereadingStatus: res.rereadingStatus,
+              reviewPositionPolicy: res.reviewPositionPolicy,
+              startingPage: res.startingPage,
+              inactivityPaused: res.inactivityPaused,
+            }
+          : prev,
+      );
+    } catch {
+      // Ignore transient network errors; server retains last saved progress
+    }
+  };
+
+  const openDocumentViewer = async (materialId: string) => {
+    if (!useBackend || !activeLessonSummary) return;
+    setDocViewerLoading(true);
+    docSeqRef.current = 0;
+    docLastActivityRef.current = Date.now();
+    try {
+      const data = await authService.request<{
+        materialId: string;
+        title: string;
+        viewerType: 'pdf' | 'docx_sections' | 'unsupported';
+        previewSupported: boolean;
+        unsupportedReason?: string | null;
+        streamUrl?: string | null;
+        downloadUrl?: string | null;
+        totalPages: number;
+        sections: Array<{ pageNumber: number; title: string; paragraphs: string[] }>;
+      }>(
+        `/api/v1/courses/${course.id}/lessons/${activeLessonSummary.id}/materials/${materialId}/view`,
+      );
+      let pdfObjectUrl: string | null = null;
+      if (data.viewerType === 'pdf' && data.streamUrl) {
+        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+        const resp = await fetch(`${apiBase}${data.streamUrl}`, { credentials: 'include' });
+        if (resp.ok) {
+          const blob = await resp.blob();
+          pdfObjectUrl = URL.createObjectURL(blob);
+        }
+      }
+      let sessionId: string | null = null;
+      let savedPage = 1;
+      let visitedPages = [1];
+      let reachedEnd = false;
+      let accumulatedActiveSeconds = 0;
+      let effectiveRequiredReadingSeconds: number | null = null;
+      let readingDurationSource: 'document_override' | 'course_default' | 'unconfigured' = 'unconfigured';
+      let isEligibleForCompletion = false;
+      let isCompleted = false;
+      let completedAt: string | null = null;
+      let hasPublishedAssessment = false;
+      let assessmentPassed = false;
+      let rereadingRequired = false;
+      let retakeUnlocked = false;
+      let rereadingCycleNumber: number | null = null;
+      let rereadingStatus: string | null = null;
+      let reviewPositionPolicy: 'beginning' | 'previous_position' | null = null;
+      let startingPage: number | null = null;
+      if (data.previewSupported) {
+        try {
+          const startRes = await authService.request<{
+            sessionId: string;
+            progress: {
+              currentPage: number;
+              visitedPages: number[];
+              reachedEnd: boolean;
+              accumulatedActiveSeconds: number;
+              effectiveRequiredReadingSeconds: number | null;
+              readingDurationSource: 'document_override' | 'course_default' | 'unconfigured';
+              isEligibleForCompletion: boolean;
+              isCompleted: boolean;
+              completedAt: string | null;
+              hasPublishedAssessment: boolean;
+              assessmentPassed: boolean;
+              rereadingRequired: boolean;
+              retakeUnlocked: boolean;
+              rereadingCycleNumber?: number | null;
+              rereadingStatus?: string | null;
+              reviewPositionPolicy?: 'beginning' | 'previous_position' | null;
+              startingPage?: number | null;
+            };
+          }>(
+            `/api/v1/courses/${course.id}/lessons/${activeLessonSummary.id}/materials/${materialId}/reading/start`,
+            { method: 'POST' },
+          );
+          sessionId = startRes.sessionId;
+          savedPage = Math.max(1, Math.min(startRes.progress.currentPage || 1, Math.max(1, data.totalPages)));
+          visitedPages = startRes.progress.visitedPages?.length ? startRes.progress.visitedPages : [savedPage];
+          reachedEnd = startRes.progress.reachedEnd;
+          accumulatedActiveSeconds = startRes.progress.accumulatedActiveSeconds || 0;
+          effectiveRequiredReadingSeconds = startRes.progress.effectiveRequiredReadingSeconds ?? null;
+          readingDurationSource = startRes.progress.readingDurationSource || 'unconfigured';
+          isEligibleForCompletion = Boolean(startRes.progress.isEligibleForCompletion);
+          isCompleted = Boolean(startRes.progress.isCompleted);
+          completedAt = startRes.progress.completedAt ?? null;
+          hasPublishedAssessment = Boolean(startRes.progress.hasPublishedAssessment);
+          assessmentPassed = Boolean(startRes.progress.assessmentPassed);
+          rereadingRequired = Boolean(startRes.progress.rereadingRequired);
+          retakeUnlocked = Boolean(startRes.progress.retakeUnlocked);
+          rereadingCycleNumber = startRes.progress.rereadingCycleNumber ?? null;
+          rereadingStatus = startRes.progress.rereadingStatus ?? null;
+          reviewPositionPolicy = startRes.progress.reviewPositionPolicy ?? null;
+          startingPage = startRes.progress.startingPage ?? null;
+        } catch {
+          sessionId = null;
+        }
+      }
+      setDocViewer({
+        ...data,
+        lessonId: activeLessonSummary.id,
+        pdfObjectUrl,
+        currentPage: savedPage,
+        visitedPages,
+        reachedEnd,
+        accumulatedActiveSeconds,
+        effectiveRequiredReadingSeconds,
+        readingDurationSource,
+        isEligibleForCompletion,
+        isCompleted,
+        completedAt,
+        hasPublishedAssessment,
+        assessmentPassed,
+        rereadingRequired,
+        retakeUnlocked,
+        rereadingCycleNumber,
+        rereadingStatus,
+        reviewPositionPolicy,
+        startingPage,
+        completing: false,
+        completionError: null,
+        inactivityPaused: false,
+        sessionId,
+      });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to open document viewer.');
+    } finally {
+      setDocViewerLoading(false);
+    }
+  };
+
+  const handleCompleteDocument = async () => {
+    const cur = docViewerRef.current;
+    if (!cur || !useBackend || !cur.isEligibleForCompletion || cur.isCompleted || cur.completing) {
+      return;
+    }
+    setDocViewer((prev) =>
+      prev ? { ...prev, completing: true, completionError: null } : prev,
+    );
+    try {
+      const res = await authService.request<{
+        isEligibleForCompletion: boolean;
+        isCompleted: boolean;
+        completedAt: string | null;
+        hasPublishedAssessment: boolean;
+        assessmentPassed: boolean;
+      }>(
+        `/api/v1/courses/${course.id}/lessons/${cur.lessonId}/materials/${cur.materialId}/complete`,
+        { method: 'POST' },
+      );
+      setDocViewer((prev) =>
+        prev && prev.materialId === cur.materialId
+          ? {
+              ...prev,
+              completing: false,
+              isEligibleForCompletion: res.isEligibleForCompletion,
+              isCompleted: res.isCompleted,
+              completedAt: res.completedAt,
+              hasPublishedAssessment: res.hasPublishedAssessment,
+              assessmentPassed: res.assessmentPassed,
+            }
+          : prev,
+      );
+    } catch (err) {
+      setDocViewer((prev) =>
+        prev && prev.materialId === cur.materialId
+          ? {
+              ...prev,
+              completing: false,
+              completionError: err instanceof Error ? err.message : 'Unable to complete document yet.',
+            }
+          : prev,
+      );
+    }
+  };
+
+  const openDocumentAssessment = async () => {
+    const cur = docViewerRef.current;
+    if (!cur || !useBackend) return;
+    try {
+      const data = await authService.request<{
+        id: string;
+        title: string;
+        description?: string | null;
+        contentVersion: number;
+        retakeLocked?: boolean;
+        retakeUnlocked?: boolean;
+        activeRereadingCycle?: {
+          cycleNumber: number;
+          reviewPositionPolicy: 'beginning' | 'previous_position';
+          startingPage: number;
+          requiredReadingSeconds: number;
+          accumulatedActiveSeconds: number;
+          reachedEnd: boolean;
+          status: string;
+        } | null;
+        questions: Array<{
+          id: string;
+          questionText: string;
+          options: Array<{ id: string; text: string }>;
+          displayOrder: number;
+        }>;
+        latestAttempt?: {
+          correctCount: number;
+          totalQuestions: number;
+          scorePercentage: number;
+          passed: boolean;
+          submittedAt: string;
+          triggeredRereadingCycle?: {
+            cycleNumber: number;
+            reviewPositionPolicy: 'beginning' | 'previous_position';
+            startingPage: number;
+            requiredReadingSeconds: number;
+            accumulatedActiveSeconds: number;
+            reachedEnd: boolean;
+            status: string;
+          } | null;
+          feedback: Array<{
+            questionId: string;
+            selectedOptionId: string;
+            correctOptionId: string;
+            isCorrect: boolean;
+            explanation?: string | null;
+          }>;
+        } | null;
+      }>(`/api/v1/courses/${course.id}/lessons/${cur.lessonId}/materials/${cur.materialId}/assessment`);
+      setDocAssessmentModal({
+        lessonId: cur.lessonId,
+        materialId: cur.materialId,
+        title: data.title,
+        description: data.description,
+        contentVersion: data.contentVersion,
+        questions: data.questions,
+        answers: {},
+        submitting: false,
+        error: null,
+        retakeLocked: Boolean(data.retakeLocked),
+        retakeUnlocked: Boolean(data.retakeUnlocked),
+        activeRereadingCycle: data.activeRereadingCycle ?? null,
+        result: data.retakeUnlocked ? null : (data.latestAttempt ?? null),
+      });
+    } catch (err) {
+      setDocViewer((prev) =>
+        prev
+          ? { ...prev, completionError: err instanceof Error ? err.message : 'Unable to load assessment.' }
+          : prev,
+      );
+    }
+  };
+
+  const handleSubmitDocAssessment = async () => {
+    if (!docAssessmentModal || docAssessmentModal.submitting) return;
+    const unanswered = docAssessmentModal.questions.some(
+      (q) => !docAssessmentModal.answers[q.id],
+    );
+    if (unanswered) {
+      setDocAssessmentModal((prev) =>
+        prev ? { ...prev, error: 'Please answer all 3 questions before submitting.' } : prev,
+      );
+      return;
+    }
+    setDocAssessmentModal((prev) => (prev ? { ...prev, submitting: true, error: null } : prev));
+    try {
+      const res = await authService.request<{
+        correctCount: number;
+        totalQuestions: number;
+        scorePercentage: number;
+        passed: boolean;
+        submittedAt: string;
+        triggeredRereadingCycle?: {
+          cycleNumber: number;
+          reviewPositionPolicy: 'beginning' | 'previous_position';
+          startingPage: number;
+          requiredReadingSeconds: number;
+          accumulatedActiveSeconds: number;
+          reachedEnd: boolean;
+          status: string;
+        } | null;
+        feedback: Array<{
+          questionId: string;
+          selectedOptionId: string;
+          correctOptionId: string;
+          isCorrect: boolean;
+          explanation?: string | null;
+        }>;
+      }>(
+        `/api/v1/courses/${course.id}/lessons/${docAssessmentModal.lessonId}/materials/${docAssessmentModal.materialId}/assessment/submit`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            clientSubmissionId: `${docAssessmentModal.materialId}-${Date.now()}`,
+            answers: docAssessmentModal.questions.map((q) => ({
+              questionId: q.id,
+              selectedOptionId: docAssessmentModal.answers[q.id],
+            })),
+          }),
+        },
+      );
+      setDocAssessmentModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              submitting: false,
+              result: res,
+              retakeLocked: !res.passed,
+              retakeUnlocked: false,
+              activeRereadingCycle: res.triggeredRereadingCycle ?? null,
+            }
+          : prev,
+      );
+      if (res.passed) {
+        setDocViewer((prev) =>
+          prev
+            ? { ...prev, assessmentPassed: true, rereadingRequired: false, retakeUnlocked: false }
+            : prev,
+        );
+      } else if (res.triggeredRereadingCycle) {
+        setDocViewer((prev) =>
+          prev
+            ? {
+                ...prev,
+                rereadingRequired: true,
+                retakeUnlocked: false,
+                rereadingCycleNumber: res.triggeredRereadingCycle!.cycleNumber,
+                rereadingStatus: res.triggeredRereadingCycle!.status,
+                reviewPositionPolicy: res.triggeredRereadingCycle!.reviewPositionPolicy,
+                startingPage: res.triggeredRereadingCycle!.startingPage,
+                currentPage: res.triggeredRereadingCycle!.startingPage,
+                reachedEnd: false,
+                accumulatedActiveSeconds: 0,
+              }
+            : prev,
+        );
+      }
+    } catch (err) {
+      setDocAssessmentModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              submitting: false,
+              error: err instanceof Error ? err.message : 'Failed to submit assessment.',
+            }
+          : prev,
+      );
+    }
+  };
+
+  const closeDocumentViewer = () => {
+    const cur = docViewerRef.current;
+    if (cur?.sessionId && useBackend) {
+      void sendDocProgressHeartbeat().finally(() => {
+        void authService
+          .request(
+            `/api/v1/courses/${course.id}/lessons/${cur.lessonId}/materials/${cur.materialId}/reading/${cur.sessionId}/end`,
+            { method: 'POST' },
+          )
+          .catch(() => undefined);
+      });
+    }
+    if (cur?.pdfObjectUrl) {
+      URL.revokeObjectURL(cur.pdfObjectUrl);
+    }
+    setDocViewer(null);
+  };
+
+  React.useEffect(() => {
+    if (!docViewer?.sessionId || !useBackend) return;
+    const markActivity = () => {
+      docLastActivityRef.current = Date.now();
+    };
+    window.addEventListener('keydown', markActivity);
+    window.addEventListener('mousemove', markActivity);
+    const interval = window.setInterval(() => {
+      void sendDocProgressHeartbeat();
+    }, 10000);
+    const onVis = () => {
+      void sendDocProgressHeartbeat();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('keydown', markActivity);
+      window.removeEventListener('mousemove', markActivity);
+      document.removeEventListener('visibilitychange', onVis);
+      window.clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docViewer?.sessionId, useBackend]);
 
   React.useEffect(() => {
     if (!useBackend || !activeLessonSummary) {
       setLessonDetail(null);
       setLessonError(null);
+      setVideoPlayback(null);
+      videoSessionIdRef.current = null;
       return;
     }
     let mounted = true;
+    const lessonId = activeLessonSummary.id;
     setLessonLoading(true);
     setLessonError(null);
-    loadLessonDetail(course.id, activeLessonSummary.id)
-      .then((res) => {
+    setVideoPlayback(null);
+    videoSeqRef.current = 0;
+    videoSessionIdRef.current = null;
+    loadLessonDetail(course.id, lessonId)
+      .then(async (res) => {
         if (!mounted) return;
         setLessonDetail(res);
+        if ((res?.lessonType || 'video') === 'video') {
+          try {
+            const pb = await authService.request<{
+              provider: string;
+              playbackUrl: string | null;
+              mimeType: string | null;
+              processingStatus: string;
+              isActive: boolean;
+            }>(`/api/v1/courses/${course.id}/lessons/${lessonId}/video/playback`);
+            if (!mounted) return;
+            setVideoPlayback(pb);
+            if (pb.provider === 'local' && pb.playbackUrl) {
+              const startRes = await authService.request<{
+                sessionId: string;
+                progress: {
+                  lastPositionSeconds: number;
+                  maxWatchedSeconds: number;
+                  accumulatedWatchedSeconds: number;
+                  watchedPercentage: number;
+                  isCompleted: boolean;
+                  completedAt: string | null;
+                };
+              }>(`/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/start`, {
+                method: 'POST',
+              });
+              if (!mounted) return;
+              videoSessionIdRef.current = startRes.sessionId;
+              maxWatchedRef.current = startRes.progress.maxWatchedSeconds;
+              setVideoProgress({
+                sessionId: startRes.sessionId,
+                lastPositionSeconds: startRes.progress.lastPositionSeconds,
+                maxWatchedSeconds: startRes.progress.maxWatchedSeconds,
+                accumulatedWatchedSeconds: startRes.progress.accumulatedWatchedSeconds,
+                watchedPercentage: startRes.progress.watchedPercentage ?? 0,
+                isCompleted: Boolean(startRes.progress.isCompleted),
+                completedAt: startRes.progress.completedAt ?? null,
+                seekWarning: null,
+              });
+            }
+          } catch {
+            if (mounted) setVideoPlayback(null);
+          }
+        }
       })
       .catch((err) => {
         if (!mounted) return;
@@ -100,6 +780,14 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       });
     return () => {
       mounted = false;
+      if (videoSessionIdRef.current && useBackend) {
+        void authService
+          .request(
+            `/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/${videoSessionIdRef.current}/end`,
+            { method: 'POST' },
+          )
+          .catch(() => undefined);
+      }
     };
   }, [useBackend, course.id, activeLessonSummary?.id]);
 
@@ -499,7 +1187,90 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                 {!lessonLoading && !lessonError && (
                   <>
                     {(!useBackend || (lessonDetail?.lessonType || 'video') === 'video') && (
-                      lessonDetail?.videoProvider === 'bunny' && !lessonDetail.resourceUrl ? (
+                      lessonDetail?.videoProvider === 'local' && videoPlayback?.playbackUrl ? (
+                        <div className="space-y-2">
+                          <div className="relative aspect-video rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl">
+                            <video
+                              ref={videoElRef}
+                              controls
+                              controlsList="nodownload"
+                              preload="metadata"
+                              crossOrigin="use-credentials"
+                              src={`${(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')}${videoPlayback.playbackUrl}`}
+                              onLoadedMetadata={(e) => {
+                                const el = e.currentTarget;
+                                if (videoProgress.lastPositionSeconds > 0 && el.duration > videoProgress.lastPositionSeconds) {
+                                  el.currentTime = videoProgress.lastPositionSeconds;
+                                }
+                              }}
+                              onSeeking={(e) => {
+                                const el = e.currentTarget;
+                                if (el.currentTime > maxWatchedRef.current + 1.5) {
+                                  el.currentTime = maxWatchedRef.current;
+                                  setVideoProgress((prev) => ({
+                                    ...prev,
+                                    seekWarning: 'Forward skipping into unwatched sections is disabled.',
+                                  }));
+                                }
+                              }}
+                              onTimeUpdate={(e) => {
+                                const el = e.currentTarget;
+                                if (!el.paused && el.currentTime > maxWatchedRef.current) {
+                                  maxWatchedRef.current = el.currentTime;
+                                }
+                                if (
+                                  videoProgress.sessionId &&
+                                  !el.paused &&
+                                  Math.floor(el.currentTime) % 10 === 0 &&
+                                  Math.floor(el.currentTime) > 0
+                                ) {
+                                  void sendVideoProgressHeartbeat(
+                                    activeLessonSummary!.id,
+                                    videoProgress.sessionId,
+                                    true,
+                                  );
+                                }
+                              }}
+                              onPause={() => {
+                                if (videoProgress.sessionId && activeLessonSummary) {
+                                  void sendVideoProgressHeartbeat(
+                                    activeLessonSummary.id,
+                                    videoProgress.sessionId,
+                                    false,
+                                  );
+                                }
+                              }}
+                              onEnded={() => {
+                                if (videoProgress.sessionId && activeLessonSummary) {
+                                  void sendVideoProgressHeartbeat(
+                                    activeLessonSummary.id,
+                                    videoProgress.sessionId,
+                                    true,
+                                  );
+                                }
+                              }}
+                              className="w-full h-full"
+                            />
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-300">
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span>
+                                Watched: <strong className="text-white">{Math.round(videoProgress.watchedPercentage)}%</strong> · Resume:{' '}
+                                <strong className="text-teal-400">{Math.round(videoProgress.lastPositionSeconds)}s</strong> · Max Watched:{' '}
+                                <strong className="text-white">{Math.round(videoProgress.maxWatchedSeconds)}s</strong>
+                              </span>
+                              {videoProgress.isCompleted && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">
+                                  Completed{videoProgress.completedAt ? ` · ${new Date(videoProgress.completedAt).toLocaleDateString()}` : ''}
+                                </span>
+                              )}
+                            </span>
+                            {videoProgress.seekWarning && (
+                              <span className="text-amber-300 font-semibold">{videoProgress.seekWarning}</span>
+                            )}
+                          </div>
+                        </div>
+                      ) : lessonDetail?.videoProvider === 'bunny' && !lessonDetail.resourceUrl ? (
                         <div className="p-6 rounded-2xl bg-slate-950 border border-indigo-500/30 space-y-2 text-left">
                           <div className="flex items-center gap-2 text-indigo-300 text-xs font-bold uppercase tracking-wider">
                             <Video className="w-4 h-4" />
@@ -613,45 +1384,56 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                 </div>
                                 {mat.fileUrl && (
                                   mat.fileUrl.startsWith('/api/') ? (
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-                                        try {
-                                          const resp = await fetch(`${apiBase}${mat.fileUrl}`, {
-                                            credentials: 'include',
-                                          });
-                                          if (!resp.ok) {
-                                            const errData = await resp.json().catch(() => ({}));
-                                            alert(
-                                              errData.detail ||
-                                                (resp.status === 401
-                                                  ? 'Your session has expired. Please sign in again.'
-                                                  : `Failed to download material (status ${resp.status}).`)
-                                            );
-                                            return;
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={docViewerLoading}
+                                        onClick={() => void openDocumentViewer(mat.id)}
+                                        className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-xs text-white font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                                      >
+                                        <BookOpen className="w-3.5 h-3.5" />
+                                        <span>{docViewerLoading ? 'Opening...' : 'View'}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+                                          try {
+                                            const resp = await fetch(`${apiBase}${mat.fileUrl}`, {
+                                              credentials: 'include',
+                                            });
+                                            if (!resp.ok) {
+                                              const errData = await resp.json().catch(() => ({}));
+                                              alert(
+                                                errData.detail ||
+                                                  (resp.status === 401
+                                                    ? 'Your session has expired. Please sign in again.'
+                                                    : `Failed to download material (status ${resp.status}).`)
+                                              );
+                                              return;
+                                            }
+                                            const blob = await resp.blob();
+                                            const disp = resp.headers.get('content-disposition') || '';
+                                            const match = disp.match(/filename="?([^"]+)"?/i);
+                                            const filename = match?.[1] || `${mat.title}`;
+                                            const objUrl = URL.createObjectURL(blob);
+                                            const a = document.createElement('a');
+                                            a.href = objUrl;
+                                            a.download = filename;
+                                            document.body.appendChild(a);
+                                            a.click();
+                                            a.remove();
+                                            URL.revokeObjectURL(objUrl);
+                                          } catch {
+                                            alert('Network error occurred while downloading the material.');
                                           }
-                                          const blob = await resp.blob();
-                                          const disp = resp.headers.get('content-disposition') || '';
-                                          const match = disp.match(/filename="?([^"]+)"?/i);
-                                          const filename = match?.[1] || `${mat.title}`;
-                                          const objUrl = URL.createObjectURL(blob);
-                                          const a = document.createElement('a');
-                                          a.href = objUrl;
-                                          a.download = filename;
-                                          document.body.appendChild(a);
-                                          a.click();
-                                          a.remove();
-                                          URL.revokeObjectURL(objUrl);
-                                        } catch {
-                                          alert('Network error occurred while downloading the material.');
-                                        }
-                                      }}
-                                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-teal-300 font-semibold shrink-0 inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Download className="w-3.5 h-3.5" />
-                                      <span>Download</span>
-                                    </button>
+                                        }}
+                                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-teal-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Download className="w-3.5 h-3.5" />
+                                        <span>Download</span>
+                                      </button>
+                                    </div>
                                   ) : (
                                     <a
                                       href={mat.fileUrl}
@@ -1901,6 +2683,433 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               </button>
             </div>
           )}
+        </div>
+      )}
+      {/* In-Platform Document Viewer Modal (Stage 3A) */}
+      {docViewer && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl max-h-[90vh] rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl flex flex-col overflow-hidden text-left">
+            <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">{docViewer.title}</h3>
+                <p className="text-[11px] text-slate-400">
+                  {docViewer.viewerType === 'pdf'
+                    ? `PDF • Page ${docViewer.currentPage} / ${docViewer.totalPages} • Active Time: ${Math.floor(docViewer.accumulatedActiveSeconds / 60)}m ${docViewer.accumulatedActiveSeconds % 60}s`
+                    : docViewer.viewerType === 'docx_sections'
+                      ? `Word Document • Section ${docViewer.currentPage} / ${docViewer.totalPages} • Active Time: ${Math.floor(docViewer.accumulatedActiveSeconds / 60)}m ${docViewer.accumulatedActiveSeconds % 60}s`
+                      : 'Document Preview Unavailable'}
+                  {docViewer.effectiveRequiredReadingSeconds
+                    ? ` / ${Math.floor(docViewer.effectiveRequiredReadingSeconds / 60)}m ${docViewer.effectiveRequiredReadingSeconds % 60}s required`
+                    : ' • Required duration not configured'}
+                  {docViewer.reachedEnd ? ' • End reached' : ''}
+                  {docViewer.inactivityPaused ? ' • Timer paused (inactive/hidden)' : ''}
+                </p>
+                {docViewer.effectiveRequiredReadingSeconds && (
+                  <div className="mt-1.5 w-64 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-teal-500 transition-all"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (docViewer.accumulatedActiveSeconds / docViewer.effectiveRequiredReadingSeconds) * 100,
+                          ),
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={closeDocumentViewer}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 bg-slate-950">
+              {docViewer.viewerType === 'pdf' && docViewer.pdfObjectUrl && (
+                <div className="space-y-3">
+                  <iframe
+                    src={docViewer.pdfObjectUrl}
+                    title={docViewer.title}
+                    className="w-full h-[62vh] rounded-xl border border-slate-800 bg-white"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={docViewer.currentPage <= 1}
+                        onClick={() => {
+                          docLastActivityRef.current = Date.now();
+                          const p = Math.max(1, docViewer.currentPage - 1);
+                          setDocViewer((prev) => (prev ? { ...prev, currentPage: p } : prev));
+                          void sendDocProgressHeartbeat(p, docViewer.reachedEnd);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-semibold cursor-pointer"
+                      >
+                        Prev
+                      </button>
+                      <span>Page</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={docViewer.totalPages}
+                        value={docViewer.currentPage}
+                        onChange={(e) => {
+                          docLastActivityRef.current = Date.now();
+                          const maxAllowed = Math.min(
+                            docViewer.totalPages,
+                            Math.max(...(docViewer.visitedPages.length ? docViewer.visitedPages : [1])) + 1,
+                          );
+                          const p = Math.max(1, Math.min(maxAllowed, Number(e.target.value) || 1));
+                          setDocViewer((prev) => (prev ? { ...prev, currentPage: p } : prev));
+                          void sendDocProgressHeartbeat(p, docViewer.reachedEnd);
+                        }}
+                        className="w-16 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                      />
+                      <span>of {docViewer.totalPages}</span>
+                      <button
+                        type="button"
+                        disabled={docViewer.currentPage >= docViewer.totalPages}
+                        onClick={() => {
+                          docLastActivityRef.current = Date.now();
+                          const p = Math.min(docViewer.totalPages, docViewer.currentPage + 1);
+                          const atEnd = p >= docViewer.totalPages;
+                          setDocViewer((prev) => (prev ? { ...prev, currentPage: p } : prev));
+                          void sendDocProgressHeartbeat(p, docViewer.reachedEnd || atEnd);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-semibold cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={docViewer.currentPage < docViewer.totalPages}
+                      onClick={() => {
+                        if (docViewer.currentPage < docViewer.totalPages) return;
+                        docLastActivityRef.current = Date.now();
+                        void sendDocProgressHeartbeat(docViewer.totalPages, true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-teal-300 font-semibold cursor-pointer"
+                    >
+                      {docViewer.reachedEnd
+                        ? 'End of Document Recorded'
+                        : docViewer.currentPage < docViewer.totalPages
+                          ? `Navigate to Page ${docViewer.totalPages} to Finish`
+                          : 'Confirm Final Page'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {docViewer.viewerType === 'docx_sections' && (
+                <div className="space-y-4">
+                  <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-teal-400">
+                      {docViewer.sections[docViewer.currentPage - 1]?.title}
+                    </h4>
+                    {(docViewer.sections[docViewer.currentPage - 1]?.paragraphs || []).map((p, idx) => (
+                      <p key={idx} className="text-sm text-slate-200 leading-relaxed">
+                        {p}
+                      </p>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      disabled={docViewer.currentPage <= 1}
+                      onClick={() => {
+                        docLastActivityRef.current = Date.now();
+                        const prevPage = Math.max(1, docViewer.currentPage - 1);
+                        setDocViewer((prev) => (prev ? { ...prev, currentPage: prevPage } : prev));
+                        void sendDocProgressHeartbeat(prevPage, docViewer.reachedEnd);
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-white font-semibold cursor-pointer"
+                    >
+                      Previous Section
+                    </button>
+                    <span className="text-xs text-slate-400">
+                      Section {docViewer.currentPage} / {docViewer.totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={docViewer.currentPage >= docViewer.totalPages}
+                      onClick={() => {
+                        docLastActivityRef.current = Date.now();
+                        const nextPage = Math.min(docViewer.totalPages, docViewer.currentPage + 1);
+                        const atEnd = docViewer.reachedEnd || nextPage >= docViewer.totalPages;
+                        setDocViewer((prev) =>
+                          prev ? { ...prev, currentPage: nextPage, reachedEnd: atEnd } : prev,
+                        );
+                        void sendDocProgressHeartbeat(nextPage, atEnd);
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-xs text-white font-semibold cursor-pointer"
+                    >
+                      Next Section
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!docViewer.previewSupported && (
+                <div className="p-6 rounded-xl bg-slate-900 border border-slate-800 text-center space-y-3">
+                  <p className="text-xs text-amber-300">
+                    {docViewer.unsupportedReason || 'In-platform preview is not supported for this file format.'}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Stage 3C.2 Document Completion Footer */}
+            {docViewer.previewSupported && (
+              <div className="px-5 py-3 border-t border-slate-800 bg-slate-900/90 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-slate-300">
+                  {docViewer.isCompleted ? (
+                    <span className="text-emerald-300 font-semibold">
+                      {docViewer.rereadingRequired ? (
+                        <span className="text-amber-300">
+                          Mandatory Rereading Cycle #{docViewer.rereadingCycleNumber || 1} ({docViewer.reviewPositionPolicy === 'previous_position' ? `Resumed p.${docViewer.startingPage}` : 'From Beginning'}) — Reach the end & complete full active reading time to unlock retake.
+                        </span>
+                      ) : docViewer.retakeUnlocked ? (
+                        <span className="text-teal-300">
+                          Rereading Cycle #{docViewer.rereadingCycleNumber || 1} completed — assessment retake is now unlocked!
+                        </span>
+                      ) : (
+                        <>
+                          Document completed
+                          {docViewer.completedAt ? ` on ${new Date(docViewer.completedAt).toLocaleDateString()}` : ''}.
+                          {docViewer.hasPublishedAssessment
+                            ? docViewer.assessmentPassed
+                              ? ' Knowledge assessment passed.'
+                              : ' Knowledge assessment is now available.'
+                            : ''}
+                        </>
+                      )}
+                    </span>
+                  ) : !docViewer.effectiveRequiredReadingSeconds ? (
+                    <span className="text-amber-300">
+                      Reading duration not configured yet by an administrator.
+                    </span>
+                  ) : !docViewer.reachedEnd ? (
+                    <span>Reach the end of the document and complete the required reading duration to unlock completion.</span>
+                  ) : !docViewer.isEligibleForCompletion ? (
+                    <span>
+                      Document end reached. Keep reading actively until{' '}
+                      <strong className="text-white">
+                        {Math.floor(docViewer.effectiveRequiredReadingSeconds / 60)}m{' '}
+                        {docViewer.effectiveRequiredReadingSeconds % 60}s
+                      </strong>{' '}
+                      is reached.
+                    </span>
+                  ) : (
+                    <span className="text-teal-300 font-semibold">
+                      All reading requirements met! You may mark this document as completed.
+                    </span>
+                  )}
+                  {docViewer.completionError && (
+                    <p className="text-rose-400 text-[11px] mt-1">{docViewer.completionError}</p>
+                  )}
+                </div>
+
+                {!docViewer.isCompleted ? (
+                  <button
+                    type="button"
+                    disabled={!docViewer.isEligibleForCompletion || docViewer.completing}
+                    onClick={handleCompleteDocument}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-xs text-white font-bold cursor-pointer transition-colors"
+                  >
+                    {docViewer.completing ? 'Completing...' : 'Mark as Completed'}
+                  </button>
+                ) : docViewer.hasPublishedAssessment ? (
+                  <button
+                    type="button"
+                    disabled={Boolean(docViewer.rereadingRequired && !docViewer.retakeUnlocked)}
+                    onClick={openDocumentAssessment}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-xs text-white font-bold cursor-pointer transition-colors"
+                  >
+                    {docViewer.assessmentPassed
+                      ? 'View Assessment Result'
+                      : docViewer.rereadingRequired && !docViewer.retakeUnlocked
+                        ? 'Retake Locked (Rereading Required)'
+                        : docViewer.retakeUnlocked
+                          ? 'Retake 3-Question Assessment'
+                          : 'Take 3-Question Assessment'}
+                  </button>
+                ) : null}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Stage 3C.3 Learner Document Knowledge Assessment Modal */}
+      {docAssessmentModal && (
+        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl max-h-[90vh] rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl flex flex-col overflow-hidden text-left">
+            <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">{docAssessmentModal.title}</h3>
+                <p className="text-[11px] text-slate-400">
+                  3 Questions · Pass mark: 2 / 3 correct · Document v{docAssessmentModal.contentVersion}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDocAssessmentModal(null)}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {docAssessmentModal.error && (
+                <div className="px-3 py-2 rounded-xl bg-rose-950/70 border border-rose-700/60 text-rose-200 text-xs">
+                  {docAssessmentModal.error}
+                </div>
+              )}
+
+              {docAssessmentModal.result ? (
+                <div className="space-y-4">
+                  <div
+                    className={`p-4 rounded-xl border ${
+                      docAssessmentModal.result.passed
+                        ? 'bg-emerald-950/40 border-emerald-500/40'
+                        : 'bg-rose-950/40 border-rose-500/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`text-sm font-bold ${
+                          docAssessmentModal.result.passed ? 'text-emerald-300' : 'text-rose-300'
+                        }`}
+                      >
+                        {docAssessmentModal.result.passed ? 'Assessment Passed' : 'Assessment Failed'}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-white">
+                        {docAssessmentModal.result.correctCount} / {docAssessmentModal.result.totalQuestions} (
+                        {Math.round(docAssessmentModal.result.scorePercentage)}%)
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-1">
+                      Submitted {new Date(docAssessmentModal.result.submittedAt).toLocaleString()}
+                    </p>
+                  </div>
+
+                  {docAssessmentModal.result.triggeredRereadingCycle && (
+                    <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-500/40 text-xs text-amber-200 space-y-2">
+                      <p className="font-semibold">
+                        Mandatory Rereading Required (Cycle #{docAssessmentModal.result.triggeredRereadingCycle.cycleNumber})
+                      </p>
+                      <p className="text-[11px] text-amber-100/90">
+                        Starting Position:{' '}
+                        <strong>
+                          {docAssessmentModal.result.triggeredRereadingCycle.reviewPositionPolicy === 'previous_position'
+                            ? `Previous Reading Position (Page/Section ${docAssessmentModal.result.triggeredRereadingCycle.startingPage})`
+                            : 'Beginning of Document (Page/Section 1)'}
+                        </strong>{' '}
+                        · Required Active Duration:{' '}
+                        <strong>{docAssessmentModal.result.triggeredRereadingCycle.requiredReadingSeconds}s</strong>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const matId = docAssessmentModal.materialId;
+                          setDocAssessmentModal(null);
+                          void openDocumentViewer(matId);
+                        }}
+                        className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs cursor-pointer"
+                      >
+                        Start Mandatory Rereading
+                      </button>
+                    </div>
+                  )}
+
+                  {docAssessmentModal.questions.map((q, idx) => {
+                    const fb = docAssessmentModal.result?.feedback.find((f) => f.questionId === q.id);
+                    const selOpt = q.options.find((o) => o.id === fb?.selectedOptionId);
+                    return (
+                      <div key={q.id} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5 text-xs">
+                        <p className="font-semibold text-white">
+                          {idx + 1}. {q.questionText}
+                        </p>
+                        <p className={fb?.isCorrect ? 'text-emerald-300' : 'text-rose-300'}>
+                          Your answer: {selOpt?.text || fb?.selectedOptionId} ({fb?.isCorrect ? 'Correct' : 'Incorrect'})
+                        </p>
+                        {fb?.explanation && (
+                          <p className="text-[11px] text-slate-400">{fb.explanation}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {docAssessmentModal.description && (
+                    <p className="text-xs text-slate-300">{docAssessmentModal.description}</p>
+                  )}
+                  {docAssessmentModal.questions.map((q, idx) => (
+                    <div key={q.id} className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+                      <p className="text-xs font-bold text-white">
+                        {idx + 1}. {q.questionText}
+                      </p>
+                      <div className="space-y-1.5">
+                        {q.options.map((opt) => (
+                          <label
+                            key={opt.id}
+                            className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 text-xs text-slate-200 cursor-pointer"
+                          >
+                            <input
+                              type="radio"
+                              name={`doc_q_${q.id}`}
+                              checked={docAssessmentModal.answers[q.id] === opt.id}
+                              onChange={() =>
+                                setDocAssessmentModal((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        error: null,
+                                        answers: { ...prev.answers, [q.id]: opt.id },
+                                      }
+                                    : prev,
+                                )
+                              }
+                            />
+                            <span>{opt.text}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {!docAssessmentModal.result && (
+              <div className="px-5 py-3 border-t border-slate-800 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDocAssessmentModal(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={docAssessmentModal.submitting}
+                  onClick={handleSubmitDocAssessment}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs text-white font-bold cursor-pointer"
+                >
+                  {docAssessmentModal.submitting ? 'Submitting...' : 'Submit Assessment'}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

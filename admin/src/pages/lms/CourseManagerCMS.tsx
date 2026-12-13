@@ -21,6 +21,7 @@ import {
   Pencil,
   ExternalLink,
   AlignLeft,
+  Upload,
 } from 'lucide-react';
 import { adminAuthService } from '../../services/adminAuthService';
 import { adminDataService } from '../../services/adminDataService';
@@ -40,6 +41,7 @@ interface BackendCourseListItem {
   slug: string;
   language: string;
   estimatedHours: number;
+  defaultDocReadingSeconds?: number | null;
   difficultyLevel: 'Beginner' | 'Intermediate' | 'Advanced';
   price: number;
   isFree: boolean;
@@ -67,6 +69,10 @@ interface BackendLessonMaterial {
   fileUrl?: string | null;
   fileType?: string | null;
   fileSize?: string | null;
+  requiredReadingSeconds?: number | null;
+  effectiveRequiredReadingSeconds?: number | null;
+  readingDurationSource?: 'document_override' | 'course_default' | 'unconfigured';
+  contentVersion?: number;
   languageCode: string;
   isPublished: boolean;
 }
@@ -83,8 +89,13 @@ interface BackendLesson {
   durationSeconds?: number | null;
   contentText?: string | null;
   resourceUrl?: string | null;
-  videoProvider?: 'bunny' | 'youtube' | 'html5' | null;
+  videoProvider?: 'local' | 'bunny' | 'youtube' | 'html5' | null;
   bunnyVideoId?: string | null;
+  videoMimeType?: string | null;
+  videoFileSizeBytes?: number | null;
+  videoUploadStatus?: string;
+  videoProcessingStatus?: string;
+  videoActive?: boolean;
   videoResolution?: string | null;
   isTranscoded: boolean;
   isPublished: boolean;
@@ -101,8 +112,12 @@ interface ManagedLesson {
   durationMinutes: number;
   contentText: string;
   resourceUrl: string;
-  videoProvider: 'bunny' | 'youtube' | 'html5';
+  videoProvider: 'local' | 'bunny' | 'youtube' | 'html5';
   bunnyVideoId: string;
+  videoUploadStatus?: string;
+  videoProcessingStatus?: string;
+  videoActive?: boolean;
+  videoFileSizeBytes?: number | null;
   resolution: string;
   isTranscoded: boolean;
   isPublished: boolean;
@@ -188,6 +203,8 @@ export const CourseManagerCMS: React.FC = () => {
   const [category, setCategory] = useState('Clinical Psychology');
   const [language, setLanguage] = useState('English');
   const [hours, setHours] = useState(20);
+  const [defaultDocReadingMinutes, setDefaultDocReadingMinutes] = useState('');
+  const [courseDefaultReadingMinutes, setCourseDefaultReadingMinutes] = useState('');
   const [level, setLevel] = useState<Course['level']>('Intermediate');
   const [isFree, setIsFree] = useState(false);
   const [price, setPrice] = useState(2999);
@@ -214,7 +231,7 @@ export const CourseManagerCMS: React.FC = () => {
   const [lessonDuration, setLessonDuration] = useState(25);
   const [lessonContentText, setLessonContentText] = useState('');
   const [lessonResourceUrl, setLessonResourceUrl] = useState('');
-  const [lessonVideoProvider, setLessonVideoProvider] = useState<'bunny' | 'youtube' | 'html5'>('bunny');
+  const [lessonVideoProvider, setLessonVideoProvider] = useState<'local' | 'bunny' | 'youtube' | 'html5'>('local');
   const [bunnyId, setBunnyId] = useState('');
   const [lessonVideoResolution, setLessonVideoResolution] = useState('1080p Full HD');
   const [lessonIsTranscoded, setLessonIsTranscoded] = useState(true);
@@ -242,6 +259,117 @@ export const CourseManagerCMS: React.FC = () => {
   const [matUrl, setMatUrl] = useState('');
   const [matFileType, setMatFileType] = useState('PDF');
   const [matPublished, setMatPublished] = useState(true);
+  const [matRequiredReadingMinutes, setMatRequiredReadingMinutes] = useState('');
+
+  // Stage 3C.3 Document Knowledge Assessment Editor & Results Modal
+  const [showDocAssessModal, setShowDocAssessModal] = useState(false);
+  const [docAssessMaterial, setDocAssessMaterial] = useState<BackendLessonMaterial | null>(null);
+  const [docAssessTab, setDocAssessTab] = useState<'edit' | 'preview' | 'results'>('edit');
+  const [docAssessLoading, setDocAssessLoading] = useState(false);
+  const [docAssessSaving, setDocAssessSaving] = useState(false);
+  const [docAssessError, setDocAssessError] = useState<string | null>(null);
+  const [docAssessSuccess, setDocAssessSuccess] = useState<string | null>(null);
+  const [docAssessTitle, setDocAssessTitle] = useState('');
+  const [docAssessDesc, setDocAssessDesc] = useState('');
+  const [docAssessPublished, setDocAssessPublished] = useState(false);
+  const [docAssessReviewPolicy, setDocAssessReviewPolicy] = useState<'beginning' | 'previous_position'>('beginning');
+  const [docAssessVersion, setDocAssessVersion] = useState(1);
+  const [docAssessQuestions, setDocAssessQuestions] = useState<
+    Array<{
+      id?: string;
+      questionText: string;
+      options: Array<{ id: string; text: string }>;
+      correctOptionId: string;
+      explanation: string;
+      displayOrder: number;
+    }>
+  >([]);
+  const [docAssessAttempts, setDocAssessAttempts] = useState<
+    Array<{
+      id: string;
+      assessmentTitle: string;
+      contentVersion: number;
+      userId: string;
+      learnerName: string;
+      learnerEmail: string;
+      learnerRole: string;
+      attemptNumber: number;
+      unlockedByCycleNumber?: number | null;
+      correctCount: number;
+      totalQuestions: number;
+      scorePercentage: number;
+      passed: boolean;
+      submittedAt: string;
+      answers: Array<{
+        questionId: string;
+        questionText: string;
+        selectedOptionId: string;
+        selectedOptionText?: string | null;
+        correctOptionText?: string | null;
+        isCorrect: boolean;
+      }>;
+    }>
+  >([]);
+  const [selectedLearnerHistory, setSelectedLearnerHistory] = useState<{
+    userId: string;
+    learnerName: string;
+    learnerEmail: string;
+    learnerRole: string;
+    materialTitle: string;
+    currentContentVersion: number;
+    currentStatus: string;
+    timeline: Array<{
+      itemType: 'document_completion' | 'assessment_attempt' | 'rereading_cycle';
+      timestamp: string;
+      contentVersion: number;
+      completion?: {
+        id: string;
+        contentVersion: number;
+        requiredReadingSeconds: number;
+        accumulatedActiveSeconds: number;
+        completedAt: string;
+      } | null;
+      attempt?: {
+        id: string;
+        contentVersion: number;
+        attemptNumber: number;
+        unlockedByCycleNumber?: number | null;
+        correctCount: number;
+        totalQuestions: number;
+        scorePercentage: number;
+        passed: boolean;
+        submittedAt: string;
+      } | null;
+      cycle?: {
+        id: string;
+        cycleNumber: number;
+        failedAttemptNumber: number;
+        contentVersion: number;
+        reviewPositionPolicy: 'beginning' | 'previous_position';
+        startingPage: number;
+        currentPage: number;
+        totalPages: number;
+        maxPageVisited: number;
+        reachedEnd: boolean;
+        requiredReadingSeconds: number;
+        accumulatedActiveSeconds: number;
+        elapsedWallSeconds: number;
+        sessionsCount: number;
+        status: string;
+        startedAt?: string | null;
+        completedAt?: string | null;
+        sessions: Array<{
+          id: string;
+          startedAt: string;
+          endedAt?: string | null;
+          eligibleSeconds: number;
+          elapsedWallSeconds: number;
+          status: string;
+        }>;
+      } | null;
+    }>;
+  } | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   const mapBackendCourse = (c: BackendCourseListItem): Course => ({
     id: c.id,
@@ -269,6 +397,9 @@ export const CourseManagerCMS: React.FC = () => {
       const detail = await adminAuthService.request<BackendCourseDetail>(
         `/api/v1/admin/courses/${courseId}`
       );
+      setCourseDefaultReadingMinutes(
+        detail.defaultDocReadingSeconds ? String(Math.round(detail.defaultDocReadingSeconds / 60)) : ''
+      );
       setCourseInstructors(detail.instructors || []);
       const matMap: Record<string, BackendLessonMaterial[]> = {};
       detail.modules.forEach((m) => {
@@ -295,8 +426,12 @@ export const CourseManagerCMS: React.FC = () => {
           durationMinutes: l.durationSeconds ? Math.max(1, Math.round(l.durationSeconds / 60)) : 0,
           contentText: l.contentText || '',
           resourceUrl: l.resourceUrl || '',
-          videoProvider: l.videoProvider || 'bunny',
+          videoProvider: l.videoProvider || 'local',
           bunnyVideoId: l.bunnyVideoId || '',
+          videoUploadStatus: l.videoUploadStatus || 'none',
+          videoProcessingStatus: l.videoProcessingStatus || 'unconfigured',
+          videoActive: l.videoActive ?? true,
+          videoFileSizeBytes: l.videoFileSizeBytes ?? null,
           resolution: l.videoResolution || '1080p Full HD',
           isTranscoded: l.isTranscoded,
           isPublished: l.isPublished,
@@ -477,6 +612,10 @@ export const CourseManagerCMS: React.FC = () => {
             title: title.trim(),
             language: language.trim(),
             estimatedHours: hours,
+            defaultDocReadingSeconds:
+              defaultDocReadingMinutes.trim() && Number(defaultDocReadingMinutes) > 0
+                ? Math.round(Number(defaultDocReadingMinutes) * 60)
+                : undefined,
             difficultyLevel: level,
             isFree,
             price: isFree ? 0 : price,
@@ -652,7 +791,7 @@ export const CourseManagerCMS: React.FC = () => {
     setLessonDuration(25);
     setLessonContentText('');
     setLessonResourceUrl('');
-    setLessonVideoProvider('bunny');
+    setLessonVideoProvider('local');
     setBunnyId('');
     setLessonVideoResolution('1080p Full HD');
     setLessonIsTranscoded(true);
@@ -670,11 +809,49 @@ export const CourseManagerCMS: React.FC = () => {
     setLessonDuration(les.durationMinutes || 15);
     setLessonContentText(les.contentText || '');
     setLessonResourceUrl(les.resourceUrl || '');
-    setLessonVideoProvider(les.videoProvider || 'bunny');
+    setLessonVideoProvider(les.videoProvider || 'local');
     setBunnyId(les.bunnyVideoId || '');
     setLessonVideoResolution(les.resolution || '1080p Full HD');
     setLessonIsTranscoded(les.isTranscoded);
     setShowLessonModal(true);
+  };
+
+  const handleUploadLessonVideo = async (lessonId: string, file: File) => {
+    if (!useBackend || !selectedCourse) return;
+    setApiError(null);
+    setApiSuccess(null);
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('provider', 'local');
+    try {
+      await adminAuthService.request(
+        `/api/v1/admin/courses/lessons/${lessonId}/video/upload`,
+        {
+          method: 'POST',
+          body: formData,
+        },
+      );
+      setApiSuccess(`Local video "${file.name}" uploaded for lesson.`);
+      await loadBackendCourseDetail(selectedCourse.id);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to upload lesson video.');
+    }
+  };
+
+  const handleDeleteLessonVideo = async (lessonId: string) => {
+    if (!useBackend || !selectedCourse) return;
+    if (!window.confirm('Remove/deactivate the uploaded video for this lesson?')) return;
+    setApiError(null);
+    setApiSuccess(null);
+    try {
+      await adminAuthService.request(`/api/v1/admin/courses/lessons/${lessonId}/video`, {
+        method: 'DELETE',
+      });
+      setApiSuccess('Lesson video removed.');
+      await loadBackendCourseDetail(selectedCourse.id);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to remove lesson video.');
+    }
   };
 
   const handleSaveLesson = async (e: React.FormEvent) => {
@@ -686,7 +863,7 @@ export const CourseManagerCMS: React.FC = () => {
       setApiSuccess(null);
 
       if (lessonType === 'video' && lessonVideoProvider === 'bunny' && !bunnyId.trim() && !lessonResourceUrl.trim()) {
-        setApiError('Enter a Bunny Stream Video ID or Video URL for a video lesson.');
+        setApiError('Enter a Bunny Stream Video ID or switch Video Provider to Local Video Storage.');
         return;
       }
       if (lessonType === 'text' && !lessonContentText.trim()) {
@@ -873,6 +1050,7 @@ export const CourseManagerCMS: React.FC = () => {
     setMatUrl('');
     setMatFileType('PDF');
     setMatPublished(true);
+    setMatRequiredReadingMinutes('');
     setShowMaterialModal(true);
   };
 
@@ -890,7 +1068,205 @@ export const CourseManagerCMS: React.FC = () => {
     setMatUrl(mat.fileUrl || '');
     setMatFileType(mat.fileType || 'PDF');
     setMatPublished(mat.isPublished);
+    setMatRequiredReadingMinutes(
+      mat.requiredReadingSeconds ? String(Math.round(mat.requiredReadingSeconds / 60)) : ''
+    );
     setShowMaterialModal(true);
+  };
+
+  const handleSaveCourseDefaultReadingDuration = async () => {
+    if (!useBackend || !selectedCourse) return;
+    const raw = courseDefaultReadingMinutes.trim();
+    const seconds = raw ? Math.round(Number(raw) * 60) : null;
+    if (raw && (!Number.isFinite(seconds) || (seconds as number) < 1 || (seconds as number) > 14400)) {
+      setApiError('Course default reading duration must be between 1 and 240 minutes.');
+      return;
+    }
+    setApiError(null);
+    setApiSuccess(null);
+    try {
+      await adminAuthService.request(`/api/v1/admin/courses/${selectedCourse.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(
+          seconds === null
+            ? { clearDefaultDocReadingSeconds: true }
+            : { defaultDocReadingSeconds: seconds }
+        ),
+      });
+      await loadBackendCourseDetail(selectedCourse.id);
+      setApiSuccess(
+        seconds === null
+          ? 'Cleared course default document reading duration.'
+          : `Saved course default document reading duration (${raw} min).`
+      );
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Failed to update course reading duration.');
+    }
+  };
+
+  const makeBlankThreeQuestions = () =>
+    [1, 2, 3].map((order) => ({
+      questionText: '',
+      options: [
+        { id: 'opt_1', text: '' },
+        { id: 'opt_2', text: '' },
+        { id: 'opt_3', text: '' },
+      ],
+      correctOptionId: 'opt_1',
+      explanation: '',
+      displayOrder: order,
+    }));
+
+  const openDocAssessmentModal = async (mat: BackendLessonMaterial) => {
+    if (!useBackend) return;
+    setDocAssessMaterial(mat);
+    setDocAssessTab('edit');
+    setSelectedLearnerHistory(null);
+    setDocAssessError(null);
+    setDocAssessSuccess(null);
+    setDocAssessLoading(true);
+    setShowDocAssessModal(true);
+    try {
+      const [overview, attempts] = await Promise.all([
+        adminAuthService.request<{
+          materialId: string;
+          currentContentVersion: number;
+          currentAssessment: {
+            id: string;
+            title: string;
+            description?: string | null;
+            isPublished: boolean;
+            reviewPositionPolicy?: 'beginning' | 'previous_position';
+            contentVersion: number;
+            questions: Array<{
+              id: string;
+              questionText: string;
+              options: Array<{ id: string; text: string }>;
+              correctOptionId: string;
+              explanation?: string | null;
+              displayOrder: number;
+            }>;
+          } | null;
+        }>(`/api/v1/admin/courses/materials/${mat.id}/assessment`),
+        adminAuthService.request<typeof docAssessAttempts>(
+          `/api/v1/admin/courses/materials/${mat.id}/assessment/attempts`
+        ),
+      ]);
+      setDocAssessVersion(overview.currentContentVersion);
+      setDocAssessAttempts(attempts || []);
+      if (overview.currentAssessment) {
+        setDocAssessTitle(overview.currentAssessment.title);
+        setDocAssessDesc(overview.currentAssessment.description || '');
+        setDocAssessPublished(overview.currentAssessment.isPublished);
+        setDocAssessReviewPolicy(overview.currentAssessment.reviewPositionPolicy || 'beginning');
+        setDocAssessQuestions(
+          overview.currentAssessment.questions.map((q) => ({
+            id: q.id,
+            questionText: q.questionText,
+            options: q.options,
+            correctOptionId: q.correctOptionId,
+            explanation: q.explanation || '',
+            displayOrder: q.displayOrder,
+          }))
+        );
+      } else {
+        setDocAssessTitle(`${mat.title} — Knowledge Check`);
+        setDocAssessDesc('');
+        setDocAssessPublished(false);
+        setDocAssessReviewPolicy('beginning');
+        setDocAssessQuestions(makeBlankThreeQuestions());
+      }
+    } catch (err) {
+      setDocAssessError(err instanceof Error ? err.message : 'Failed to load document assessment.');
+      setDocAssessQuestions(makeBlankThreeQuestions());
+    } finally {
+      setDocAssessLoading(false);
+    }
+  };
+
+  const handleSaveDocAssessment = async (publishNow?: boolean) => {
+    if (!docAssessMaterial) return;
+    setDocAssessError(null);
+    setDocAssessSuccess(null);
+    if (docAssessQuestions.length !== 3) {
+      setDocAssessError('Every document assessment must have exactly 3 questions.');
+      return;
+    }
+    setDocAssessSaving(true);
+    try {
+      const saved = await adminAuthService.request<{
+        isPublished: boolean;
+        questions: typeof docAssessQuestions;
+      }>(`/api/v1/admin/courses/materials/${docAssessMaterial.id}/assessment`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          title: docAssessTitle.trim(),
+          description: docAssessDesc.trim() || undefined,
+          publish: publishNow ?? docAssessPublished,
+          reviewPositionPolicy: docAssessReviewPolicy,
+          questions: docAssessQuestions.map((q, idx) => ({
+            id: q.id,
+            questionText: q.questionText.trim(),
+            options: q.options.map((o) => ({ id: o.id, text: o.text.trim() })),
+            correctOptionId: q.correctOptionId,
+            explanation: q.explanation.trim() || undefined,
+            displayOrder: idx + 1,
+          })),
+        }),
+      });
+      setDocAssessPublished(saved.isPublished);
+      setDocAssessQuestions(
+        saved.questions.map((q) => ({
+          ...q,
+          explanation: q.explanation || '',
+        }))
+      );
+      setDocAssessSuccess(
+        saved.isPublished
+          ? `Published 3-question assessment for v${docAssessVersion}.`
+          : `Saved draft 3-question assessment for v${docAssessVersion}.`
+      );
+    } catch (err) {
+      setDocAssessError(err instanceof Error ? err.message : 'Failed to save assessment.');
+    } finally {
+      setDocAssessSaving(false);
+    }
+  };
+
+  const handleToggleDocAssessmentPublish = async () => {
+    if (!docAssessMaterial) return;
+    setDocAssessError(null);
+    setDocAssessSuccess(null);
+    setDocAssessSaving(true);
+    try {
+      const endpoint = docAssessPublished ? 'unpublish' : 'publish';
+      const res = await adminAuthService.request<{ isPublished: boolean }>(
+        `/api/v1/admin/courses/materials/${docAssessMaterial.id}/assessment/${endpoint}`,
+        { method: 'POST' }
+      );
+      setDocAssessPublished(res.isPublished);
+      setDocAssessSuccess(res.isPublished ? 'Assessment published.' : 'Assessment unpublished.');
+    } catch (err) {
+      setDocAssessError(err instanceof Error ? err.message : 'Failed to change publication status.');
+    } finally {
+      setDocAssessSaving(false);
+    }
+  };
+
+  const loadLearnerDocumentHistory = async (userId: string) => {
+    if (!docAssessMaterial) return;
+    setHistoryLoading(true);
+    setDocAssessError(null);
+    try {
+      const hist = await adminAuthService.request<NonNullable<typeof selectedLearnerHistory>>(
+        `/api/v1/admin/courses/materials/${docAssessMaterial.id}/assessment/learners/${userId}/history`
+      );
+      setSelectedLearnerHistory(hist);
+    } catch (err) {
+      setDocAssessError(err instanceof Error ? err.message : 'Failed to load learner history.');
+    } finally {
+      setHistoryLoading(false);
+    }
   };
 
   const handleSaveLessonMaterial = async (e: React.FormEvent) => {
@@ -903,6 +1279,50 @@ export const CourseManagerCMS: React.FC = () => {
     }
     setApiError(null);
     setApiSuccess(null);
+
+    const parsedOverrideSeconds = matRequiredReadingMinutes.trim()
+      ? Math.round(Number(matRequiredReadingMinutes) * 60)
+      : null;
+    if (
+      matRequiredReadingMinutes.trim() &&
+      (!Number.isFinite(parsedOverrideSeconds) ||
+        (parsedOverrideSeconds as number) < 1 ||
+        (parsedOverrideSeconds as number) > 14400)
+    ) {
+      setMatModalError('Document reading duration override must be between 1 and 240 minutes.');
+      return;
+    }
+
+    if (editingMaterialId && matSelectedFile) {
+      setMatUploading(true);
+      setMatUploadProgress(0);
+      try {
+        const formData = new FormData();
+        formData.append('file', matSelectedFile);
+        formData.append('title', matTitle.trim());
+        if (matDesc.trim()) formData.append('description', matDesc.trim());
+        if (matFileType.trim()) formData.append('fileType', matFileType.trim());
+        if (parsedOverrideSeconds !== null) {
+          formData.append('requiredReadingSeconds', String(parsedOverrideSeconds));
+        }
+        await adminAuthService.uploadFormData(
+          `/api/v1/admin/courses/materials/${editingMaterialId}/replace`,
+          formData,
+          (pct) => setMatUploadProgress(pct)
+        );
+        setShowMaterialModal(false);
+        setMatSelectedFile(null);
+        setApiSuccess(`Replaced document "${matTitle.trim()}" with "${matSelectedFile.name}".`);
+        if (selectedCourse) {
+          await loadBackendCourseDetail(selectedCourse.id);
+        }
+      } catch (err) {
+        setMatModalError(err instanceof Error ? err.message : 'Failed to replace lesson material.');
+      } finally {
+        setMatUploading(false);
+      }
+      return;
+    }
 
     if (!editingMaterialId && matUploadMode === 'file') {
       if (!matSelectedFile) {
@@ -918,6 +1338,9 @@ export const CourseManagerCMS: React.FC = () => {
         if (matDesc.trim()) formData.append('description', matDesc.trim());
         if (matFileType.trim()) formData.append('fileType', matFileType.trim());
         formData.append('isPublished', String(matPublished));
+        if (parsedOverrideSeconds !== null) {
+          formData.append('requiredReadingSeconds', String(parsedOverrideSeconds));
+        }
         await adminAuthService.uploadFormData(
           `/api/v1/admin/courses/lessons/${matTargetLessonId}/materials/upload`,
           formData,
@@ -952,6 +1375,8 @@ export const CourseManagerCMS: React.FC = () => {
             fileUrl: matUrl.trim() || undefined,
             fileType: matFileType.trim() || undefined,
             isPublished: matPublished,
+            requiredReadingSeconds: parsedOverrideSeconds ?? undefined,
+            clearRequiredReadingSeconds: parsedOverrideSeconds === null,
           }),
         });
         setApiSuccess(`Material "${matTitle.trim()}" updated.`);
@@ -965,6 +1390,7 @@ export const CourseManagerCMS: React.FC = () => {
             fileUrl: matUrl.trim() || undefined,
             fileType: matFileType.trim() || undefined,
             isPublished: matPublished,
+            requiredReadingSeconds: parsedOverrideSeconds ?? undefined,
           }),
         });
         setApiSuccess('Learning material attached to lesson.');
@@ -1154,6 +1580,27 @@ export const CourseManagerCMS: React.FC = () => {
                   </div>
                   <h2 className="text-lg font-bold text-white mt-0.5">{selectedCourse.title}</h2>
                   <p className="text-xs text-slate-400">{selectedCourse.instructor.title}</p>
+                  {useBackend && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="text-slate-400">Default Doc Reading (min):</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={240}
+                        value={courseDefaultReadingMinutes}
+                        onChange={(e) => setCourseDefaultReadingMinutes(e.target.value)}
+                        placeholder="Unconfigured"
+                        className="w-24 px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveCourseDefaultReadingDuration}
+                        className="px-2.5 py-1 rounded-lg bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/40 text-teal-300 font-semibold cursor-pointer"
+                      >
+                        Save Default
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 self-start sm:self-auto">
@@ -1421,7 +1868,11 @@ export const CourseManagerCMS: React.FC = () => {
                                             {les.lessonType === 'video' && (
                                               <>
                                                 <span className="font-mono text-indigo-300">
-                                                  {les.bunnyVideoId ? `Bunny: ${les.bunnyVideoId}` : les.videoProvider}
+                                                  {les.bunnyVideoId
+                                                    ? `Bunny: ${les.bunnyVideoId}`
+                                                    : les.videoProvider === 'local'
+                                                      ? `Local (${les.videoUploadStatus || 'none'} / ${les.videoProcessingStatus || 'unconfigured'})`
+                                                      : les.videoProvider}
                                                 </span>
                                                 <span>•</span>
                                                 <span>{les.resolution}</span>
@@ -1488,6 +1939,31 @@ export const CourseManagerCMS: React.FC = () => {
                                             >
                                               <Pencil className="w-3 h-3" />
                                             </button>
+                                            {les.lessonType === 'video' && (
+                                              <label className="px-2 py-1 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/70 border border-indigo-700/50 text-[10px] font-semibold text-indigo-200 cursor-pointer flex items-center gap-1">
+                                                <Upload className="w-3 h-3" />
+                                                <span>{les.videoUploadStatus === 'uploaded' ? 'Replace Video' : 'Upload Video'}</span>
+                                                <input
+                                                  type="file"
+                                                  accept="video/mp4,video/webm,video/ogg,.mp4,.webm,.ogg"
+                                                  className="hidden"
+                                                  onChange={(e) => {
+                                                    const f = e.target.files?.[0];
+                                                    if (f) void handleUploadLessonVideo(les.id, f);
+                                                    e.target.value = '';
+                                                  }}
+                                                />
+                                              </label>
+                                            )}
+                                            {les.lessonType === 'video' && les.videoUploadStatus === 'uploaded' && (
+                                              <button
+                                                type="button"
+                                                onClick={() => void handleDeleteLessonVideo(les.id)}
+                                                className="px-2 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-900/60 text-[10px] font-semibold text-rose-300 cursor-pointer"
+                                              >
+                                                Remove Video
+                                              </button>
+                                            )}
                                             <button
                                               type="button"
                                               onClick={() => openAddMaterialModal(les.id, les.title)}
@@ -1532,8 +2008,36 @@ export const CourseManagerCMS: React.FC = () => {
                                                 {mat.fileType && (
                                                   <span className="text-slate-500 ml-1.5">({mat.fileType})</span>
                                                 )}
+                                                {mat.materialType === 'document' && (
+                                                  <span
+                                                    className={`ml-2 text-[10px] font-mono ${
+                                                      mat.effectiveRequiredReadingSeconds
+                                                        ? 'text-indigo-300'
+                                                        : 'text-amber-400'
+                                                    }`}
+                                                  >
+                                                    {mat.effectiveRequiredReadingSeconds
+                                                      ? `${Math.max(1, Math.round(mat.effectiveRequiredReadingSeconds / 60))}m (${
+                                                          mat.readingDurationSource === 'document_override'
+                                                            ? 'override'
+                                                            : 'course default'
+                                                        })`
+                                                      : 'Unconfigured duration'}
+                                                    {mat.contentVersion ? ` • v${mat.contentVersion}` : ''}
+                                                  </span>
+                                                )}
                                               </div>
                                               <div className="flex items-center gap-2 shrink-0">
+                                                {mat.materialType === 'document' && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => openDocAssessmentModal(mat)}
+                                                    className="px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-[10px] font-semibold text-indigo-300 cursor-pointer"
+                                                    title="Manage 3-Question Knowledge Assessment & Results"
+                                                  >
+                                                    3Q Assessment
+                                                  </button>
+                                                )}
                                                 <button
                                                   type="button"
                                                   onClick={() => openEditMaterialModal(mat, les.title)}
@@ -1648,6 +2152,400 @@ export const CourseManagerCMS: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Stage 3C.3 Document Knowledge Assessment Modal */}
+      {showDocAssessModal && docAssessMaterial && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-3xl max-h-[90vh] rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl flex flex-col overflow-hidden text-left">
+            <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  Document Knowledge Assessment (3 Questions) • v{docAssessVersion}
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  {docAssessMaterial.title} · Passing threshold: 2 / 3 correct answers
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                    docAssessPublished
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {docAssessPublished ? 'Published' : 'Draft'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowDocAssessModal(false)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            <div className="px-5 pt-3 border-b border-slate-800 flex gap-2 text-xs">
+              {(['edit', 'preview', 'results'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setDocAssessTab(tab)}
+                  className={`px-3 py-1.5 rounded-t-lg font-semibold cursor-pointer border-b-2 ${
+                    docAssessTab === tab
+                      ? 'border-teal-400 text-teal-300'
+                      : 'border-transparent text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {tab === 'edit'
+                    ? 'Edit Questions (3)'
+                    : tab === 'preview'
+                      ? 'Preview Assessment'
+                      : `Learner Results (${docAssessAttempts.length})`}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {docAssessError && (
+                <div className="px-3 py-2 rounded-xl bg-rose-950/70 border border-rose-700/60 text-rose-200 text-xs">
+                  {docAssessError}
+                </div>
+              )}
+              {docAssessSuccess && (
+                <div className="px-3 py-2 rounded-xl bg-emerald-950/70 border border-emerald-700/60 text-emerald-200 text-xs">
+                  {docAssessSuccess}
+                </div>
+              )}
+
+              {docAssessLoading ? (
+                <p className="text-xs text-slate-400">Loading assessment...</p>
+              ) : docAssessTab === 'edit' ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Assessment Title *
+                      </label>
+                      <input
+                        type="text"
+                        value={docAssessTitle}
+                        onChange={(e) => setDocAssessTitle(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Instructions / Description
+                      </label>
+                      <input
+                        type="text"
+                        value={docAssessDesc}
+                        onChange={(e) => setDocAssessDesc(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Failed Assessment Review Position
+                    </label>
+                    <select
+                      value={docAssessReviewPolicy}
+                      onChange={(e) =>
+                        setDocAssessReviewPolicy(e.target.value as 'beginning' | 'previous_position')
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
+                    >
+                      <option value="beginning">Beginning of Document (restart from page/section 1)</option>
+                      <option value="previous_position">Previous Reading Position (resume from last valid page/section)</option>
+                    </select>
+                  </div>
+
+                  {docAssessQuestions.map((q, qIdx) => (
+                    <div
+                      key={qIdx}
+                      className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-teal-400">
+                          Question {qIdx + 1} of 3
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextId = `opt_${q.options.length + 1}`;
+                            setDocAssessQuestions((prev) =>
+                              prev.map((item, idx) =>
+                                idx === qIdx
+                                  ? { ...item, options: [...item.options, { id: nextId, text: '' }] }
+                                  : item
+                              )
+                            );
+                          }}
+                          className="text-[11px] text-indigo-300 hover:text-indigo-200 font-semibold cursor-pointer"
+                        >
+                          + Add Option
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={q.questionText}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDocAssessQuestions((prev) =>
+                            prev.map((item, idx) =>
+                              idx === qIdx ? { ...item, questionText: val } : item
+                            )
+                          );
+                        }}
+                        placeholder="Enter conceptual question testing understanding of the document..."
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white"
+                      />
+                      <div className="space-y-1.5">
+                        {q.options.map((opt, oIdx) => (
+                          <div key={opt.id} className="flex items-center gap-2">
+                            <input
+                              type="radio"
+                              name={`q_${qIdx}_correct`}
+                              checked={q.correctOptionId === opt.id}
+                              onChange={() =>
+                                setDocAssessQuestions((prev) =>
+                                  prev.map((item, idx) =>
+                                    idx === qIdx ? { ...item, correctOptionId: opt.id } : item
+                                  )
+                                )
+                              }
+                              title="Mark as correct answer"
+                            />
+                            <input
+                              type="text"
+                              value={opt.text}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDocAssessQuestions((prev) =>
+                                  prev.map((item, idx) =>
+                                    idx === qIdx
+                                      ? {
+                                          ...item,
+                                          options: item.options.map((o, oi) =>
+                                            oi === oIdx ? { ...o, text: val } : o
+                                          ),
+                                        }
+                                      : item
+                                  )
+                                );
+                              }}
+                              placeholder={`Option ${oIdx + 1}`}
+                              className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        value={q.explanation}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDocAssessQuestions((prev) =>
+                            prev.map((item, idx) =>
+                              idx === qIdx ? { ...item, explanation: val } : item
+                            )
+                          );
+                        }}
+                        placeholder="Optional explanation shown after submission"
+                        className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-300"
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : docAssessTab === 'preview' ? (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl bg-slate-950 border border-slate-800">
+                    <h4 className="text-sm font-bold text-white">{docAssessTitle}</h4>
+                    {docAssessDesc && <p className="text-xs text-slate-400 mt-1">{docAssessDesc}</p>}
+                  </div>
+                  {docAssessQuestions.map((q, idx) => (
+                    <div key={idx} className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                      <p className="text-xs font-bold text-white">
+                        {idx + 1}. {q.questionText || '(Question text empty)'}
+                      </p>
+                      <ul className="space-y-1 text-xs text-slate-300">
+                        {q.options.map((opt) => (
+                          <li key={opt.id} className={q.correctOptionId === opt.id ? 'text-emerald-300 font-semibold' : ''}>
+                            • {opt.text || '(Empty option)'}
+                            {q.correctOptionId === opt.id ? ' (Correct)' : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {selectedLearnerHistory && (
+                    <div className="p-4 rounded-xl bg-slate-950 border border-teal-500/40 space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                        <div>
+                          <strong className="text-white">{selectedLearnerHistory.learnerName}</strong>{' '}
+                          <span className="text-slate-400">({selectedLearnerHistory.learnerEmail})</span>
+                          <div className="text-[11px] text-teal-300 mt-0.5">
+                            Current Status: <span className="uppercase font-bold">{selectedLearnerHistory.currentStatus.replace(/_/g, ' ')}</span> · Document v{selectedLearnerHistory.currentContentVersion}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLearnerHistory(null)}
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer"
+                        >
+                          Back to All Attempts
+                        </button>
+                      </div>
+                      <div className="space-y-2.5">
+                        {selectedLearnerHistory.timeline.map((item, idx) => (
+                          <div key={idx} className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
+                            {item.itemType === 'document_completion' && item.completion && (
+                              <div className="flex justify-between text-[11px]">
+                                <span className="text-emerald-300 font-semibold">
+                                  Original Document Completion (v{item.completion.contentVersion})
+                                </span>
+                                <span className="text-slate-400">
+                                  Active: {item.completion.accumulatedActiveSeconds}s / {item.completion.requiredReadingSeconds}s · {new Date(item.completion.completedAt).toLocaleString()}
+                                </span>
+                              </div>
+                            )}
+                            {item.itemType === 'assessment_attempt' && item.attempt && (
+                              <div className="flex flex-wrap justify-between gap-1 text-[11px]">
+                                <span className={item.attempt.passed ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                                  Assessment Attempt #{item.attempt.attemptNumber} — {item.attempt.passed ? 'PASSED' : 'FAILED'} ({item.attempt.correctCount}/{item.attempt.totalQuestions}, {Math.round(item.attempt.scorePercentage)}%)
+                                  {item.attempt.unlockedByCycleNumber ? ` · Unlocked by Rereading Cycle #${item.attempt.unlockedByCycleNumber}` : ''}
+                                </span>
+                                <span className="text-slate-400">v{item.attempt.contentVersion} · {new Date(item.attempt.submittedAt).toLocaleString()}</span>
+                              </div>
+                            )}
+                            {item.itemType === 'rereading_cycle' && item.cycle && (
+                              <div className="space-y-1 text-[11px]">
+                                <div className="flex flex-wrap justify-between gap-1">
+                                  <span className="text-amber-300 font-bold">
+                                    Rereading Cycle #{item.cycle.cycleNumber} (after Attempt #{item.cycle.failedAttemptNumber}) · {item.cycle.status.replace(/_/g, ' ').toUpperCase()}
+                                  </span>
+                                  <span className="text-slate-400">
+                                    Policy: {item.cycle.reviewPositionPolicy === 'beginning' ? 'Beginning' : 'Previous Position'} (Start p.{item.cycle.startingPage}, End p.{item.cycle.currentPage}/{item.cycle.totalPages}{item.cycle.reachedEnd ? ' ✓' : ''})
+                                  </span>
+                                </div>
+                                <div className="text-slate-300">
+                                  Required Active: <strong>{item.cycle.requiredReadingSeconds}s</strong> · Actual Active: <strong className="text-teal-300">{item.cycle.accumulatedActiveSeconds}s</strong> · Elapsed Wall Time: <strong>{item.cycle.elapsedWallSeconds}s</strong> · Sessions: <strong>{item.cycle.sessionsCount}</strong>
+                                </div>
+                                {item.cycle.sessions.length > 0 && (
+                                  <div className="pl-2 border-l border-slate-700 space-y-0.5 text-[10px] text-slate-400">
+                                    {item.cycle.sessions.map((s, si) => (
+                                      <div key={s.id}>
+                                        Session {si + 1}: {new Date(s.startedAt).toLocaleTimeString()} → {s.endedAt ? new Date(s.endedAt).toLocaleTimeString() : 'Active'} · Active: {s.eligibleSeconds}s · Wall: {s.elapsedWallSeconds}s
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {!selectedLearnerHistory && docAssessAttempts.length === 0 ? (
+                    <p className="text-xs text-slate-400">No learner attempts submitted yet.</p>
+                  ) : !selectedLearnerHistory ? (
+                    docAssessAttempts.map((att) => (
+                      <div key={att.id} className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <strong className="text-white">{att.learnerName}</strong>{' '}
+                            <span className="text-slate-400">
+                              ({att.learnerEmail} · {att.learnerRole})
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={historyLoading}
+                              onClick={() => loadLearnerDocumentHistory(att.userId)}
+                              className="px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-[10px] font-semibold text-indigo-300 cursor-pointer"
+                            >
+                              {historyLoading ? 'Loading...' : 'Chronological History'}
+                            </button>
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold ${
+                                att.passed
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-rose-500/20 text-rose-300'
+                              }`}
+                            >
+                              {att.passed ? 'PASSED' : 'FAILED'} • {att.correctCount}/{att.totalQuestions} ({Math.round(att.scorePercentage)}%)
+                            </span>
+                          </div>
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          v{att.contentVersion} · Attempt #{att.attemptNumber}
+                          {att.unlockedByCycleNumber ? ` (Retake via Cycle #${att.unlockedByCycleNumber})` : ''} ·{' '}
+                          {new Date(att.submittedAt).toLocaleString()}
+                        </div>
+                        <div className="space-y-1 pt-1 border-t border-slate-800/80">
+                          {att.answers.map((a, ai) => (
+                            <div key={ai} className="text-[11px] text-slate-300">
+                              <span className="text-slate-400">Q{ai + 1}:</span>{' '}
+                              <span className={a.isCorrect ? 'text-emerald-300' : 'text-rose-300'}>
+                                {a.selectedOptionText || a.selectedOptionId}
+                              </span>{' '}
+                              {!a.isCorrect && (
+                                <span className="text-slate-400">
+                                  (Correct: {a.correctOptionText})
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))
+                  ) : null}
+                </div>
+              )}
+            </div>
+
+            {docAssessTab !== 'results' && (
+              <div className="px-5 py-3 border-t border-slate-800 flex flex-wrap justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={docAssessSaving || docAssessLoading}
+                  onClick={handleToggleDocAssessmentPublish}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs text-slate-200 font-semibold cursor-pointer"
+                >
+                  {docAssessPublished ? 'Unpublish' : 'Publish'}
+                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={docAssessSaving || docAssessLoading}
+                    onClick={() => handleSaveDocAssessment(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs text-white font-semibold cursor-pointer"
+                  >
+                    Save Draft
+                  </button>
+                  <button
+                    type="button"
+                    disabled={docAssessSaving || docAssessLoading}
+                    onClick={() => handleSaveDocAssessment(true)}
+                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-xs text-white font-bold cursor-pointer"
+                  >
+                    Save & Publish
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1780,6 +2678,20 @@ export const CourseManagerCMS: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Required Reading Override (min)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={240}
+                    value={matRequiredReadingMinutes}
+                    onChange={(e) => setMatRequiredReadingMinutes(e.target.value)}
+                    placeholder="Inherit course default"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
+                  />
+                </div>
+                <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">File Type</label>
                   <input
                     type="text"
@@ -1788,15 +2700,28 @@ export const CourseManagerCMS: React.FC = () => {
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
                   />
                 </div>
-                <label className="flex items-center gap-2 text-xs text-slate-300 pt-5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={matPublished}
-                    onChange={(e) => setMatPublished(e.target.checked)}
-                  />
-                  <span>Published</span>
-                </label>
               </div>
+              {editingMaterialId && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Replace Document File (optional — increments content version)
+                  </label>
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.ppt,.pptx"
+                    onChange={(e) => setMatSelectedFile(e.target.files?.[0] || null)}
+                    className="w-full text-[11px] text-slate-300 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-slate-800 file:text-teal-300"
+                  />
+                </div>
+              )}
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={matPublished}
+                  onChange={(e) => setMatPublished(e.target.checked)}
+                />
+                <span>Published</span>
+              </label>
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">Description</label>
                 <textarea
@@ -1833,6 +2758,8 @@ export const CourseManagerCMS: React.FC = () => {
           </div>
         </div>
       )}
+
+
 
       {/* Add / Edit Module Modal */}
       {showModuleModal && (
@@ -1905,6 +2832,8 @@ export const CourseManagerCMS: React.FC = () => {
         </div>
       )}
 
+
+
       {/* Add Course Modal */}
       {showAddCourse && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
@@ -1958,6 +2887,21 @@ export const CourseManagerCMS: React.FC = () => {
                     type="number"
                     value={hours}
                     onChange={(e) => setHours(parseInt(e.target.value, 10) || 10)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-300 mb-1">
+                    Default Doc Reading (min, optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={240}
+                    value={defaultDocReadingMinutes}
+                    onChange={(e) => setDefaultDocReadingMinutes(e.target.value)}
+                    placeholder="e.g. 15"
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500"
                   />
                 </div>
@@ -2041,6 +2985,8 @@ export const CourseManagerCMS: React.FC = () => {
           </div>
         </div>
       )}
+
+
 
       {/* Add / Edit Lesson Modal */}
       {showLessonModal && (
@@ -2130,11 +3076,14 @@ export const CourseManagerCMS: React.FC = () => {
                       <select
                         value={lessonVideoProvider}
                         onChange={(e) =>
-                          setLessonVideoProvider(e.target.value as 'bunny' | 'youtube' | 'html5')
+                          setLessonVideoProvider(
+                            e.target.value as 'local' | 'bunny' | 'youtube' | 'html5',
+                          )
                         }
                         className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white"
                       >
-                        <option value="bunny">Bunny Stream</option>
+                        <option value="local">Local Video Storage (Development)</option>
+                        <option value="bunny">Bunny Stream (Requires Credentials)</option>
                         <option value="youtube">YouTube</option>
                         <option value="html5">HTML5 / Direct URL</option>
                       </select>
@@ -2151,19 +3100,26 @@ export const CourseManagerCMS: React.FC = () => {
                       />
                     </div>
                   </div>
-                  <div>
-                    <label className="block font-semibold text-slate-300 mb-1">
-                      Bunny Stream Video ID {lessonVideoProvider === 'bunny' ? '*' : '(Optional)'}
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. bvy_cbt_1080p_984"
-                      value={bunnyId}
-                      onChange={(e) => setBunnyId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white font-mono"
-                    />
-                  </div>
-                  {lessonVideoProvider !== 'bunny' && (
+                  {lessonVideoProvider === 'bunny' && (
+                    <div>
+                      <label className="block font-semibold text-slate-300 mb-1">
+                        Bunny Stream Video ID *
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. bvy_cbt_1080p_984"
+                        value={bunnyId}
+                        onChange={(e) => setBunnyId(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white font-mono"
+                      />
+                    </div>
+                  )}
+                  {lessonVideoProvider === 'local' && (
+                    <div className="p-2.5 rounded-xl bg-indigo-950/30 border border-indigo-700/40 text-[11px] text-indigo-200">
+                      Save the lesson first, then use <strong>Upload Video</strong> on the lesson row to attach an MP4/WebM/Ogg file to local storage.
+                    </div>
+                  )}
+                  {(lessonVideoProvider === 'youtube' || lessonVideoProvider === 'html5') && (
                     <div>
                       <label className="block font-semibold text-slate-300 mb-1">Video URL</label>
                       <input
@@ -2247,6 +3203,8 @@ export const CourseManagerCMS: React.FC = () => {
           </div>
         </div>
       )}
+
+
     </div>
   );
 };
