@@ -82,6 +82,15 @@ class Settings(BaseSettings):
     LOCAL_STORAGE_DIR: str = "storage/academic_materials"
     MAX_UPLOAD_SIZE_MB: int = 25
 
+    # Video Provider ("local" for dev; "bunny" disabled until credentials configured)
+    VIDEO_PROVIDER: str = "local"
+    MAX_VIDEO_UPLOAD_SIZE_MB: int = 200
+    BUNNY_STREAM_ENABLED: bool = False
+    BUNNY_STREAM_LIBRARY_ID: str = ""
+    BUNNY_STREAM_API_KEY: str = ""
+    BUNNY_STREAM_CDN_HOSTNAME: str = ""
+    BUNNY_STREAM_TOKEN_KEY: str = ""
+
     @property
     def resolved_local_storage_dir(self) -> Path:
         p = Path(self.LOCAL_STORAGE_DIR)

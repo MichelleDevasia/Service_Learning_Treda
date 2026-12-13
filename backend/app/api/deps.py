@@ -190,6 +190,21 @@ def require_role(*allowed_roles: str):
     return _checker
 
 
+def require_role_csrf(*allowed_roles: str):
+    def _checker(
+        session_and_user: Tuple[UserSession, User] = Depends(verify_csrf),
+    ) -> Tuple[UserSession, User]:
+        session_obj, user = session_and_user
+        if user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to access this resource.",
+            )
+        return session_obj, user
+
+    return _checker
+
+
 def require_admin_csrf(
     session_and_user: Tuple[UserSession, User] = Depends(verify_csrf),
 ) -> Tuple[UserSession, User]:

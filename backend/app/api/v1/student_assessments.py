@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_role
+from app.api.deps import require_role, require_role_csrf
 from app.db.session import get_db
 from app.models.assessment import AssessmentAssignment, QuestionBank, QuestionBankQuestion
 from app.models.user import User, UserSession
@@ -51,7 +51,7 @@ async def student_submit_assignment(
     submissionType: str = Form(...),
     textContent: Optional[str] = Form(default=None),
     file: Optional[UploadFile] = File(default=None),
-    session_and_user: Tuple[UserSession, User] = Depends(require_role("student")),
+    session_and_user: Tuple[UserSession, User] = Depends(require_role_csrf("student")),
     db: Session = Depends(get_db),
 ):
     _, student = session_and_user
@@ -148,7 +148,7 @@ def student_list_subject_question_banks(
 def student_generate_quiz(
     quiz_id: str,
     questionCount: Optional[int] = Query(default=None, ge=1, le=100),
-    session_and_user: Tuple[UserSession, User] = Depends(require_role("student")),
+    session_and_user: Tuple[UserSession, User] = Depends(require_role_csrf("student")),
     db: Session = Depends(get_db),
 ):
     _, student = session_and_user
@@ -161,7 +161,7 @@ def student_generate_quiz(
 def student_generate_quiz_from_bank(
     bank_id: str,
     questionCount: int = Query(default=10, ge=1, le=100),
-    session_and_user: Tuple[UserSession, User] = Depends(require_role("student")),
+    session_and_user: Tuple[UserSession, User] = Depends(require_role_csrf("student")),
     db: Session = Depends(get_db),
 ):
     _, student = session_and_user
@@ -174,7 +174,7 @@ def student_generate_quiz_from_bank(
 def student_submit_quiz_attempt(
     attempt_id: str,
     payload: StudentQuizSubmitRequest,
-    session_and_user: Tuple[UserSession, User] = Depends(require_role("student")),
+    session_and_user: Tuple[UserSession, User] = Depends(require_role_csrf("student")),
     db: Session = Depends(get_db),
 ):
     _, student = session_and_user

@@ -3,7 +3,7 @@ from typing import Tuple
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_role
+from app.api.deps import require_role, require_role_csrf
 from app.db.session import get_db
 from app.models.user import User, UserSession
 from app.schemas.feedback_and_remarks import (
@@ -33,7 +33,7 @@ def learner_list_course_feedback_forms(
 def learner_submit_course_feedback(
     form_id: str,
     payload: FeedbackSubmissionCreate,
-    session_and_user: Tuple[UserSession, User] = Depends(require_role("student", "user")),
+    session_and_user: Tuple[UserSession, User] = Depends(require_role_csrf("student", "user")),
     db: Session = Depends(get_db),
 ):
     _, user = session_and_user

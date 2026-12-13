@@ -254,6 +254,10 @@ class QuizAttempt(Base):
     score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     max_score: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     percentage: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    passing_percentage: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    passed: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    time_limit_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="in_progress", index=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

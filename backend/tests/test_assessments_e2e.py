@@ -286,6 +286,7 @@ def test_formal_assignment_quiz_and_student_isolation_e2e(
         },
     )
     assert stu_login.status_code == 200, stu_login.text
+    stu_csrf = stu_login.json()["csrfToken"]
 
     p1_asgs = client.get(f"/api/v1/student/assessments/subjects/{s1['id']}/assignments")
     assert p1_asgs.status_code == 200, p1_asgs.text
@@ -302,6 +303,7 @@ def test_formal_assignment_quiz_and_student_isolation_e2e(
     # 7. Student submits assignment -> Admin views and evaluates it
     sub_res = client.post(
         f"/api/v1/student/assessments/assignments/{asg_id}/submit",
+        headers={"X-CSRF-Token": stu_csrf},
         data={"submissionType": "text", "textContent": "My complete case analysis."},
     )
     assert sub_res.status_code == 200, sub_res.text

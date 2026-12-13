@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import random
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -1235,6 +1235,19 @@ def generate_student_quiz(
             )
         )
 
+    started_at = utc_now()
+    time_limit_minutes = (
+        int(quiz.time_limit_minutes)
+        if quiz and quiz.time_limit_minutes is not None and quiz.time_limit_minutes > 0
+        else None
+    )
+    expires_at = (
+        started_at + timedelta(minutes=time_limit_minutes)
+        if time_limit_minutes is not None
+        else None
+    )
+    passing_percentage = int(quiz.passing_percentage) if quiz else 60
+
     attempt = QuizAttempt(
         attempt_number=int(prev_attempts) + 1,
         student_id=student.id,
@@ -1247,7 +1260,12 @@ def generate_student_quiz(
         presented_questions=presented_storage,
         total_questions=len(selected),
         max_score=len(selected),
+        passing_percentage=passing_percentage,
+        passed=None,
+        time_limit_minutes=time_limit_minutes,
+        expires_at=expires_at,
         status="in_progress",
+        created_at=started_at,
     )
     db.add(attempt)
     db.commit()
@@ -1261,6 +1279,9 @@ def generate_student_quiz(
         title=quiz_title,
         totalQuestions=attempt.total_questions,
         maxScore=attempt.max_score,
+        passingPercentage=attempt.passing_percentage,
+        timeLimitMinutes=attempt.time_limit_minutes,
+        expiresAt=attempt.expires_at,
         createdAt=attempt.created_at,
         questions=client_questions,
     )
@@ -1288,6 +1309,19 @@ def submit_student_quiz_attempt(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This quiz attempt has already been submitted.",
         )
+
+    now = utc_now()
+    if attempt.expires_at is not None:
+        exp_utc = (
+            attempt.expires_at.replace(tzinfo=timezone.utc)
+            if attempt.expires_at.tzinfo is None
+            else attempt.expires_at
+        )
+        if now > exp_utc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Quiz attempt time limit has expired.",
+            )
 
     presented = list(attempt.presented_questions or [])
     valid_q_ids = {item["questionId"] for item in presented}
@@ -1326,6 +1360,7 @@ def submit_student_quiz_attempt(
     score = correct_count
     max_score = total
     percentage = round((score / max_score) * 100.0, 2) if max_score > 0 else 0.0
+    passed = percentage >= float(attempt.passing_percentage)
 
     attempt.submitted_answers = {k: v.strip().upper() for k, v in answers.items()}
     attempt.correct_count = correct_count
@@ -1334,8 +1369,9 @@ def submit_student_quiz_attempt(
     attempt.score = score
     attempt.max_score = max_score
     attempt.percentage = percentage
+    attempt.passed = passed
     attempt.status = "submitted"
-    attempt.submitted_at = utc_now()
+    attempt.submitted_at = now
     db.commit()
     db.refresh(attempt)
 
@@ -1354,6 +1390,10 @@ def submit_student_quiz_attempt(
         score=attempt.score,
         maxScore=attempt.max_score,
         percentage=attempt.percentage,
+        passingPercentage=attempt.passing_percentage,
+        passed=attempt.passed,
+        timeLimitMinutes=attempt.time_limit_minutes,
+        expiresAt=attempt.expires_at,
         status="submitted",
         createdAt=attempt.created_at,
         submittedAt=attempt.submitted_at,
@@ -1383,6 +1423,10 @@ def list_student_quiz_attempts(db: Session, student: User) -> list[StudentQuizRe
                 score=att.score,
                 maxScore=att.max_score,
                 percentage=att.percentage,
+                passingPercentage=att.passing_percentage,
+                passed=att.passed,
+                timeLimitMinutes=att.time_limit_minutes,
+                expiresAt=att.expires_at,
                 status=att.status,  # type: ignore[arg-type]
                 createdAt=att.created_at,
                 submittedAt=att.submitted_at,
@@ -1414,6 +1458,8 @@ def list_admin_quiz_attempts(db: Session) -> list[AdminQuizAttemptResponse]:
                 score=att.score,
                 maxScore=att.max_score,
                 percentage=att.percentage,
+                passingPercentage=att.passing_percentage,
+                passed=att.passed,
                 status=att.status,  # type: ignore[arg-type]
                 createdAt=att.created_at,
                 submittedAt=att.submitted_at,

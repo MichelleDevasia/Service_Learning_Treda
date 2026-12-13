@@ -311,6 +311,9 @@ class StudentGeneratedQuizResponse(BaseModel):
     title: str
     totalQuestions: int
     maxScore: int
+    passingPercentage: int = 60
+    timeLimitMinutes: Optional[int] = None
+    expiresAt: Optional[datetime] = None
     createdAt: datetime
     questions: list[StudentQuizQuestion]
 
@@ -330,6 +333,10 @@ class StudentQuizResultResponse(BaseModel):
     score: int
     maxScore: int
     percentage: float
+    passingPercentage: int = 60
+    passed: Optional[bool] = None
+    timeLimitMinutes: Optional[int] = None
+    expiresAt: Optional[datetime] = None
     status: Literal["in_progress", "submitted"]
     createdAt: datetime
     submittedAt: Optional[datetime] = None
@@ -348,6 +355,8 @@ class AdminQuizAttemptResponse(BaseModel):
     score: int
     maxScore: int
     percentage: float
+    passingPercentage: int = 60
+    passed: Optional[bool] = None
     status: Literal["in_progress", "submitted"]
     createdAt: datetime
     submittedAt: Optional[datetime] = None

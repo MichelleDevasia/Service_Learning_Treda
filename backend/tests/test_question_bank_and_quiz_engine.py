@@ -112,12 +112,13 @@ def _seed_student(client: TestClient, db: Session, *, username: str, student_id:
     return stu
 
 
-def _login_student(client: TestClient, student_id: str) -> None:
+def _login_student(client: TestClient, student_id: str) -> str:
     r = client.post(
         "/api/v1/auth/login/student",
         json={"studentIdOrUsername": student_id, "password": "StudentPass123", "captchaToken": "treda_verified_token_test"},
     )
     assert r.status_code == 200, r.text
+    return r.json()["csrfToken"]
 
 
 def _make_questions_text(count: int) -> str:
@@ -310,21 +311,42 @@ def test_random_quiz_generation_auto_grading_and_security(
     client.post(f"/api/v1/admin/assessments/question-banks/{r_p2['id']}/approve", headers={"X-CSRF-Token": csrf})
 
     # Student A login
-    _login_student(client, "QB-STU-A")
+    stu_a_csrf = _login_student(client, "QB-STU-A")
 
     # Security: Student cannot access admin endpoints or source PDF or P2 bank
     assert client.get("/api/v1/admin/assessments/question-banks").status_code == 403
     assert client.get(f"/api/v1/admin/assessments/question-banks/{bank_id}/source").status_code == 403
-    assert client.post(f"/api/v1/student/assessments/question-banks/{r_p2['id']}/generate").status_code == 403
+    assert (
+        client.post(
+            f"/api/v1/student/assessments/question-banks/{r_p2['id']}/generate",
+            headers={"X-CSRF-Token": stu_a_csrf},
+        ).status_code
+        == 403
+    )
 
     # Fewer than 10 questions returns clear 400 error
-    assert client.post(f"/api/v1/student/assessments/question-banks/{r_5['id']}/generate").status_code == 400
+    assert (
+        client.post(
+            f"/api/v1/student/assessments/question-banks/{r_5['id']}/generate",
+            headers={"X-CSRF-Token": stu_a_csrf},
+        ).status_code
+        == 400
+    )
 
     # Exactly 10 questions succeeds
-    assert client.post(f"/api/v1/student/assessments/question-banks/{r_10['id']}/generate").status_code == 200
+    assert (
+        client.post(
+            f"/api/v1/student/assessments/question-banks/{r_10['id']}/generate",
+            headers={"X-CSRF-Token": stu_a_csrf},
+        ).status_code
+        == 200
+    )
 
     # Generate 2 attempts from 50-question bank for Student A
-    gen1 = client.post(f"/api/v1/student/assessments/question-banks/{bank_id}/generate")
+    gen1 = client.post(
+        f"/api/v1/student/assessments/question-banks/{bank_id}/generate",
+        headers={"X-CSRF-Token": stu_a_csrf},
+    )
     assert gen1.status_code == 200, gen1.text
     g1 = gen1.json()
     assert len(g1["questions"]) == 10
@@ -336,7 +358,10 @@ def test_random_quiz_generation_auto_grading_and_security(
     assert "correctBoolean" not in raw_dump
     assert "expectedAnswer" not in raw_dump
 
-    gen2 = client.post(f"/api/v1/student/assessments/question-banks/{bank_id}/generate")
+    gen2 = client.post(
+        f"/api/v1/student/assessments/question-banks/{bank_id}/generate",
+        headers={"X-CSRF-Token": stu_a_csrf},
+    )
     assert gen2.status_code == 200
     g2 = gen2.json()
     assert g2["attemptId"] != g1["attemptId"]
@@ -354,6 +379,7 @@ def test_random_quiz_generation_auto_grading_and_security(
 
     sub1 = client.post(
         f"/api/v1/student/assessments/attempts/{g1['attemptId']}/submit",
+        headers={"X-CSRF-Token": stu_a_csrf},
         json={"answers": answers_partial},
     )
     assert sub1.status_code == 200, sub1.text
@@ -368,6 +394,7 @@ def test_random_quiz_generation_auto_grading_and_security(
     assert (
         client.post(
             f"/api/v1/student/assessments/attempts/{g1['attemptId']}/submit",
+            headers={"X-CSRF-Token": stu_a_csrf},
             json={"answers": answers_partial},
         ).status_code
         == 400
@@ -380,18 +407,23 @@ def test_random_quiz_generation_auto_grading_and_security(
     }
     res2 = client.post(
         f"/api/v1/student/assessments/attempts/{g2['attemptId']}/submit",
+        headers={"X-CSRF-Token": stu_a_csrf},
         json={"answers": answers_all},
     ).json()
     assert res2["score"] == 10
     assert res2["percentage"] == 100.0
 
     # Student B login: cannot submit Student A's attempt, generates independent attempt
-    _login_student(client, "QB-STU-B")
-    gen_b = client.post(f"/api/v1/student/assessments/question-banks/{bank_id}/generate").json()
+    stu_b_csrf = _login_student(client, "QB-STU-B")
+    gen_b = client.post(
+        f"/api/v1/student/assessments/question-banks/{bank_id}/generate",
+        headers={"X-CSRF-Token": stu_b_csrf},
+    ).json()
     assert gen_b["attemptId"] != g1["attemptId"]
     assert (
         client.post(
             f"/api/v1/student/assessments/attempts/{g1['attemptId']}/submit",
+            headers={"X-CSRF-Token": stu_b_csrf},
             json={"answers": {}},
         ).status_code
         == 403
@@ -403,6 +435,7 @@ def test_random_quiz_generation_auto_grading_and_security(
     }
     res_b = client.post(
         f"/api/v1/student/assessments/attempts/{gen_b['attemptId']}/submit",
+        headers={"X-CSRF-Token": stu_b_csrf},
         json={"answers": answers_zero},
     ).json()
     assert res_b["score"] == 0

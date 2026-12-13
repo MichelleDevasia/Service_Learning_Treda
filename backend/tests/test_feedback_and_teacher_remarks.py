@@ -45,12 +45,13 @@ def _seed_student(db: Session, *, username: str, student_id: str) -> User:
     return stu
 
 
-def _login_student(client: TestClient, student_id: str) -> None:
+def _login_student(client: TestClient, student_id: str) -> str:
     r = client.post(
         "/api/v1/auth/login/student",
         json={"studentIdOrUsername": student_id, "password": "StudentPass123", "captchaToken": "treda_verified_token_test"},
     )
     assert r.status_code == 200, r.text
+    return r.json()["csrfToken"]
 
 
 def test_course_feedback_workflow_validation_analytics_and_privacy(
@@ -122,13 +123,14 @@ def test_course_feedback_workflow_validation_analytics_and_privacy(
     assert client.get(f"/api/v1/admin/feedback/forms/{form_id}/analytics").status_code == 403
 
     # Enrolled student sees form; missing required answer rejected
-    _login_student(client, "FB-001")
+    stu_csrf = _login_student(client, "FB-001")
     forms = client.get(f"/api/v1/courses/{course.id}/feedback-forms").json()
     assert len(forms) == 1
     assert forms[0]["hasSubmitted"] is False
 
     bad_sub = client.post(
         f"/api/v1/feedback-forms/{form_id}/submit",
+        headers={"X-CSRF-Token": stu_csrf},
         json={"answers": [{"questionId": q_star["id"], "ratingValue": 5}]},
     )
     assert bad_sub.status_code == 400
@@ -136,6 +138,7 @@ def test_course_feedback_workflow_validation_analytics_and_privacy(
     # Valid submission with optional text question left blank
     good_sub = client.post(
         f"/api/v1/feedback-forms/{form_id}/submit",
+        headers={"X-CSRF-Token": stu_csrf},
         json={
             "answers": [
                 {"questionId": q_star["id"], "ratingValue": 5},
@@ -150,6 +153,7 @@ def test_course_feedback_workflow_validation_analytics_and_privacy(
     assert (
         client.post(
             f"/api/v1/feedback-forms/{form_id}/submit",
+            headers={"X-CSRF-Token": stu_csrf},
             json={
                 "answers": [
                     {"questionId": q_star["id"], "ratingValue": 4},
