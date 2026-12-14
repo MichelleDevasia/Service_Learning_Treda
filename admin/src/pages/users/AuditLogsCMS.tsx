@@ -1,14 +1,60 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { adminAuthService } from '../../services/adminAuthService';
+import type { LiveAuditLog } from '../../services/adminOperations';
 import { ShieldCheck, History, Search } from 'lucide-react';
 import { adminDataService } from '../../services/adminDataService';
 import type { AuditLog } from '../../types/admin';
 
+interface AuditPage { items: LiveAuditLog[]; nextOffset: number | null }
+
+const initialFilters = { source: '', actor: '', action: '', search: '', start: '', end: '' };
+const field = 'mt-1 block w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white';
+
+function localDay(date: string, next = false) {
+  const value = new Date(date + 'T00:00:00');
+  if (next) value.setDate(value.getDate() + 1);
+  return value.toISOString();
+}
+
 export const AuditLogsCMS: React.FC = () => {
-  const [logs] = useState<AuditLog[]>(adminDataService.getAuditLogs());
+  const connected = adminAuthService.isBackendConfigured();
+  const [logs] = useState<AuditLog[]>(() => connected ? [] : adminDataService.getAuditLogs());
+  const [draft, setDraft] = useState(initialFilters);
+  const [filters, setFilters] = useState(initialFilters);
+  const [page, setPage] = useState<AuditPage | null>(null);
+  const [error, setError] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [catFilter, setCatFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
 
-  const filtered = logs.filter((log) => {
+  useEffect(() => {
+    if (!connected) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ offset: String(offset) });
+    for (const [key, value] of Object.entries(filters)) {
+      if (!value.trim()) continue;
+      params.set(key, key === 'start' ? localDay(value) : key === 'end' ? localDay(value, true) : value.trim());
+    }
+    adminAuthService.request<AuditPage>('/api/v1/admin/audit-logs?' + params, { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setPage(data); })
+      .catch(err => {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load audit records.');
+      });
+    return () => controller.abort();
+  }, [connected, filters, offset, revision]);
+
+  function apply(next: typeof initialFilters) {
+    setError('');
+    setPage(null);
+    setOffset(0);
+    setFilters(next);
+    setRevision(value => value + 1);
+  }
+
+  const filtered = connected ? (page?.items || []).map(log => ({
+    ...log, timestamp: new Date(log.timestamp).toLocaleString(),
+  })) : logs.filter((log) => {
     const matchesCat = catFilter === 'all' || log.category === catFilter;
     const matchesSearch =
       log.action.toLowerCase().includes(search.toLowerCase()) ||
@@ -41,7 +87,37 @@ export const AuditLogsCMS: React.FC = () => {
       </div>
 
       {/* Filter Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+      {connected ? (
+        <form className="grid gap-3 rounded-2xl border border-slate-800 p-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event => {
+          event.preventDefault();
+          if (draft.start && draft.end && draft.start > draft.end) {
+            setError('Choose an end date on or after the start date.');
+            return;
+          }
+          apply(draft);
+        }}>
+          <label className="text-xs">Source<select className={field} value={draft.source}
+            onChange={event => setDraft({ ...draft, source: event.target.value })}>
+            <option value="">All records</option><option value="lms">LMS activity</option><option value="auth">Authentication and account activity</option>
+          </select></label>
+          <label className="text-xs">Performed by<input className={field} maxLength={160} value={draft.actor}
+            onChange={event => setDraft({ ...draft, actor: event.target.value })} /></label>
+          <label className="text-xs">Action<input className={field} maxLength={160} value={draft.action}
+            onChange={event => setDraft({ ...draft, action: event.target.value })} /></label>
+          <label className="text-xs">Details contain<input className={field} maxLength={160} value={draft.search}
+            onChange={event => setDraft({ ...draft, search: event.target.value })} /></label>
+          <label className="text-xs">From date<input type="date" className={field} value={draft.start}
+            onChange={event => setDraft({ ...draft, start: event.target.value })} /></label>
+          <label className="text-xs">Through date<input type="date" className={field} value={draft.end}
+            onChange={event => setDraft({ ...draft, end: event.target.value })} /></label>
+          <div className="flex gap-3 sm:col-span-2">
+            <button type="submit" className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-semibold text-slate-950">Apply filters</button>
+            <button type="button" className="rounded-lg border border-slate-700 px-3 py-2 text-sm" onClick={() => {
+              setDraft(initialFilters); apply(initialFilters);
+            }}>Clear filters</button>
+          </div>
+        </form>
+      ) : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
         <div className="flex items-center gap-2 flex-wrap">
           {['all', 'CMS', 'Academic LMS', 'Course LMS', 'Grading', 'Security', 'Bookings'].map((cat) => (
             <button
@@ -69,6 +145,14 @@ export const AuditLogsCMS: React.FC = () => {
           />
         </div>
       </div>
+
+      }
+      {error && <div className="rounded-xl border border-rose-800 p-3 text-sm text-rose-300">
+        <p role="alert">{error}</p>
+        <button type="button" className="mt-2 underline" onClick={() => apply(filters)}>Reload audit records</button>
+      </div>}
+      {connected && !page && !error && <p role="status" className="text-sm text-slate-400">Loading audit records...</p>}
+      {(!connected || page) && filtered.length === 0 && <p className="text-sm text-slate-400">No audit records match these filters.</p>}
 
       {/* Logs Table */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
@@ -112,6 +196,14 @@ export const AuditLogsCMS: React.FC = () => {
           </table>
         </div>
       </div>
+      {connected && (offset > 0 || page?.nextOffset != null) && (
+        <nav aria-label="Audit pages" className="flex flex-wrap gap-3">
+          <button type="button" disabled={offset === 0 || !page} className="rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50"
+            onClick={() => { setPage(null); setError(''); setOffset(offset - 25); }}>Previous page</button>
+          <button type="button" disabled={page?.nextOffset == null} className="rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50"
+            onClick={() => { if (page?.nextOffset != null) { setPage(null); setError(''); setOffset(page.nextOffset); } }}>Next page</button>
+        </nav>
+      )}
     </div>
   );
 };

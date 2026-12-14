@@ -1,3 +1,5 @@
+import { LiveSessionBookings } from './LiveSessionBookings';
+import { adminAuthService } from '../../services/adminAuthService';
 import React, { useState } from 'react';
 import {
   CalendarClock,
@@ -11,7 +13,11 @@ import {
 import { adminDataService } from '../../services/adminDataService';
 import type { SessionBooking } from '../../types/admin';
 
-export const SessionBookingsCMS: React.FC = () => {
+export const SessionBookingsCMS: React.FC = () => (
+  adminAuthService.isBackendConfigured() ? <LiveSessionBookings /> : <DemoSessionBookings />
+);
+
+const DemoSessionBookings: React.FC = () => {
   const [bookings, setBookings] = useState<SessionBooking[]>(adminDataService.getBookings());
   const [selectedBooking, setSelectedBooking] = useState<SessionBooking | null>(null);
   const [trainerInput, setTrainerInput] = useState('');

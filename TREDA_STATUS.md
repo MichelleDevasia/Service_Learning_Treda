@@ -113,3 +113,20 @@ Review existing video duration mismatches and PostgreSQL index differences witho
 - Local video uploads and lesson edits now prefer duration read from the stored file with FFprobe when available, with the existing configured duration as a fallback. A measured correction on the same video version rechecks existing playback evidence. For TRIAL 1-STAGE 3, Module 1's 180-second target was corrected to 51 seconds from the uploaded 50.54-second file. Existing playback and document records were preserved. Both modules now show 100% for the enrolled test student and the published final has no pending coursework.
 
 - Admins can delete unused finals and their dedicated question banks, or archive a used final after active attempts end. Archived finals are removed from learner availability and current certification requirements, while attempts and issued certificates remain available. Both actions are recorded in LMS audit history.
+
+
+## Stage 7 course consultations
+
+- Enrolled academic and community learners can request a 30-minute consultation in the course. In Sessions & Doubt Clearing, admins can confirm a requested time, propose another time, decline a request, or cancel a future confirmed session. Learners can accept a proposal, decline it back to pending, or cancel. A rescheduling proposal replaces the previous reservation.
+- Confirmed and proposed times reserve a slot across courses. Trainer email identifies the trainer for overlap checks, and the server also checks learner conflicts. PostgreSQL serializes reservation changes. Dates are stored in UTC and displayed in the viewer's local time zone.
+- Learners see their own bookings and the Google Meet or Zoom link once confirmed. Both portals show status history. Admin changes and learner decisions are recorded in the LMS audit log. The admin dashboard booking count uses live pending requests.
+- Migration 0021_course_bookings is applied locally. Previous demo bookings remain demo data. Faculty availability calendars, automatic meeting creation and external notifications are outside this stage.
+
+- The Course Feedback editor now reads the paginated course catalogue correctly. Chrome verified selecting a course on page two, creating and publishing a feedback form, receiving a learner response, and viewing the response in admin analytics. No backend or database change was needed for this fix.
+
+
+## Stage 8 admin operations, first increment
+
+- The operational dashboard now reads academic enrolment, user, programme, subject, course, active video lesson and pending evaluation counts from the backend. Its review queue and recent admin activity show existing PostgreSQL records. The pending consultations count remains connected.
+- The admin audit viewer combines existing LMS and authentication records in a read-only paginated view. It supports source, actor, action, details and local date filters. The API does not include IP addresses or raw audit metadata. No schema migration was required.
+- Shared login-page drafts, preview and publishing are the next Stage 8 increment.

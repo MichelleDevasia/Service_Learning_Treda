@@ -49,6 +49,7 @@ from app.models.document_assessment import (
     DocumentKnowledgeAssessment,
     DocumentRereadingCycle,
 )
+from app.models.booking import CourseBooking
 from app.models.final_exam import CourseCertificate, FinalAttempt, FinalExam, FinalQuestionBank
 from app.models.discussion import DiscussionPost, DiscussionVote
 from app.models.user import (
@@ -64,6 +65,7 @@ from app.models.user import (
 
 __all__ = [
     "Base",
+    "CourseBooking",
     "CourseCertificate",
     "FinalAttempt",
     "FinalExam",

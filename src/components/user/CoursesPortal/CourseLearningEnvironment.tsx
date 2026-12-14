@@ -1,3 +1,4 @@
+import { CourseBookings } from './CourseBookings';
 import { CourseFinals } from './CourseFinals';
 import { CourseDiscussionForum } from '../../common/CourseDiscussionForum';
 import { useModuleActivities } from './useModuleActivities';
@@ -2191,7 +2192,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       )}
 
       {/* TAB 3: BOOK A SESSION WITH TREDA */}
-      {learningTab === 'book-session' && (
+      {learningTab === 'book-session' && useBackend && <CourseBookings key={course.id} courseId={course.id} />}
+      {learningTab === 'book-session' && !useBackend && (
         <div className="space-y-6">
           <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
             <span className="text-xs font-mono font-bold uppercase text-teal-400">

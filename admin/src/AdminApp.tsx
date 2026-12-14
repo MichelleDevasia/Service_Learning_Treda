@@ -1,3 +1,4 @@
+import { useDashboardSummary } from './services/adminOperations';
 import React, { useState, useEffect } from 'react';
 import { adminAuthService } from './services/adminAuthService';
 import { AdminLoginPage } from './pages/AdminLoginPage';
@@ -25,6 +26,10 @@ export const AdminApp: React.FC = () => {
     adminAuthService.isAuthenticated()
   );
   const [currentSection, setCurrentSection] = useState<AdminSection>('dashboard');
+  const dashboard = useDashboardSummary(
+    isAuthenticated && !isCheckingSession && currentPath === '/' && adminAuthService.isBackendConfigured(),
+    currentSection,
+  );
 
   const navigateToLogin = () => {
     window.history.replaceState({}, '', '/');
@@ -56,6 +61,7 @@ export const AdminApp: React.FC = () => {
   };
 
   const handleLogout = async () => {
+    dashboard.clear();
     await adminAuthService.logout();
     setIsAuthenticated(false);
   };
@@ -85,9 +91,10 @@ export const AdminApp: React.FC = () => {
       currentSection={currentSection}
       onSelectSection={setCurrentSection}
       onLogout={handleLogout}
+      pendingEvaluations={dashboard.summary?.stats.pendingEvaluations}
     >
       {currentSection === 'dashboard' && (
-        <AdminDashboardOverview onNavigate={setCurrentSection} />
+        <AdminDashboardOverview onNavigate={setCurrentSection} dashboard={dashboard} />
       )}
       {currentSection === 'cms-login' && <LoginPageCMS />}
       {currentSection === 'academic-lms' && <AcademicProgramsCMS />}

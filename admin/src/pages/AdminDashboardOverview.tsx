@@ -1,4 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import type { DashboardSummary } from '../services/adminOperations';
+import { formatBookingTime } from '../../../src/types/booking';
+import { adminAuthService } from '../services/adminAuthService';
+import { usePendingBookings } from '../services/usePendingBookings';
+import React from 'react';
 import {
   Users,
   GraduationCap,
@@ -18,76 +22,79 @@ import type { AdminSection } from '../components/layout/AdminSidebar';
 
 interface AdminDashboardOverviewProps {
   onNavigate: (section: AdminSection) => void;
+  dashboard: { summary: DashboardSummary | null; error: string; retry: () => void };
 }
 
-export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ onNavigate }) => {
-  const [stats, setStats] = useState(adminDataService.getDashboardStats());
-  const [recentLogs, setRecentLogs] = useState(adminDataService.getAuditLogs().slice(0, 5));
-  const [pendingSubmissions, setPendingSubmissions] = useState(
-    adminDataService.getSubmissions().filter((s) => s.status === 'pending')
-  );
-  const [pendingBookings, setPendingBookings] = useState(
-    adminDataService.getBookings().filter((b) => b.status === 'pending')
-  );
-
-  useEffect(() => {
-    // Refresh live stats
-    setStats(adminDataService.getDashboardStats());
-    setRecentLogs(adminDataService.getAuditLogs().slice(0, 5));
-    setPendingSubmissions(adminDataService.getSubmissions().filter((s) => s.status === 'pending'));
-    setPendingBookings(adminDataService.getBookings().filter((b) => b.status === 'pending'));
-  }, []);
+export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ onNavigate, dashboard }) => {
+  const liveBookings = usePendingBookings();
+  const connected = adminAuthService.isBackendConfigured();
+  const demoStats = connected ? null : adminDataService.getDashboardStats();
+  const stats = connected ? dashboard.summary?.stats : demoStats;
+  const recentLogs = connected ? (dashboard.summary?.recentLogs || []).map(log => ({
+    ...log, timestamp: new Date(log.timestamp).toLocaleString(),
+  })) : adminDataService.getAuditLogs().slice(0, 5);
+  const pendingSubmissions = connected ? dashboard.summary?.pendingSubmissions || [] :
+    adminDataService.getSubmissions().filter(submission => submission.status === 'pending');
+  const pendingBookingCount = connected ? liveBookings?.totalCount ?? null : demoStats?.pendingBookings;
+  const pendingBookings = connected ? (liveBookings?.items || []).slice(0, 5).map(booking => ({
+    id: booking.id, userName: booking.learnerName, topic: booking.topic, when: formatBookingTime(booking.requestedStart),
+  })) : adminDataService.getBookings().filter(booking => booking.status === 'pending').map(booking => ({
+    id: booking.id, userName: booking.userName, topic: booking.topic, when: booking.requestedDate + ' / ' + booking.timeSlot,
+  }));
+  const loading = connected && !dashboard.summary && !dashboard.error;
+  const unknownCount = loading ? 'Loading...' : 'Unavailable';
+  const pendingEvaluations = stats?.pendingEvaluations;
 
   const statCards = [
     {
       label: 'Enrolled Academic Students',
-      value: stats.totalStudents,
-      sub: `${stats.activeStudents} Active in MLCU / Affiliated Programs`,
+      value: (connected ? dashboard.summary?.stats.enrolledStudents : demoStats?.totalStudents) ?? unknownCount,
+      sub: stats ? `${stats.activeStudents} active academic student accounts` : 'Active academic student accounts',
       icon: <GraduationCap className="w-5 h-5 text-emerald-400" />,
       color: 'border-emerald-800/40 bg-emerald-950/20 text-emerald-300',
       action: () => onNavigate('users'),
     },
     {
       label: 'Community Learners',
-      value: stats.totalUsers,
-      sub: `${stats.activeUsers} Registered practitioners & public`,
+      value: stats?.totalUsers ?? unknownCount,
+      sub: stats ? `${stats.activeUsers} active community accounts` : 'Community learner accounts',
       icon: <Users className="w-5 h-5 text-blue-400" />,
       color: 'border-blue-800/40 bg-blue-950/20 text-blue-300',
       action: () => onNavigate('users'),
     },
     {
       label: 'Academic Programs & Subjects',
-      value: `${stats.totalPrograms} Programs / ${stats.totalSubjects} Subjects`,
-      sub: 'MSW, MSc Counselling Psychology',
+      value: stats ? `${stats.totalPrograms} Programmes / ${stats.totalSubjects} Subjects` : unknownCount,
+      sub: 'Programmes and subjects in the catalogue',
       icon: <BookOpen className="w-5 h-5 text-amber-400" />,
       color: 'border-amber-800/40 bg-amber-950/20 text-amber-300',
       action: () => onNavigate('academic-lms'),
     },
     {
       label: 'Courses & Video Lessons',
-      value: `${stats.totalCourses} Courses / ${stats.totalVideos} Videos`,
-      sub: 'Hosted on Bunny Stream CDN (HLS/1080p)',
+      value: stats ? `${stats.totalCourses} Courses / ${stats.totalVideos} Videos` : unknownCount,
+      sub: 'Course catalogue and active video lessons',
       icon: <Video className="w-5 h-5 text-indigo-400" />,
       color: 'border-indigo-800/40 bg-indigo-950/20 text-indigo-300',
       action: () => onNavigate('courses-lms'),
     },
     {
       label: 'Pending Evaluations',
-      value: stats.pendingEvaluations,
+      value: pendingEvaluations ?? unknownCount,
       sub: 'Student & learner submissions awaiting grades',
       icon: <FileCheck2 className="w-5 h-5 text-rose-400" />,
       color: 'border-rose-800/40 bg-rose-950/20 text-rose-300',
       action: () => onNavigate('assessments'),
-      alert: stats.pendingEvaluations > 0,
+      alert: (pendingEvaluations ?? 0) > 0,
     },
     {
       label: 'Doubt-Clearing Requests',
-      value: stats.pendingBookings,
+      value: pendingBookingCount ?? "Unavailable",
       sub: '1-on-1 consultations awaiting trainer booking',
       icon: <CalendarClock className="w-5 h-5 text-teal-400" />,
       color: 'border-teal-800/40 bg-teal-950/20 text-teal-300',
       action: () => onNavigate('bookings'),
-      alert: stats.pendingBookings > 0,
+      alert: (pendingBookingCount ?? 0) > 0,
     },
   ];
 
@@ -123,6 +130,10 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
         </div>
       </div>
 
+      {dashboard.error && <div className="rounded-xl border border-rose-800 p-3 text-sm text-rose-300">
+        <p role="alert">{dashboard.error}</p>
+        <button type="button" className="mt-2 underline" onClick={dashboard.retry}>Retry dashboard</button>
+      </div>}
       {/* KPI Statistic Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {statCards.map((card, i) => (
@@ -198,14 +209,14 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
             className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors flex items-center gap-2 cursor-pointer"
           >
             <FileCheck2 className="w-3.5 h-3.5 text-rose-400" />
-            <span>Grade Submissions ({stats.pendingEvaluations})</span>
+            <span>Grade Submissions ({pendingEvaluations ?? unknownCount})</span>
           </button>
           <button
             onClick={() => onNavigate('bookings')}
             className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors flex items-center gap-2 cursor-pointer"
           >
             <CalendarClock className="w-3.5 h-3.5 text-teal-400" />
-            <span>Review Doubt Bookings ({stats.pendingBookings})</span>
+            <span>Review Doubt Bookings ({pendingBookingCount ?? "unavailable"})</span>
           </button>
         </div>
       </div>
@@ -223,7 +234,9 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
           </div>
 
           <div className="space-y-2.5">
-            {pendingSubmissions.length === 0 && pendingBookings.length === 0 ? (
+            {connected && !dashboard.summary && pendingBookings.length === 0 ? (
+              <p className="text-sm text-slate-400">{dashboard.error ? 'Submission queue unavailable.' : 'Loading review queue...'}</p>
+            ) : pendingSubmissions.length === 0 && pendingBookings.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500">
                 All submissions and consultation bookings are currently up to date.
               </div>
@@ -267,7 +280,7 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-400 mt-0.5">{bk.topic}</p>
-                      <p className="text-[10px] text-slate-500">{bk.requestedDate} • {bk.timeSlot}</p>
+                      <p className="text-[10px] text-slate-500">{bk.when}</p>
                     </div>
 
                     <button
@@ -299,6 +312,9 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
           </div>
 
           <div className="space-y-2.5">
+            {recentLogs.length === 0 && <p className="text-sm text-slate-400">
+              {dashboard.error ? 'Recent activity unavailable.' : loading ? 'Loading recent activity...' : 'No administrative activity recorded yet.'}
+            </p>}
             {recentLogs.map((log) => (
               <div
                 key={log.id}

@@ -1,3 +1,5 @@
+import { usePendingBookings } from '../../services/usePendingBookings';
+import { adminAuthService } from '../../services/adminAuthService';
 import React from 'react';
 import { AdminHeader } from './AdminHeader';
 import { AdminSidebar, type AdminSection } from './AdminSidebar';
@@ -8,6 +10,7 @@ interface AdminLayoutProps {
   onSelectSection: (section: AdminSection) => void;
   onLogout: () => void;
   children: React.ReactNode;
+  pendingEvaluations?: number;
 }
 
 export const AdminLayout: React.FC<AdminLayoutProps> = ({
@@ -15,8 +18,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   onSelectSection,
   onLogout,
   children,
+  pendingEvaluations,
 }) => {
   const stats = adminDataService.getDashboardStats();
+  const pendingBookings = usePendingBookings();
 
   const sectionTitles: Record<AdminSection, string> = {
     dashboard: 'Operational Dashboard',
@@ -41,8 +46,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           currentSection={currentSection}
           onSelectSection={onSelectSection}
           pendingBadges={{
-            evaluations: stats.pendingEvaluations,
-            bookings: stats.pendingBookings,
+            evaluations: adminAuthService.isBackendConfigured() ? pendingEvaluations ?? 0 : stats.pendingEvaluations,
+            bookings: adminAuthService.isBackendConfigured() ? pendingBookings?.totalCount ?? 0 : stats.pendingBookings,
           }}
         />
 
