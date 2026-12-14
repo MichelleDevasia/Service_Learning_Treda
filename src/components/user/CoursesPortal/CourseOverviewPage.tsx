@@ -263,7 +263,7 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <Check className="w-4 h-4 text-teal-400 shrink-0" />
-                <span>Accredited certificate upon course completion</span>
+                <span>Certificate after meeting course requirements and passing all finals</span>
               </div>
             </div>
           </div>
