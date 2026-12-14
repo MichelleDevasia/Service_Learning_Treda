@@ -49,6 +49,8 @@ from app.models.document_assessment import (
     DocumentKnowledgeAssessment,
     DocumentRereadingCycle,
 )
+from app.models.final_exam import CourseCertificate, FinalAttempt, FinalExam, FinalQuestionBank
+from app.models.discussion import DiscussionPost, DiscussionVote
 from app.models.user import (
     AdminProfile,
     AuthAuditLog,
@@ -62,6 +64,12 @@ from app.models.user import (
 
 __all__ = [
     "Base",
+    "CourseCertificate",
+    "FinalAttempt",
+    "FinalExam",
+    "FinalQuestionBank",
+    "DiscussionPost",
+    "DiscussionVote",
     "User",
     "StudentProfile",
     "CommunityUserProfile",

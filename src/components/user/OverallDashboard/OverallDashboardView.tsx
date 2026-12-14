@@ -1,3 +1,4 @@
+import { LiveCertificateGallery } from './LiveCertificateGallery';
 import React, { useState } from 'react';
 import {
   Edit3,
@@ -160,7 +161,7 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
             {enrolledCourses.map((c) => {
               const pct = calculateCourseProgressPercentage(c.id);
               const prog = courseProgress[c.id];
-              const isDone = prog?.isCompleted || pct === 100;
+              const isDone = useBackend ? prog?.isCompleted === true : prog?.isCompleted || pct === 100;
               const hasCert = certificates.some((cert) => cert.courseId === c.id);
 
               return (
@@ -316,6 +317,7 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
       </div>
 
       {/* 15.4 CERTIFICATES GALLERY COMPONENT */}
+      {useBackend ? <LiveCertificateGallery /> : (
       <div className="space-y-4">
         <div className="flex items-center justify-between pb-2 border-b border-slate-800">
           <div>
@@ -378,6 +380,7 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
           </div>
         )}
       </div>
+      )}
 
       {/* Edit Profile Modal */}
       {isEditingProfile && (

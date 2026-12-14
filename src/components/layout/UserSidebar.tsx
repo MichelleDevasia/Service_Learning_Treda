@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { authService } from '../../services/authService';
+import { CERTIFICATES_UPDATED } from '../../services/certificateService';
 import { BookOpenCheck, LayoutDashboard, User, X, ExternalLink, GraduationCap } from 'lucide-react';
 import { useCourseLearning } from '../../context/CourseLearningContext';
 
@@ -18,6 +20,23 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
   onCloseMobile,
 }) => {
   const { userProfile, enrolledCourseIds, certificates } = useCourseLearning();
+  const connected = authService.isBackendConfigured();
+  const [liveCount, setLiveCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!connected) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      authService.request<Array<{ id: string }>>('/api/v1/certificates', { signal: controller.signal })
+        .then(rows => { if (!controller.signal.aborted) setLiveCount(rows.length); })
+        .catch(() => { if (!controller.signal.aborted) setLiveCount(null); });
+    };
+    refresh();
+    window.addEventListener(CERTIFICATES_UPDATED, refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener(CERTIFICATES_UPDATED, refresh);
+    };
+  }, [connected, userProfile.email]);
 
   return (
     <>
@@ -75,7 +94,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
             </div>
             <div>
               <span className="block text-slate-500 uppercase tracking-wider font-semibold">Certificates</span>
-              <span className="font-semibold text-slate-300">{certificates.length} Earned</span>
+              <span className="font-semibold text-slate-300">{connected ? liveCount ?? '?' : certificates.length} Earned</span>
             </div>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { VerifyCertificatePage } from '../pages/VerifyCertificatePage';
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { LoginPage } from '../pages/LoginPage';
@@ -45,6 +46,8 @@ export const AppRoutes: React.FC = () => {
           </ProtectedRoute>
         }
       />
+
+      <Route path="/certificates/verify/:code" element={<VerifyCertificatePage key={window.location.pathname} />} />
 
       {/* Wildcard Fallback */}
       <Route path="*" element={<Navigate to="/login" replace />} />

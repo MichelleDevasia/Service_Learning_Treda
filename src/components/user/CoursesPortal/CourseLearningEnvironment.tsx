@@ -1,3 +1,7 @@
+import { CourseFinals } from './CourseFinals';
+import { CourseDiscussionForum } from '../../common/CourseDiscussionForum';
+import { useModuleActivities } from './useModuleActivities';
+import { ModuleAssessments } from './ModuleAssessments';
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
@@ -26,6 +30,8 @@ interface CourseLearningEnvironmentProps {
   course: Course;
   onExit: () => void;
 }
+
+const requestDiscussions = authService.request.bind(authService);
 
 export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps> = ({
   course,
@@ -60,10 +66,15 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   const overallPct = calculateCourseProgressPercentage(course.id);
   const backendProgress = backendCourseProgress[course.id];
   const [completingTextLesson, setCompletingTextLesson] = useState(false);
+  const [progressError, setProgressError] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const refreshProgress = async () => {
+    setProgressError(!(await loadCourseProgress(course.id)));
+  };
 
   useEffect(() => {
     if (useBackend) {
-      void loadCourseProgress(course.id);
+      void refreshProgress();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course.id, useBackend]);
@@ -71,6 +82,12 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   // Active module & activity tab
   const [activeModuleIndex, setActiveModuleIndex] = useState(0);
   const currentModule: CourseModule | undefined = course.modules[activeModuleIndex] || course.modules[0];
+
+  const activities = useModuleActivities(course.id, useBackend ? currentModule?.id : undefined);
+  const reloadActivities = () => {
+    activities.reload();
+    void refreshProgress();
+  };
 
   // Learning mode tabs
   const [learningTab, setLearningTab] = useState<
@@ -87,6 +104,13 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   const activeQuizIndex = 0;
 
   const activeLessonSummary = currentModule?.videos?.[activeVideoIndex] || null;
+  const lessonStatuses = backendProgress?.modules.find((m) => m.moduleId === currentModule?.id)?.lessons;
+  const activeStatus = lessonStatuses?.find((lesson) => lesson.lessonId === activeLessonSummary?.id);
+  const selectModule = (index: number) => {
+    if (index !== activeModuleIndex) setActiveVideoIndex(0);
+    setActiveModuleIndex(index);
+    setActiveActivityType('video');
+  };
   const [videoPlayback, setVideoPlayback] = useState<{
     provider: string;
     playbackUrl: string | null;
@@ -115,6 +139,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   });
   const videoElRef = React.useRef<HTMLVideoElement | null>(null);
   const videoSeqRef = React.useRef<number>(0);
+  const videoQueue = React.useRef(Promise.resolve());
+  const lastVideoTick = React.useRef(0);
   const maxWatchedRef = React.useRef<number>(0);
   const videoSessionIdRef = React.useRef<string | null>(null);
 
@@ -147,6 +173,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
     startingPage?: number | null;
     completing?: boolean;
     completionError?: string | null;
+    readingError?: string | null;
     inactivityPaused: boolean;
     sessionId: string | null;
     sections: Array<{ pageNumber: number; title: string; paragraphs: string[] }>;
@@ -213,60 +240,68 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
     isPlaying: boolean,
   ) => {
     const el = videoElRef.current;
-    if (!el) return;
-    videoSeqRef.current += 1;
-    try {
-      const res = await authService.request<{
-        lastPositionSeconds: number;
-        maxWatchedSeconds: number;
-        accumulatedWatchedSeconds: number;
-        watchedPercentage: number;
-        isCompleted: boolean;
-        completedAt: string | null;
-        seekRejected: boolean;
-        allowedMaxPositionSeconds: number;
-      }>(
-        `/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/${sessionId}/progress`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            sequence: videoSeqRef.current,
-            currentPositionSeconds: el.currentTime || 0,
-            isPlaying,
-            playbackRate: el.playbackRate || 1.0,
-            isTabVisible: document.visibilityState === 'visible',
-            durationSeconds: Number.isFinite(el.duration) ? Math.round(el.duration) : undefined,
-          }),
-        },
-      );
-      maxWatchedRef.current = res.maxWatchedSeconds;
-      if (res.seekRejected && el) {
-        el.currentTime = res.allowedMaxPositionSeconds;
+    if (!el || videoSessionIdRef.current !== sessionId) return;
+    // Snapshot the interval now. Queue writes so a pause or end cannot overtake it.
+    const payload = {
+      sequence: ++videoSeqRef.current,
+      currentPositionSeconds: el.currentTime || 0,
+      isPlaying,
+      playbackRate: el.playbackRate || 1,
+      isTabVisible: document.visibilityState === 'visible',
+    };
+    videoQueue.current = videoQueue.current.then(async () => {
+      try {
+        const res = await authService.request<{
+          lastPositionSeconds: number;
+          maxWatchedSeconds: number;
+          accumulatedWatchedSeconds: number;
+          watchedPercentage: number;
+          isCompleted: boolean;
+          completedAt: string | null;
+          seekRejected: boolean;
+          allowedMaxPositionSeconds: number;
+        }>(
+          `/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/${sessionId}/progress`,
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          },
+        );
+        if (res.isCompleted) void refreshProgress();
+        if (videoSessionIdRef.current !== sessionId) return;
+        setSaveError(null);
+        maxWatchedRef.current = res.seekRejected
+          ? res.maxWatchedSeconds
+          : Math.max(maxWatchedRef.current, res.maxWatchedSeconds);
+        if (res.seekRejected && el) {
+          el.currentTime = res.allowedMaxPositionSeconds;
+        }
+
+        setVideoProgress((prev) => ({
+          ...prev,
+          lastPositionSeconds: res.lastPositionSeconds,
+          maxWatchedSeconds: res.maxWatchedSeconds,
+          accumulatedWatchedSeconds: res.accumulatedWatchedSeconds,
+          watchedPercentage: res.watchedPercentage ?? prev.watchedPercentage,
+          isCompleted: res.isCompleted ?? prev.isCompleted,
+          completedAt: res.completedAt ?? prev.completedAt,
+          seekWarning: res.seekRejected
+            ? 'Forward skipping into unwatched sections is disabled.'
+            : null,
+        }));
+      } catch {
+        if (videoSessionIdRef.current === sessionId) {
+          setSaveError('Could not save video progress. Check your connection and replay the last section.');
+        }
       }
-      if (res.isCompleted) {
-        void loadCourseProgress(course.id);
-      }
-      setVideoProgress((prev) => ({
-        ...prev,
-        lastPositionSeconds: res.lastPositionSeconds,
-        maxWatchedSeconds: res.maxWatchedSeconds,
-        accumulatedWatchedSeconds: res.accumulatedWatchedSeconds,
-        watchedPercentage: res.watchedPercentage ?? prev.watchedPercentage,
-        isCompleted: res.isCompleted ?? prev.isCompleted,
-        completedAt: res.completedAt ?? prev.completedAt,
-        seekWarning: res.seekRejected
-          ? 'Forward skipping into unwatched sections is disabled.'
-          : null,
-      }));
-    } catch {
-      // Network interruption safe: next heartbeat or reload resumes from last persisted position
-    }
+    });
   };
 
   const sendDocProgressHeartbeat = async (overridePage?: number, overrideEnd?: boolean) => {
     const cur = docViewerRef.current;
-    if (!cur || !cur.sessionId || !useBackend) return;
-    docSeqRef.current += 1;
+    if (!cur || !cur.sessionId || !useBackend || cur.completing) return;
+    if (cur.isCompleted && (!cur.rereadingRequired || cur.rereadingStatus === 'awaiting_rereading')) return;
+    const sequence = ++docSeqRef.current;
     const page = overridePage ?? cur.currentPage;
     const reachedEnd = overrideEnd ?? cur.reachedEnd;
     const hasRecentActivity = Date.now() - docLastActivityRef.current < 15000;
@@ -296,7 +331,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
         {
           method: 'POST',
           body: JSON.stringify({
-            sequence: docSeqRef.current,
+            sequence,
             currentPage: page,
             totalPages: Math.max(1, cur.totalPages),
             scrollPercent: reachedEnd || page >= cur.totalPages ? 100 : Math.round((page / cur.totalPages) * 100),
@@ -306,13 +341,15 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           }),
         },
       );
-      if (res.isCompleted) {
-        void loadCourseProgress(course.id);
+      if (sequence !== docSeqRef.current || docViewerRef.current?.sessionId !== cur.sessionId) return;
+      if (res.isCompleted && (!cur.isCompleted || cur.retakeUnlocked !== res.retakeUnlocked)) {
+        void refreshProgress();
       }
       setDocViewer((prev) =>
-        prev && prev.materialId === cur.materialId
+        prev && prev.sessionId === cur.sessionId
           ? {
               ...prev,
+              readingError: null,
               currentPage: res.currentPage,
               totalPages: res.totalPages,
               visitedPages: res.visitedPages,
@@ -336,7 +373,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           : prev,
       );
     } catch {
-      // Ignore transient network errors; server retains last saved progress
+      if (sequence !== docSeqRef.current) return;
+      setDocViewer((prev) => prev && prev.sessionId === cur.sessionId
+        ? { ...prev, readingError: 'Reading progress could not be saved. Please check your connection and try again.' }
+        : prev);
     }
   };
 
@@ -363,10 +403,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       if (data.viewerType === 'pdf' && data.streamUrl) {
         const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
         const resp = await fetch(`${apiBase}${data.streamUrl}`, { credentials: 'include' });
-        if (resp.ok) {
-          const blob = await resp.blob();
-          pdfObjectUrl = URL.createObjectURL(blob);
-        }
+        if (!resp.ok) throw new Error('Unable to load this PDF. Reopen it to try again.');
+        pdfObjectUrl = URL.createObjectURL(await resp.blob());
       }
       let sessionId: string | null = null;
       let savedPage = 1;
@@ -431,8 +469,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           rereadingStatus = startRes.progress.rereadingStatus ?? null;
           reviewPositionPolicy = startRes.progress.reviewPositionPolicy ?? null;
           startingPage = startRes.progress.startingPage ?? null;
-        } catch {
-          sessionId = null;
+        } catch (error) {
+          if (pdfObjectUrl) URL.revokeObjectURL(pdfObjectUrl);
+          throw error;
         }
       }
       setDocViewer({
@@ -488,7 +527,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
         { method: 'POST' },
       );
       if (res.isCompleted) {
-        void loadCourseProgress(course.id);
+        void refreshProgress();
       }
       setDocViewer((prev) =>
         prev && prev.materialId === cur.materialId
@@ -656,8 +695,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             ? { ...prev, assessmentPassed: true, rereadingRequired: false, retakeUnlocked: false }
             : prev,
         );
-        void loadCourseProgress(course.id);
+        void refreshProgress();
       } else if (res.triggeredRereadingCycle) {
+        void refreshProgress();
         setDocViewer((prev) =>
           prev
             ? {
@@ -742,6 +782,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
     setLessonLoading(true);
     setLessonError(null);
     setVideoPlayback(null);
+    setSaveError(null);
+    lastVideoTick.current = 0;
     videoSeqRef.current = 0;
     videoSessionIdRef.current = null;
     loadLessonDetail(course.id, lessonId)
@@ -788,7 +830,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               });
             }
           } catch {
-            if (mounted) setVideoPlayback(null);
+            if (mounted) {
+              setVideoPlayback(null);
+              setLessonError('Playback could not start. Reload the lesson to try again.');
+            }
           }
         }
       })
@@ -803,12 +848,12 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
     return () => {
       mounted = false;
       if (videoSessionIdRef.current && useBackend) {
-        void authService
-          .request(
-            `/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/${videoSessionIdRef.current}/end`,
-            { method: 'POST' },
-          )
-          .catch(() => undefined);
+        const sessionId = videoSessionIdRef.current;
+        videoSessionIdRef.current = null;
+        void videoQueue.current.then(() => authService.request(
+          `/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/${sessionId}/end`,
+          { method: 'POST' },
+        )).catch(() => undefined);
       }
     };
   }, [useBackend, course.id, activeLessonSummary?.id]);
@@ -1126,8 +1171,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           {/* Main Learning Canvas (8 cols) */}
           <div className="lg:col-span-8 space-y-5">
             {/* Activity Type Switcher Pills */}
-            <div className="flex items-center justify-between p-2 rounded-xl bg-slate-950 border border-slate-800">
-              <div className="flex items-center gap-1">
+            <div className="flex flex-wrap gap-2 items-center justify-between p-2 rounded-xl bg-slate-950 border border-slate-800">
+              <div className="flex flex-wrap items-center gap-1">
                 <button
                   onClick={() => setActiveActivityType('video')}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
@@ -1137,7 +1182,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   }`}
                 >
                   <Video className="w-3.5 h-3.5" />
-                  <span>Video Lecture ({currentModule.videos.length})</span>
+                  <span>{useBackend ? 'Lessons' : 'Video Lecture'} ({currentModule.videos.length})</span>
                 </button>
 
                 <button
@@ -1149,7 +1194,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>Assignment ({currentModule.assignments.length})</span>
+                  <span>Assignment ({useBackend ? activities.data?.assignments.length ?? '...' : currentModule.assignments.length})</span>
                 </button>
 
                 <button
@@ -1161,7 +1206,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   }`}
                 >
                   <HelpCircle className="w-3.5 h-3.5" />
-                  <span>Module Quiz ({currentModule.quizzes.length})</span>
+                  <span>Module Quiz ({useBackend ? activities.data?.quizzes.length ?? '...' : currentModule.quizzes.length})</span>
                 </button>
               </div>
 
@@ -1185,18 +1230,24 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               </div>
             </div>
 
+            {useBackend && activeActivityType !== 'video' && (
+              <ModuleAssessments key={currentModule.id} type={activeActivityType}
+                base={'/api/v1/courses/' + course.id} refresh={reloadActivities}
+                data={activities.data} error={activities.error} />
+            )}
+
             {/* A. VIDEO PLAYER ACTIVITY */}
             {activeActivityType === 'video' && !activeVideo && (
               <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400 space-y-2">
                 <Video className="w-8 h-8 text-slate-600 mx-auto" />
                 <p className="font-semibold text-slate-200">No lessons published in this module yet.</p>
-                <p>Select another module or check back once the instructor publishes lessons.</p>
+                <p>Check the assignment and quiz tabs for other activities.</p>
               </div>
             )}
             {activeActivityType === 'video' && activeVideo && (
               <div className="space-y-4">
                 {currentModule.videos.length > 1 && (
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {currentModule.videos.map((vid, vIdx) => (
                       <button
                         key={vid.id}
@@ -1207,7 +1258,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                             : 'bg-slate-900 border border-slate-850 text-slate-400 hover:text-white'
                         }`}
                       >
-                        Lecture {vIdx + 1}: {vid.durationFormatted}
+                        {useBackend ? vid.title : 'Lecture ' + (vIdx + 1) + ': ' + vid.durationFormatted}
+                        {lessonStatuses?.some((l) => l.lessonId === vid.id && l.isCompleted) && ' (Completed)'}
                       </button>
                     ))}
                   </div>
@@ -1260,9 +1312,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                 if (
                                   videoProgress.sessionId &&
                                   !el.paused &&
-                                  Math.floor(el.currentTime) % 10 === 0 &&
-                                  Math.floor(el.currentTime) > 0
+                                  Math.abs(el.currentTime - lastVideoTick.current) >= 5
                                 ) {
+                                  lastVideoTick.current = el.currentTime;
                                   void sendVideoProgressHeartbeat(
                                     activeLessonSummary!.id,
                                     videoProgress.sessionId,
@@ -1270,13 +1322,11 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                   );
                                 }
                               }}
-                              onPause={() => {
-                                if (videoProgress.sessionId && activeLessonSummary) {
-                                  void sendVideoProgressHeartbeat(
-                                    activeLessonSummary.id,
-                                    videoProgress.sessionId,
-                                    false,
-                                  );
+                              onPause={(event) => {
+                                // Pause precedes ended. Send the watched interval exactly once.
+                                if (!event.currentTarget.ended && videoProgress.sessionId && activeLessonSummary) {
+                                  lastVideoTick.current = event.currentTarget.currentTime;
+                                  void sendVideoProgressHeartbeat(activeLessonSummary.id, videoProgress.sessionId, true);
                                 }
                               }}
                               onEnded={() => {
@@ -1388,6 +1438,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                 setCompletingTextLesson(true);
                                 try {
                                   await completeTextOrExternalLesson(course.id, lessonDetail.id);
+                                  setSaveError(null);
+                                } catch {
+                                  setSaveError('Unable to save completion. Please try again.');
                                 } finally {
                                   setCompletingTextLesson(false);
                                 }
@@ -1437,6 +1490,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                   setCompletingTextLesson(true);
                                   try {
                                     await completeTextOrExternalLesson(course.id, lessonDetail.id);
+                                    setSaveError(null);
+                                  } catch {
+                                    setSaveError('Unable to save completion. Please try again.');
                                   } finally {
                                     setCompletingTextLesson(false);
                                   }
@@ -1554,25 +1610,35 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <span className="text-xs font-mono text-teal-400 font-semibold">
-                        Module {currentModule.number} • Video Lecture
+                        Module {currentModule.number} • {useBackend ? 'Lesson' : 'Video Lecture'}
                       </span>
                       <h2 className="text-base sm:text-lg font-bold text-white">
                         {activeVideo.title}
                       </h2>
                     </div>
 
-                    <button
-                      onClick={handleCompleteActiveVideo}
-                      className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer self-start sm:self-auto ${
-                        isVideoDone(activeVideo.id)
-                          ? 'bg-emerald-950/80 border border-emerald-600 text-emerald-300'
-                          : 'bg-teal-600 hover:bg-teal-500 text-white shadow'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>{isVideoDone(activeVideo.id) ? 'Completed ✓' : 'Mark as Complete'}</span>
-                    </button>
+                    {useBackend ? (
+                      <span role="status" className="text-xs font-semibold text-teal-300">
+                        {activeStatus?.isCompleted ? 'Lesson completed' : activeStatus?.pendingReason || 'Checking lesson progress...'}
+                      </span>
+                    ) : (
+                      <button
+                        onClick={handleCompleteActiveVideo}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer self-start sm:self-auto ${
+                          isVideoDone(activeVideo.id)
+                            ? 'bg-emerald-950/80 border border-emerald-600 text-emerald-300'
+                            : 'bg-teal-600 hover:bg-teal-500 text-white shadow'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{isVideoDone(activeVideo.id) ? 'Completed ✓' : 'Mark as Complete'}</span>
+                      </button>
+                    )}
                   </div>
+                  {saveError && <p role="alert" className="text-xs text-rose-300">{saveError}</p>}
+                  {progressError && <button type="button" className="text-xs text-amber-300" onClick={refreshProgress}>
+                    Progress unavailable. Retry
+                  </button>}
 
                   <p className="text-xs text-slate-300 leading-relaxed">
                     {activeVideo.description}
@@ -1596,7 +1662,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             )}
 
             {/* B. ASSIGNMENT ACTIVITY */}
-            {activeActivityType === 'assignment' && (
+            {!useBackend && activeActivityType === 'assignment' && (
               <div className="space-y-4">
                 {activeAssignment ? (
                   <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
@@ -1716,7 +1782,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             )}
 
             {/* C. MODULE QUIZ ACTIVITY */}
-            {activeActivityType === 'quiz' && (
+            {!useBackend && activeActivityType === 'quiz' && (
               <div className="space-y-4">
                 {activeQuiz ? (
                   <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
@@ -1855,10 +1921,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   return (
                     <button
                       key={mod.id}
-                      onClick={() => {
-                        setActiveModuleIndex(idx);
-                        setActiveActivityType('video');
-                      }}
+                      onClick={() => selectModule(idx)}
                       className={`w-full p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
                         isCurrent
                           ? 'bg-slate-950 border-teal-500 ring-1 ring-teal-500/50 shadow'
@@ -1894,14 +1957,14 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
                 <button
                   disabled={activeModuleIndex === 0}
-                  onClick={() => setActiveModuleIndex((p) => Math.max(0, p - 1))}
+                  onClick={() => selectModule(activeModuleIndex - 1)}
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-slate-200 cursor-pointer disabled:cursor-not-allowed"
                 >
                   Previous Module
                 </button>
                 <button
                   disabled={activeModuleIndex === course.modules.length - 1}
-                  onClick={() => setActiveModuleIndex((p) => Math.min(course.modules.length - 1, p + 1))}
+                  onClick={() => selectModule(activeModuleIndex + 1)}
                   className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed"
                 >
                   Next Module
@@ -1913,7 +1976,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       )}
 
       {/* TAB 2: DISCUSSION FORUM */}
-      {learningTab === 'discussions' && (
+      {learningTab === 'discussions' && useBackend && (
+        <CourseDiscussionForum key={course.id} courseId={course.id} request={requestDiscussions} />
+      )}
+      {learningTab === 'discussions' && !useBackend && (
         <div className="space-y-5">
           <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -2305,7 +2371,11 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       )}
 
       {/* TAB 4: FINAL COURSE ASSESSMENT */}
-      {learningTab === 'final-assessment' && (
+      {useBackend && (learningTab === 'final-assessment' || learningTab === 'certificate') && (
+        <CourseFinals key={course.id + learningTab} courseId={course.id} showCertificate={learningTab === 'certificate'} />
+      )}
+
+      {!useBackend && learningTab === 'final-assessment' && (
         <div className="space-y-6">
           <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
             <span className="text-xs font-mono font-bold uppercase text-teal-400">
@@ -2702,7 +2772,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       )}
 
       {/* TAB 6: COURSE CERTIFICATION */}
-      {learningTab === 'certificate' && (
+      {!useBackend && learningTab === 'certificate' && (
         <div className="space-y-6">
           <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 text-center space-y-2">
             <h3 className="text-base font-bold text-white">Official Certificate of Competence</h3>
@@ -3003,9 +3073,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     </span>
                   ) : (
                     <span className="text-teal-300 font-semibold">
-                      All reading requirements met! You may mark this document as completed.
+                      Reading requirements met. Confirm reading to continue.
                     </span>
                   )}
+                  {docViewer.readingError && <p role="alert" className="text-rose-400">{docViewer.readingError}</p>}
                   {docViewer.completionError && (
                     <p className="text-rose-400 text-[11px] mt-1">{docViewer.completionError}</p>
                   )}
@@ -3018,7 +3089,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     onClick={handleCompleteDocument}
                     className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-xs text-white font-bold cursor-pointer transition-colors"
                   >
-                    {docViewer.completing ? 'Completing...' : 'Mark as Completed'}
+                    {docViewer.completing ? 'Completing...' : 'Confirm reading'}
                   </button>
                 ) : docViewer.hasPublishedAssessment ? (
                   <button
@@ -3116,6 +3187,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                         onClick={() => {
                           const matId = docAssessmentModal.materialId;
                           setDocAssessmentModal(null);
+                          closeDocumentViewer();
                           void openDocumentViewer(matId);
                         }}
                         className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs cursor-pointer"
