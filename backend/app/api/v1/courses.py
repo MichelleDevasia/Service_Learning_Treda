@@ -21,6 +21,7 @@ from app.schemas.progress import (
     DocumentProgressResponse,
     DocumentProgressUpdateRequest,
     DocumentReadingSessionStartResponse,
+    LearnerCourseProgressResponse,
     VideoPlaybackSessionStartResponse,
     VideoProgressResponse,
     VideoProgressUpdateRequest,
@@ -49,9 +50,11 @@ from app.services.course_service import (
 )
 from app.services.progress_service import (
     complete_document_material,
+    complete_text_or_external_lesson,
     end_document_reading_session,
     end_video_playback_session,
     get_document_reading_progress,
+    get_learner_course_progress,
     get_video_playback_progress,
     start_document_reading_session,
     start_video_playback_session,
@@ -519,4 +522,36 @@ def learner_submit_doc_assessment(
         material_id=material_id,
         payload=payload,
         current_user=current_user,
+    )
+
+
+# ==================== STAGE 3D: COURSE & MODULE PROGRESS ====================
+
+
+@router.get(
+    "/{course_id}/progress",
+    response_model=LearnerCourseProgressResponse,
+)
+def learner_get_course_progress(
+    course_id: uuid.UUID,
+    session_and_user: Tuple[UserSession, User] = Depends(require_role("student", "user")),
+    db: Session = Depends(get_db),
+):
+    _, current_user = session_and_user
+    return get_learner_course_progress(db, course_id=course_id, current_user=current_user)
+
+
+@router.post(
+    "/{course_id}/lessons/{lesson_id}/complete",
+    response_model=LearnerCourseProgressResponse,
+)
+def learner_complete_text_or_external_lesson(
+    course_id: uuid.UUID,
+    lesson_id: uuid.UUID,
+    session_and_user: Tuple[UserSession, User] = Depends(require_role_csrf("student", "user")),
+    db: Session = Depends(get_db),
+):
+    _, current_user = session_and_user
+    return complete_text_or_external_lesson(
+        db, course_id=course_id, lesson_id=lesson_id, current_user=current_user
     )

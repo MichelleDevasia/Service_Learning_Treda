@@ -297,6 +297,8 @@ class CourseResponse(BaseModel):
     instructors: list[CourseInstructorResponse] = []
     modulesCount: int = 0
     enrolledCount: int = 0
+    completedCount: int = 0
+    averageCompletionSeconds: Optional[int] = None
     createdAt: datetime
     updatedAt: datetime
 
@@ -327,6 +329,10 @@ class CourseEnrolmentResponse(BaseModel):
     enrolledAt: datetime
     completedAt: Optional[datetime] = None
     cancelledAt: Optional[datetime] = None
+    progressPercentage: float = 0.0
+    completedActivities: int = 0
+    totalActivities: int = 0
+    isCompleted: bool = False
 
 
 class LearnerLessonSummaryResponse(BaseModel):

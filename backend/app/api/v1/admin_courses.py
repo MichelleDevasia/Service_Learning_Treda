@@ -16,6 +16,8 @@ from app.schemas.document_assessment import (
     AdminDocumentAssessmentUpsertRequest,
     AdminLearnerDocumentHistoryResponse,
 )
+from app.schemas.progress import AdminCourseAnalyticsResponse
+from app.services.progress_service import get_admin_course_analytics
 from app.services.document_assessment_service import (
     admin_get_document_assessment_overview,
     admin_get_learner_document_history,
@@ -681,3 +683,15 @@ def admin_get_doc_assessment_learner_history(
     db: Session = Depends(get_db),
 ):
     return admin_get_learner_document_history(db, material_id=material_id, user_id=user_id)
+
+
+@router.get(
+    "/{course_id}/analytics",
+    response_model=AdminCourseAnalyticsResponse,
+)
+def admin_get_course_analytics(
+    course_id: uuid.UUID,
+    _: Tuple[UserSession, User] = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    return get_admin_course_analytics(db, course_id=course_id)

@@ -174,6 +174,19 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
                       : 'Not available yet'}
                   </strong>
                 </span>
+                {typeof activeCourse.averageCompletionSeconds === 'number' && (
+                  <>
+                    <span>•</span>
+                    <span>
+                      Avg. Elapsed Completion:{' '}
+                      <strong className="text-white">
+                        {activeCourse.averageCompletionSeconds >= 3600
+                          ? `${Math.round(activeCourse.averageCompletionSeconds / 3600)}h`
+                          : `${Math.max(1, Math.round(activeCourse.averageCompletionSeconds / 60))}m`}
+                      </strong>
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>

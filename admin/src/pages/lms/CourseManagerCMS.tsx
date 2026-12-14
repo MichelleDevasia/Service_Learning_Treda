@@ -370,6 +370,38 @@ export const CourseManagerCMS: React.FC = () => {
     }>;
   } | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [courseAnalytics, setCourseAnalytics] = useState<{
+    totalEnrolments: number;
+    activeLearners: number;
+    completedLearners: number;
+    cancelledEnrolments: number;
+    suspendedEnrolments: number;
+    overallCompletionRatePercentage: number;
+    averageProgressPercentage: number;
+    averageCompletionSeconds: number | null;
+    totalVideoWatchedSeconds: number;
+    totalDocActiveReadingSeconds: number;
+    learners: Array<{
+      userId: string;
+      fullName: string;
+      email: string;
+      role: string;
+      enrolmentStatus: string;
+      enrolledAt: string;
+      completedAt: string | null;
+      progressPercentage: number;
+      completedActivities: number;
+      totalActivities: number;
+      outstandingActivities: string[];
+      modules: Array<{
+        moduleId: string;
+        title: string;
+        progressPercentage: number;
+        isCompleted: boolean;
+      }>;
+    }>;
+  } | null>(null);
+  const [showLearnerProgressList, setShowLearnerProgressList] = useState(false);
 
   const mapBackendCourse = (c: BackendCourseListItem): Course => ({
     id: c.id,
@@ -394,9 +426,17 @@ export const CourseManagerCMS: React.FC = () => {
 
   const loadBackendCourseDetail = useCallback(async (courseId: string) => {
     try {
-      const detail = await adminAuthService.request<BackendCourseDetail>(
-        `/api/v1/admin/courses/${courseId}`
-      );
+      const [detail, analytics] = await Promise.all([
+        adminAuthService.request<BackendCourseDetail>(
+          `/api/v1/admin/courses/${courseId}`
+        ),
+        adminAuthService
+          .request<NonNullable<typeof courseAnalytics>>(
+            `/api/v1/admin/courses/${courseId}/analytics`
+          )
+          .catch(() => null),
+      ]);
+      setCourseAnalytics(analytics);
       setCourseDefaultReadingMinutes(
         detail.defaultDocReadingSeconds ? String(Math.round(detail.defaultDocReadingSeconds / 60)) : ''
       );
@@ -1648,6 +1688,114 @@ export const CourseManagerCMS: React.FC = () => {
                   <strong className="text-indigo-300">Bunny Stream Infrastructure:</strong> Video lessons utilize secure tokenized HLS streaming with automated transcoding. Videos play with low latency on the Normal User Dashboard.
                 </div>
               </div>
+
+              {/* Stage 3D Course Analytics & Learner Progress */}
+              {useBackend && courseAnalytics && (
+                <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-white">
+                      Course Completion &amp; Learning Analytics
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowLearnerProgressList((prev) => !prev)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-teal-300 cursor-pointer"
+                    >
+                      {showLearnerProgressList
+                        ? 'Hide Learner Details'
+                        : `View Learner Progress (${courseAnalytics.learners.length})`}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Enrolled / Active</span>
+                      <strong className="text-white">
+                        {courseAnalytics.totalEnrolments} total · {courseAnalytics.activeLearners} active
+                      </strong>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Completed Learners</span>
+                      <strong className="text-emerald-300">
+                        {courseAnalytics.completedLearners} ({courseAnalytics.overallCompletionRatePercentage}%)
+                      </strong>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Avg. Course Progress</span>
+                      <strong className="text-teal-300">{courseAnalytics.averageProgressPercentage}%</strong>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Avg. Elapsed Completion</span>
+                      <strong className="text-indigo-300">
+                        {courseAnalytics.averageCompletionSeconds !== null
+                          ? courseAnalytics.averageCompletionSeconds >= 3600
+                            ? `${Math.round(courseAnalytics.averageCompletionSeconds / 3600)}h`
+                            : `${Math.max(1, Math.round(courseAnalytics.averageCompletionSeconds / 60))}m (${courseAnalytics.averageCompletionSeconds}s)`
+                          : 'N/A'}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-400 flex flex-wrap gap-4">
+                    <span>
+                      Active Video Watched: <strong className="text-slate-200">{courseAnalytics.totalVideoWatchedSeconds}s</strong>
+                    </span>
+                    <span>
+                      Active Document Reading: <strong className="text-slate-200">{courseAnalytics.totalDocActiveReadingSeconds}s</strong>
+                    </span>
+                    <span>
+                      Cancelled: <strong className="text-slate-300">{courseAnalytics.cancelledEnrolments}</strong> · Suspended:{' '}
+                      <strong className="text-slate-300">{courseAnalytics.suspendedEnrolments}</strong>
+                    </span>
+                  </div>
+                  {showLearnerProgressList && (
+                    <div className="space-y-2 pt-2 border-t border-slate-800">
+                      {courseAnalytics.learners.length === 0 ? (
+                        <p className="text-[11px] text-slate-500">No active or completed learners yet.</p>
+                      ) : (
+                        courseAnalytics.learners.map((lr) => (
+                          <div key={lr.userId} className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-[11px] space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <strong className="text-white">{lr.fullName}</strong>{' '}
+                                <span className="text-slate-400">({lr.email} · {lr.role})</span>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded font-bold ${
+                                  lr.enrolmentStatus === 'completed'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-teal-500/20 text-teal-300'
+                                }`}
+                              >
+                                {lr.progressPercentage}% ({lr.completedActivities}/{lr.totalActivities}) · {lr.enrolmentStatus.toUpperCase()}
+                              </span>
+                            </div>
+                            <div className="text-slate-400">
+                              Enrolled: {new Date(lr.enrolledAt).toLocaleDateString()}
+                              {lr.completedAt ? ` · Completed: ${new Date(lr.completedAt).toLocaleDateString()}` : ''}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {lr.modules.map((m) => (
+                                <span
+                                  key={m.moduleId}
+                                  className={`px-2 py-0.5 rounded text-[10px] ${
+                                    m.isCompleted ? 'bg-emerald-950/60 text-emerald-300' : 'bg-slate-950 text-slate-300'
+                                  }`}
+                                >
+                                  {m.title}: {m.progressPercentage}%
+                                </span>
+                              ))}
+                            </div>
+                            {lr.outstandingActivities.length > 0 && (
+                              <div className="text-[10px] text-amber-300/90">
+                                Outstanding: {lr.outstandingActivities.join(' | ')}
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Course Instructors Management */}
               {useBackend && (

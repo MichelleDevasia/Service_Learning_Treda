@@ -35,6 +35,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
     getProgress,
     calculateCourseProgressPercentage,
     calculateModuleProgressPercentage,
+    backendCourseProgress,
+    loadCourseProgress,
+    completeTextOrExternalLesson,
     markVideoCompleted,
     submitAssignment,
     submitModuleQuiz,
@@ -55,6 +58,15 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
 
   const progress = getProgress(course.id);
   const overallPct = calculateCourseProgressPercentage(course.id);
+  const backendProgress = backendCourseProgress[course.id];
+  const [completingTextLesson, setCompletingTextLesson] = useState(false);
+
+  useEffect(() => {
+    if (useBackend) {
+      void loadCourseProgress(course.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [course.id, useBackend]);
 
   // Active module & activity tab
   const [activeModuleIndex, setActiveModuleIndex] = useState(0);
@@ -231,6 +243,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       if (res.seekRejected && el) {
         el.currentTime = res.allowedMaxPositionSeconds;
       }
+      if (res.isCompleted) {
+        void loadCourseProgress(course.id);
+      }
       setVideoProgress((prev) => ({
         ...prev,
         lastPositionSeconds: res.lastPositionSeconds,
@@ -291,6 +306,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           }),
         },
       );
+      if (res.isCompleted) {
+        void loadCourseProgress(course.id);
+      }
       setDocViewer((prev) =>
         prev && prev.materialId === cur.materialId
           ? {
@@ -469,6 +487,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
         `/api/v1/courses/${course.id}/lessons/${cur.lessonId}/materials/${cur.materialId}/complete`,
         { method: 'POST' },
       );
+      if (res.isCompleted) {
+        void loadCourseProgress(course.id);
+      }
       setDocViewer((prev) =>
         prev && prev.materialId === cur.materialId
           ? {
@@ -635,6 +656,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             ? { ...prev, assessmentPassed: true, rereadingRequired: false, retakeUnlocked: false }
             : prev,
         );
+        void loadCourseProgress(course.id);
       } else if (res.triggeredRereadingCycle) {
         setDocViewer((prev) =>
           prev
@@ -1036,9 +1058,16 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
         <div className="flex items-center gap-4 self-start md:self-auto">
           <div className="w-40 sm:w-52 text-right">
             <div className="flex justify-between text-xs mb-1">
-              <span className="text-slate-400 font-medium">Course Progress</span>
+              <span className="text-slate-400 font-medium">
+                {backendProgress?.isCompleted ? 'Course Completed' : 'Course Progress'}
+              </span>
               <span className="font-mono font-bold text-teal-400">{overallPct}%</span>
             </div>
+            {backendProgress?.isCompleted && backendProgress.completedAt && (
+              <p className="text-[10px] text-emerald-300 mt-1">
+                Completed on {new Date(backendProgress.completedAt).toLocaleDateString()}
+              </p>
+            )}
             <div className="w-full h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
               <div
                 className="h-full bg-gradient-to-r from-teal-500 to-emerald-400 rounded-full transition-all duration-300"
@@ -1137,9 +1166,19 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               </div>
 
               <div className="hidden sm:flex items-center gap-3 text-[11px] font-mono">
-                <span className="text-teal-400 font-semibold">
-                  Module: {currentModulePct}%
-                </span>
+                {(() => {
+                  const modProg = backendProgress?.modules.find((m) => m.moduleId === currentModule.id);
+                  return (
+                    <span className={modProg?.isCompleted ? 'text-emerald-300 font-semibold' : 'text-teal-400 font-semibold'}>
+                      Module: {currentModulePct}%
+                      {modProg
+                        ? modProg.isCompleted
+                          ? ' (Completed)'
+                          : ` (${modProg.completedActivities}/${modProg.totalActivities})`
+                        : ''}
+                    </span>
+                  );
+                })()}
                 <span className="text-slate-400">
                   Est. Duration: {currentModule.estimatedMinutes} Mins
                 </span>
@@ -1332,6 +1371,33 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                         <div className="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
                           {lessonDetail.contentText || lessonDetail.description || 'No reading content provided.'}
                         </div>
+                        {(() => {
+                          const lp = backendProgress?.modules
+                            .flatMap((m) => m.lessons)
+                            .find((l) => l.lessonId === lessonDetail.id);
+                          return lp?.isCompleted ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-semibold border border-emerald-500/30">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Lesson Completed
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={completingTextLesson}
+                              onClick={async () => {
+                                setCompletingTextLesson(true);
+                                try {
+                                  await completeTextOrExternalLesson(course.id, lessonDetail.id);
+                                } finally {
+                                  setCompletingTextLesson(false);
+                                }
+                              }}
+                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs text-white font-bold cursor-pointer"
+                            >
+                              {completingTextLesson ? 'Saving...' : 'Mark Lesson as Completed'}
+                            </button>
+                          );
+                        })()}
                       </div>
                     )}
 
@@ -1342,17 +1408,46 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                           <span>External Learning Resource</span>
                         </div>
                         <p className="text-xs text-slate-300">{lessonDetail.description || 'Open the external resource to complete this lesson.'}</p>
-                        {lessonDetail.resourceUrl && (
-                          <a
-                            href={lessonDetail.resourceUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>Launch External Resource</span>
-                          </a>
-                        )}
+                        <div className="flex flex-wrap items-center gap-3">
+                          {lessonDetail.resourceUrl && (
+                            <a
+                              href={lessonDetail.resourceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Launch External Resource</span>
+                            </a>
+                          )}
+                          {(() => {
+                            const lp = backendProgress?.modules
+                              .flatMap((m) => m.lessons)
+                              .find((l) => l.lessonId === lessonDetail.id);
+                            return lp?.isCompleted ? (
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-semibold border border-emerald-500/30">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Lesson Completed
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={completingTextLesson}
+                                onClick={async () => {
+                                  setCompletingTextLesson(true);
+                                  try {
+                                    await completeTextOrExternalLesson(course.id, lessonDetail.id);
+                                  } finally {
+                                    setCompletingTextLesson(false);
+                                  }
+                                }}
+                                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs text-white font-bold cursor-pointer"
+                              >
+                                {completingTextLesson ? 'Saving...' : 'Mark Lesson as Completed'}
+                              </button>
+                            );
+                          })()}
+                        </div>
                       </div>
                     )}
 

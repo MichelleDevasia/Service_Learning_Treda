@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 from typing import Optional
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import utc_now
 from app.models.academic import LearningMaterial
-from app.models.course import Course, CourseLesson, CourseModule
+from app.models.course import Course, CourseEnrolment, CourseLesson, CourseModule
 from app.models.document_assessment import (
     DocumentAssessmentAttempt,
     DocumentKnowledgeAssessment,
@@ -19,21 +20,29 @@ from app.models.progress import (
     DocumentLessonCompletion,
     DocumentReadingProgress,
     DocumentReadingSession,
+    LessonActivityCompletion,
     VideoLessonCompletion,
     VideoPlaybackProgress,
     VideoPlaybackSession,
 )
 from app.models.user import User
 from app.schemas.progress import (
+    AdminCourseAnalyticsResponse,
+    AdminLearnerCourseProgressSummary,
     DocumentProgressResponse,
     DocumentProgressUpdateRequest,
     DocumentReadingSessionStartResponse,
+    LearnerCourseProgressResponse,
+    LessonProgressItemResponse,
+    ModuleProgressResponse,
     VideoPlaybackSessionStartResponse,
     VideoProgressResponse,
     VideoProgressUpdateRequest,
 )
+from app.services.academic_service import log_lms_audit
 from app.services.course_service import (
     _get_enrolled_published_lesson,
+    _get_published_eligible_course,
     resolve_effective_doc_reading_seconds,
     resolve_material_total_pages,
 )
@@ -396,6 +405,8 @@ def update_video_playback_progress(
     completion = _evaluate_and_record_video_completion(
         db, lesson=lesson, progress=progress, now=now
     )
+    if completion is not None:
+        evaluate_and_sync_course_progress(db, course_id=course_id, user_id=current_user.id, commit=False)
     db.commit()
     db.refresh(progress)
 
@@ -1040,6 +1051,409 @@ def complete_document_material(
         completed_at=now,
     )
     db.add(completion)
+    db.flush()
+    evaluate_and_sync_course_progress(db, course_id=course_id, user_id=current_user.id, commit=False)
     db.commit()
     db.refresh(completion)
     return _to_doc_progress_response(progress, db=db, course=course, mat=mat, completion=completion)
+
+
+# ==================== STAGE 3D: MODULE/COURSE COMPLETION & ANALYTICS ====================
+
+
+def _lesson_content_hash(lesson: CourseLesson) -> str:
+    raw = f"{lesson.title}|{lesson.content_text or ''}|{lesson.resource_url or ''}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _is_lesson_completed_for_user(
+    db: Session, *, course: Course, lesson: CourseLesson, user_id: uuid.UUID
+) -> tuple[bool, Optional[datetime], Optional[str]]:
+    if lesson.lesson_type == "video":
+        comp = (
+            db.query(VideoLessonCompletion)
+            .filter(
+                VideoLessonCompletion.user_id == user_id,
+                VideoLessonCompletion.lesson_id == lesson.id,
+                VideoLessonCompletion.video_version == (lesson.video_version or 1),
+            )
+            .first()
+        )
+        if comp:
+            return True, comp.completed_at, None
+        return False, None, "Watch 100% of the video"
+
+    if lesson.lesson_type == "document":
+        doc_mats = [
+            m
+            for m in (lesson.materials or [])
+            if m.deleted_at is None and m.is_published and m.material_type == "document"
+        ]
+        if not doc_mats:
+            return False, None, "No published document material configured"
+        latest_ts: Optional[datetime] = None
+        for mat in doc_mats:
+            eff_seconds, _ = resolve_effective_doc_reading_seconds(course, mat)
+            if eff_seconds is None or eff_seconds <= 0:
+                return False, None, f"Reading duration unconfigured for '{mat.title}'"
+            mat_ver = mat.content_version or 1
+            doc_comp = _get_active_doc_completion(
+                db, user_id=user_id, material_id=mat.id, content_version=mat_ver
+            )
+            if not doc_comp:
+                return False, None, f"Complete reading '{mat.title}'"
+            ts = doc_comp.completed_at
+            assessment = (
+                db.query(DocumentKnowledgeAssessment)
+                .filter(
+                    DocumentKnowledgeAssessment.material_id == mat.id,
+                    DocumentKnowledgeAssessment.content_version == mat_ver,
+                    DocumentKnowledgeAssessment.is_published.is_(True),
+                )
+                .first()
+            )
+            if assessment:
+                passed_att = (
+                    db.query(DocumentAssessmentAttempt)
+                    .filter(
+                        DocumentAssessmentAttempt.assessment_id == assessment.id,
+                        DocumentAssessmentAttempt.user_id == user_id,
+                        DocumentAssessmentAttempt.passed.is_(True),
+                    )
+                    .order_by(DocumentAssessmentAttempt.submitted_at.desc())
+                    .first()
+                )
+                if not passed_att:
+                    active_cycle = (
+                        db.query(DocumentRereadingCycle)
+                        .filter(
+                            DocumentRereadingCycle.assessment_id == assessment.id,
+                            DocumentRereadingCycle.user_id == user_id,
+                            DocumentRereadingCycle.status.in_(("awaiting_rereading", "in_progress")),
+                        )
+                        .first()
+                    )
+                    if active_cycle:
+                        return False, None, f"Complete mandatory rereading for '{mat.title}'"
+                    return False, None, f"Pass 3-question assessment for '{mat.title}'"
+                ts = max(_as_utc(ts), _as_utc(passed_att.submitted_at))
+            if latest_ts is None or _as_utc(ts) > _as_utc(latest_ts):
+                latest_ts = ts
+        return True, latest_ts, None
+
+    # text or external_resource
+    c_hash = _lesson_content_hash(lesson)
+    act = (
+        db.query(LessonActivityCompletion)
+        .filter(
+            LessonActivityCompletion.user_id == user_id,
+            LessonActivityCompletion.lesson_id == lesson.id,
+            LessonActivityCompletion.content_hash == c_hash,
+        )
+        .first()
+    )
+    if act:
+        return True, act.completed_at, None
+    return False, None, "Mark lesson as completed"
+
+
+def evaluate_and_sync_course_progress(
+    db: Session,
+    *,
+    course_id: uuid.UUID,
+    user_id: uuid.UUID,
+    commit: bool = True,
+) -> LearnerCourseProgressResponse:
+    course = (
+        db.query(Course)
+        .filter(Course.id == course_id, Course.deleted_at.is_(None))
+        .first()
+    )
+    if not course:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found.")
+
+    enrolment = (
+        db.query(CourseEnrolment)
+        .filter(
+            CourseEnrolment.course_id == course.id,
+            CourseEnrolment.user_id == user_id,
+            CourseEnrolment.status.in_(("active", "completed")),
+        )
+        .order_by(CourseEnrolment.enrolled_at.desc())
+        .first()
+    )
+    if not enrolment:
+        enrolment = (
+            db.query(CourseEnrolment)
+            .filter(CourseEnrolment.course_id == course.id, CourseEnrolment.user_id == user_id)
+            .order_by(CourseEnrolment.enrolled_at.desc())
+            .first()
+        )
+
+    modules = (
+        db.query(CourseModule)
+        .options(selectinload(CourseModule.lessons).selectinload(CourseLesson.materials))
+        .filter(CourseModule.course_id == course.id, CourseModule.is_published.is_(True))
+        .order_by(CourseModule.sequence_order.asc())
+        .all()
+    )
+
+    module_responses: list[ModuleProgressResponse] = []
+    total_activities = 0
+    completed_activities = 0
+
+    for mod in modules:
+        pub_lessons = sorted(
+            [l for l in (mod.lessons or []) if l.is_published],
+            key=lambda x: x.sequence_order,
+        )
+        mod_total = len(pub_lessons)
+        mod_completed = 0
+        mod_latest_ts: Optional[datetime] = None
+        lesson_items: list[LessonProgressItemResponse] = []
+
+        for les in pub_lessons:
+            done, comp_ts, pending_reason = _is_lesson_completed_for_user(
+                db, course=course, lesson=les, user_id=user_id
+            )
+            if done:
+                mod_completed += 1
+                if comp_ts and (mod_latest_ts is None or _as_utc(comp_ts) > _as_utc(mod_latest_ts)):
+                    mod_latest_ts = comp_ts
+            lesson_items.append(
+                LessonProgressItemResponse(
+                    lessonId=str(les.id),
+                    moduleId=str(mod.id),
+                    title=les.title,
+                    lessonType=les.lesson_type,
+                    isCompleted=done,
+                    completedAt=comp_ts,
+                    pendingReason=pending_reason,
+                )
+            )
+
+        mod_pct = round((mod_completed / mod_total) * 100.0, 1) if mod_total > 0 else 0.0
+        mod_done = mod_total > 0 and mod_completed == mod_total
+        total_activities += mod_total
+        completed_activities += mod_completed
+
+        module_responses.append(
+            ModuleProgressResponse(
+                moduleId=str(mod.id),
+                title=mod.title,
+                sequenceOrder=mod.sequence_order,
+                totalActivities=mod_total,
+                completedActivities=mod_completed,
+                pendingActivities=mod_total - mod_completed,
+                progressPercentage=mod_pct,
+                isCompleted=mod_done,
+                completedAt=mod_latest_ts if mod_done else None,
+                lessons=lesson_items,
+            )
+        )
+
+    course_pct = round((completed_activities / total_activities) * 100.0, 1) if total_activities > 0 else 0.0
+    all_done = len(modules) > 0 and total_activities > 0 and completed_activities == total_activities
+
+    if enrolment and enrolment.status == "active" and all_done:
+        enrolment.status = "completed"
+        enrolment.completed_at = utc_now()
+        user_obj = db.get(User, user_id)
+        if user_obj:
+            log_lms_audit(
+                db,
+                actor=user_obj,
+                action="COURSE_COMPLETED",
+                entity_type="course_enrolment",
+                entity_id=enrolment.id,
+                details=f"Completed course '{course.title}' ({completed_activities}/{total_activities} activities).",
+                ip_address=None,
+            )
+        if commit:
+            db.commit()
+            db.refresh(enrolment)
+
+    is_course_completed = bool(enrolment and enrolment.status == "completed")
+    return LearnerCourseProgressResponse(
+        courseId=str(course.id),
+        courseTitle=course.title,
+        enrolmentStatus=enrolment.status if enrolment else "none",
+        enrolledAt=enrolment.enrolled_at if enrolment else None,
+        totalActivities=total_activities,
+        completedActivities=completed_activities,
+        pendingActivities=max(0, total_activities - completed_activities),
+        progressPercentage=100.0 if is_course_completed else course_pct,
+        isCompleted=is_course_completed,
+        completedAt=enrolment.completed_at if is_course_completed and enrolment else None,
+        modules=module_responses,
+    )
+
+
+def get_learner_course_progress(
+    db: Session, *, course_id: uuid.UUID, current_user: User
+) -> LearnerCourseProgressResponse:
+    _get_published_eligible_course(db, course_id=course_id, current_user=current_user)
+    enrol = (
+        db.query(CourseEnrolment)
+        .filter(
+            CourseEnrolment.course_id == course_id,
+            CourseEnrolment.user_id == current_user.id,
+            CourseEnrolment.status.in_(("active", "completed")),
+        )
+        .first()
+    )
+    if not enrol:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be enrolled in this course to view progress.",
+        )
+    return evaluate_and_sync_course_progress(db, course_id=course_id, user_id=current_user.id, commit=True)
+
+
+def complete_text_or_external_lesson(
+    db: Session, *, course_id: uuid.UUID, lesson_id: uuid.UUID, current_user: User
+) -> LearnerCourseProgressResponse:
+    lesson = _get_enrolled_published_lesson(
+        db, course_id=course_id, lesson_id=lesson_id, current_user=current_user
+    )
+    if lesson.lesson_type not in ("text", "external_resource"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Video and document lessons must be completed through their playback or reading/assessment workflows.",
+        )
+    c_hash = _lesson_content_hash(lesson)
+    existing = (
+        db.query(LessonActivityCompletion)
+        .filter(
+            LessonActivityCompletion.user_id == current_user.id,
+            LessonActivityCompletion.lesson_id == lesson.id,
+            LessonActivityCompletion.content_hash == c_hash,
+        )
+        .first()
+    )
+    if not existing:
+        db.add(
+            LessonActivityCompletion(
+                user_id=current_user.id,
+                course_id=course_id,
+                lesson_id=lesson.id,
+                lesson_type=lesson.lesson_type,
+                content_hash=c_hash,
+                completed_at=utc_now(),
+            )
+        )
+        db.flush()
+
+    progress_res = evaluate_and_sync_course_progress(
+        db, course_id=course_id, user_id=current_user.id, commit=False
+    )
+    db.commit()
+    return progress_res
+
+
+def get_admin_course_analytics(
+    db: Session, *, course_id: uuid.UUID
+) -> AdminCourseAnalyticsResponse:
+    course = (
+        db.query(Course)
+        .filter(Course.id == course_id, Course.deleted_at.is_(None))
+        .first()
+    )
+    if not course:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found.")
+
+    enrolments = (
+        db.query(CourseEnrolment, User)
+        .join(User, CourseEnrolment.user_id == User.id)
+        .filter(CourseEnrolment.course_id == course.id)
+        .order_by(CourseEnrolment.enrolled_at.desc())
+        .all()
+    )
+
+    total_enrolments = len(enrolments)
+    active_count = sum(1 for e, _ in enrolments if e.status == "active")
+    completed_count = sum(1 for e, _ in enrolments if e.status == "completed")
+    cancelled_count = sum(1 for e, _ in enrolments if e.status == "cancelled")
+    suspended_count = sum(1 for e, _ in enrolments if e.status == "suspended")
+
+    elapsed_list = [
+        max(0.0, (_as_utc(e.completed_at) - _as_utc(e.enrolled_at)).total_seconds())
+        for e, _ in enrolments
+        if e.status == "completed" and e.completed_at is not None
+    ]
+    avg_completion_seconds = (
+        int(round(sum(elapsed_list) / len(elapsed_list))) if elapsed_list else None
+    )
+
+    eligible_base = active_count + completed_count
+    completion_rate = (
+        round((completed_count / eligible_base) * 100.0, 1) if eligible_base > 0 else 0.0
+    )
+
+    vid_seconds = sum(
+        float(v[0] or 0.0)
+        for v in db.query(VideoPlaybackProgress.accumulated_watched_seconds)
+        .filter(VideoPlaybackProgress.course_id == course.id)
+        .all()
+    )
+    doc_orig_seconds = sum(
+        int(d[0] or 0)
+        for d in db.query(DocumentReadingProgress.accumulated_active_seconds)
+        .filter(DocumentReadingProgress.course_id == course.id)
+        .all()
+    )
+    doc_reread_seconds = sum(
+        int(r[0] or 0)
+        for r in db.query(DocumentRereadingCycle.accumulated_active_seconds)
+        .filter(DocumentRereadingCycle.course_id == course.id)
+        .all()
+    )
+
+    learner_summaries: list[AdminLearnerCourseProgressSummary] = []
+    pct_values: list[float] = []
+    for e, u in enrolments:
+        if e.status not in ("active", "completed"):
+            continue
+        prog = evaluate_and_sync_course_progress(
+            db, course_id=course.id, user_id=u.id, commit=False
+        )
+        pct_values.append(prog.progressPercentage)
+        outstanding = [
+            f"{m.title}: {l.title}"
+            for m in prog.modules
+            for l in m.lessons
+            if not l.isCompleted
+        ]
+        learner_summaries.append(
+            AdminLearnerCourseProgressSummary(
+                userId=str(u.id),
+                fullName=u.full_name,
+                email=u.email,
+                role=u.role,
+                enrolmentStatus=e.status,
+                enrolledAt=e.enrolled_at,
+                completedAt=e.completed_at,
+                progressPercentage=prog.progressPercentage,
+                completedActivities=prog.completedActivities,
+                totalActivities=prog.totalActivities,
+                outstandingActivities=outstanding,
+                modules=prog.modules,
+            )
+        )
+
+    avg_progress = round(sum(pct_values) / len(pct_values), 1) if pct_values else 0.0
+    return AdminCourseAnalyticsResponse(
+        courseId=str(course.id),
+        courseTitle=course.title,
+        totalEnrolments=total_enrolments,
+        activeLearners=active_count,
+        completedLearners=completed_count,
+        cancelledEnrolments=cancelled_count,
+        suspendedEnrolments=suspended_count,
+        overallCompletionRatePercentage=completion_rate,
+        averageProgressPercentage=avg_progress,
+        averageCompletionSeconds=avg_completion_seconds,
+        totalVideoWatchedSeconds=int(round(vid_seconds)),
+        totalDocActiveReadingSeconds=doc_orig_seconds + doc_reread_seconds,
+        learners=learner_summaries,
+    )

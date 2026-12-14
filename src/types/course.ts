@@ -62,6 +62,7 @@ export interface Course {
   estimatedHours: number;
   enrolledCount: number;
   completedCount: number | null;
+  averageCompletionSeconds?: number | null;
   rating: number | null;
   ratingCount: number;
   instructor: CourseInstructor;
@@ -85,6 +86,10 @@ export interface FinalAssessment {
 export interface CourseProgress {
   courseId: string;
   enrolledDate: string;
+  progressPercentage?: number;
+  completedActivities?: number;
+  totalActivities?: number;
+  completedAt?: string | null;
   completedVideoIds: string[];
   submittedAssignmentIds: string[];
   assignmentSubmissions?: Record<string, { submittedAt: string; fileName: string; content?: string }>;

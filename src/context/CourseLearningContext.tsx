@@ -49,10 +49,44 @@ export interface LearnerLessonDetail {
   }>;
 }
 
+export interface BackendCourseProgress {
+  courseId: string;
+  courseTitle: string;
+  enrolmentStatus: string;
+  enrolledAt?: string | null;
+  totalActivities: number;
+  completedActivities: number;
+  pendingActivities: number;
+  progressPercentage: number;
+  isCompleted: boolean;
+  completedAt?: string | null;
+  modules: Array<{
+    moduleId: string;
+    title: string;
+    sequenceOrder: number;
+    totalActivities: number;
+    completedActivities: number;
+    pendingActivities: number;
+    progressPercentage: number;
+    isCompleted: boolean;
+    completedAt?: string | null;
+    lessons: Array<{
+      lessonId: string;
+      moduleId: string;
+      title: string;
+      lessonType: string;
+      isCompleted: boolean;
+      completedAt?: string | null;
+      pendingReason?: string | null;
+    }>;
+  }>;
+}
+
 interface CourseLearningContextType {
   courses: Course[];
   enrolledCourseIds: string[];
   courseProgress: Record<string, CourseProgress>;
+  backendCourseProgress: Record<string, BackendCourseProgress>;
   discussionThreads: DiscussionThread[];
   sessionBookings: SessionBooking[];
   certificates: Certificate[];
@@ -63,6 +97,8 @@ interface CourseLearningContextType {
   courseError: string | null;
   isLoadingCourses: boolean;
   loadCourseDetail: (courseId: string) => Promise<Course | null>;
+  loadCourseProgress: (courseId: string) => Promise<BackendCourseProgress | null>;
+  completeTextOrExternalLesson: (courseId: string, lessonId: string) => Promise<BackendCourseProgress | null>;
   loadLessonDetail: (courseId: string, lessonId: string) => Promise<LearnerLessonDetail>;
   enrollCourse: (courseId: string) => Promise<boolean>;
   cancelEnrolment: (courseId: string) => Promise<boolean>;
@@ -97,6 +133,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     : `${STORAGE_KEY_PREFIX}guest_`;
 
   const [backendCourses, setBackendCourses] = useState<Course[]>([]);
+  const [backendCourseProgress, setBackendCourseProgress] = useState<Record<string, BackendCourseProgress>>({});
   const [enrolmentIdsByCourse, setEnrolmentIdsByCourse] = useState<Record<string, string>>({});
   const [courseError, setCourseError] = useState<string | null>(null);
   const [isLoadingCourses, setIsLoadingCourses] = useState<boolean>(useBackend);
@@ -237,6 +274,8 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
       supportedLanguages: string[];
       estimatedHours: number;
       enrolledCount: number;
+      completedCount?: number;
+      averageCompletionSeconds?: number | null;
       learningOutcomes: string[];
       prerequisites: string[];
       instructors: Array<{ displayName: string; designation?: string | null; organization?: string | null; bio?: string | null; avatarUrl?: string | null }>;
@@ -274,7 +313,8 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
       languages: c.supportedLanguages?.length ? c.supportedLanguages : ['English'],
       estimatedHours: c.estimatedHours,
       enrolledCount: c.enrolledCount,
-      completedCount: null,
+      completedCount: typeof c.completedCount === 'number' ? c.completedCount : null,
+      averageCompletionSeconds: c.averageCompletionSeconds ?? null,
       rating: null,
       ratingCount: 0,
       instructor: {
@@ -326,9 +366,19 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
 
     Promise.all([
       authService.request<Array<Parameters<typeof mapBackendCourse>[0]>>('/api/v1/courses'),
-      authService.request<Array<{ id: string; courseId: string; status: string; enrolledAt: string }>>(
-        '/api/v1/courses/enrolments/me'
-      ),
+      authService.request<
+        Array<{
+          id: string;
+          courseId: string;
+          status: string;
+          enrolledAt: string;
+          completedAt?: string | null;
+          progressPercentage?: number;
+          completedActivities?: number;
+          totalActivities?: number;
+          isCompleted?: boolean;
+        }>
+      >('/api/v1/courses/enrolments/me'),
     ])
       .then(([coursesRaw, enrolmentsRaw]) => {
         if (!mounted) return;
@@ -345,15 +395,23 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
         setCourseProgress((prev) => {
           const next = { ...prev };
           for (const e of enrolmentsRaw) {
-            if ((e.status === 'active' || e.status === 'completed') && !next[e.courseId]) {
+            if (e.status === 'active' || e.status === 'completed') {
+              const existing = next[e.courseId];
               next[e.courseId] = {
-                courseId: e.courseId,
+                ...(existing || {
+                  courseId: e.courseId,
+                  enrolledDate: e.enrolledAt.slice(0, 10),
+                  completedVideoIds: [],
+                  submittedAssignmentIds: [],
+                  completedQuizIds: [],
+                  quizScores: {},
+                }),
                 enrolledDate: e.enrolledAt.slice(0, 10),
-                completedVideoIds: [],
-                submittedAssignmentIds: [],
-                completedQuizIds: [],
-                quizScores: {},
-                isCompleted: e.status === 'completed',
+                progressPercentage: e.progressPercentage ?? existing?.progressPercentage ?? 0,
+                completedActivities: e.completedActivities ?? existing?.completedActivities ?? 0,
+                totalActivities: e.totalActivities ?? existing?.totalActivities ?? 0,
+                completedAt: e.completedAt ?? existing?.completedAt ?? null,
+                isCompleted: Boolean(e.isCompleted || e.status === 'completed'),
               };
             }
           }
@@ -374,6 +432,68 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [useBackend, currentUserId]);
+
+  const loadCourseProgress = async (courseId: string): Promise<BackendCourseProgress | null> => {
+    if (!useBackend) return null;
+    try {
+      const prog = await authService.request<BackendCourseProgress>(
+        `/api/v1/courses/${courseId}/progress`
+      );
+      setBackendCourseProgress((prev) => ({ ...prev, [courseId]: prog }));
+      setCourseProgress((prev) => ({
+        ...prev,
+        [courseId]: {
+          ...(prev[courseId] || {
+            courseId,
+            enrolledDate: (prog.enrolledAt || new Date().toISOString()).slice(0, 10),
+            completedVideoIds: [],
+            submittedAssignmentIds: [],
+            completedQuizIds: [],
+            quizScores: {},
+          }),
+          progressPercentage: prog.progressPercentage,
+          completedActivities: prog.completedActivities,
+          totalActivities: prog.totalActivities,
+          completedAt: prog.completedAt ?? null,
+          isCompleted: prog.isCompleted,
+        },
+      }));
+      return prog;
+    } catch {
+      return null;
+    }
+  };
+
+  const completeTextOrExternalLesson = async (
+    courseId: string,
+    lessonId: string
+  ): Promise<BackendCourseProgress | null> => {
+    if (!useBackend) return null;
+    const prog = await authService.request<BackendCourseProgress>(
+      `/api/v1/courses/${courseId}/lessons/${lessonId}/complete`,
+      { method: 'POST' }
+    );
+    setBackendCourseProgress((prev) => ({ ...prev, [courseId]: prog }));
+    setCourseProgress((prev) => ({
+      ...prev,
+      [courseId]: {
+        ...(prev[courseId] || {
+          courseId,
+          enrolledDate: (prog.enrolledAt || new Date().toISOString()).slice(0, 10),
+          completedVideoIds: [],
+          submittedAssignmentIds: [],
+          completedQuizIds: [],
+          quizScores: {},
+        }),
+        progressPercentage: prog.progressPercentage,
+        completedActivities: prog.completedActivities,
+        totalActivities: prog.totalActivities,
+        completedAt: prog.completedAt ?? null,
+        isCompleted: prog.isCompleted,
+      },
+    }));
+    return prog;
+  };
 
   const loadCourseDetail = async (courseId: string): Promise<Course | null> => {
     if (!useBackend) {
@@ -536,6 +656,12 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   const activeCoursesList = useBackend ? backendCourses : DEMO_COURSES;
 
   const calculateModuleProgressPercentage = (courseId: string, moduleId: string): number => {
+    if (useBackend) {
+      const bp = backendCourseProgress[courseId];
+      const mod = bp?.modules.find((m) => m.moduleId === moduleId);
+      if (mod) return Math.round(mod.progressPercentage);
+      return 0;
+    }
     const course = activeCoursesList.find((c) => c.id === courseId);
     if (!course) return 0;
     const module = course.modules.find((m) => m.id === moduleId);
@@ -562,6 +688,14 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   };
 
   const calculateCourseProgressPercentage = (courseId: string): number => {
+    if (useBackend) {
+      const bp = backendCourseProgress[courseId];
+      if (bp) return Math.round(bp.progressPercentage);
+      const cp = courseProgress[courseId];
+      if (cp?.isCompleted) return 100;
+      if (typeof cp?.progressPercentage === 'number') return Math.round(cp.progressPercentage);
+      return 0;
+    }
     const course = activeCoursesList.find((c) => c.id === courseId);
     if (!course) return 0;
 
@@ -833,6 +967,9 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
         courses: activeCoursesList,
         enrolledCourseIds,
         courseProgress,
+        backendCourseProgress,
+        loadCourseProgress,
+        completeTextOrExternalLesson,
         discussionThreads,
         sessionBookings,
         certificates,

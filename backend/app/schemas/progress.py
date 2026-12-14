@@ -84,3 +84,74 @@ class DocumentReadingSessionStartResponse(BaseModel):
     progress: DocumentProgressResponse
     startedAt: datetime
     inactivityThresholdSeconds: int
+
+
+# ==================== STAGE 3D: COURSE, MODULE & ANALYTICS ====================
+
+
+class LessonProgressItemResponse(BaseModel):
+    lessonId: str
+    moduleId: str
+    title: str
+    lessonType: str
+    isCompleted: bool
+    completedAt: Optional[datetime] = None
+    pendingReason: Optional[str] = None
+
+
+class ModuleProgressResponse(BaseModel):
+    moduleId: str
+    title: str
+    sequenceOrder: int
+    totalActivities: int
+    completedActivities: int
+    pendingActivities: int
+    progressPercentage: float
+    isCompleted: bool
+    completedAt: Optional[datetime] = None
+    lessons: list[LessonProgressItemResponse] = []
+
+
+class LearnerCourseProgressResponse(BaseModel):
+    courseId: str
+    courseTitle: str
+    enrolmentStatus: str
+    enrolledAt: Optional[datetime] = None
+    totalActivities: int
+    completedActivities: int
+    pendingActivities: int
+    progressPercentage: float
+    isCompleted: bool
+    completedAt: Optional[datetime] = None
+    modules: list[ModuleProgressResponse] = []
+
+
+class AdminLearnerCourseProgressSummary(BaseModel):
+    userId: str
+    fullName: str
+    email: str
+    role: str
+    enrolmentStatus: str
+    enrolledAt: datetime
+    completedAt: Optional[datetime] = None
+    progressPercentage: float
+    completedActivities: int
+    totalActivities: int
+    outstandingActivities: list[str] = []
+    modules: list[ModuleProgressResponse] = []
+
+
+class AdminCourseAnalyticsResponse(BaseModel):
+    courseId: str
+    courseTitle: str
+    totalEnrolments: int
+    activeLearners: int
+    completedLearners: int
+    cancelledEnrolments: int
+    suspendedEnrolments: int
+    overallCompletionRatePercentage: float
+    averageProgressPercentage: float
+    averageCompletionSeconds: Optional[int] = None
+    totalVideoWatchedSeconds: int = 0
+    totalDocActiveReadingSeconds: int = 0
+    learners: list[AdminLearnerCourseProgressSummary] = []

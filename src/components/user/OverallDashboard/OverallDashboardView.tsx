@@ -194,6 +194,11 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
                             style={{ width: `${pct}%` }}
                           />
                         </div>
+                        {isDone && prog?.completedAt && (
+                          <p className="text-[11px] text-emerald-300 pt-1">
+                            Completed on {new Date(prog.completedAt).toLocaleDateString()}
+                          </p>
+                        )}
                       </div>
                     </div>
 

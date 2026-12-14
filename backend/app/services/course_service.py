@@ -226,6 +226,23 @@ def to_course_response(db: Session, c: Course) -> CourseResponse:
         )
         .count()
     )
+    completed_rows = (
+        db.query(CourseEnrolment.enrolled_at, CourseEnrolment.completed_at)
+        .filter(
+            CourseEnrolment.course_id == c.id,
+            CourseEnrolment.status == "completed",
+        )
+        .all()
+    )
+    completed_count = len(completed_rows)
+    elapsed_vals = [
+        max(0.0, (comp_at - enr_at).total_seconds())
+        for enr_at, comp_at in completed_rows
+        if enr_at is not None and comp_at is not None
+    ]
+    avg_completion_seconds = (
+        int(round(sum(elapsed_vals) / len(elapsed_vals))) if elapsed_vals else None
+    )
     modules_count = db.query(CourseModule).filter(CourseModule.course_id == c.id).count()
     return CourseResponse(
         id=str(c.id),
@@ -254,6 +271,8 @@ def to_course_response(db: Session, c: Course) -> CourseResponse:
         instructors=[to_instructor_response(i) for i in c.instructors],
         modulesCount=modules_count,
         enrolledCount=enrolled_count,
+        completedCount=completed_count,
+        averageCompletionSeconds=avg_completion_seconds,
         createdAt=c.created_at,
         updatedAt=c.updated_at,
     )
@@ -1702,6 +1721,8 @@ def enrol_learner_in_course(
 
 
 def list_learner_enrolments(db: Session, *, current_user: User) -> list[CourseEnrolmentResponse]:
+    from app.services.progress_service import evaluate_and_sync_course_progress
+
     rows = (
         db.query(CourseEnrolment, Course)
         .join(Course, CourseEnrolment.course_id == Course.id)
@@ -1709,22 +1730,38 @@ def list_learner_enrolments(db: Session, *, current_user: User) -> list[CourseEn
         .order_by(CourseEnrolment.enrolled_at.desc())
         .all()
     )
-    return [
-        CourseEnrolmentResponse(
-            id=str(enr.id),
-            userId=str(enr.user_id),
-            userName=current_user.full_name,
-            userEmail=current_user.email,
-            courseId=str(c.id),
-            courseTitle=c.title,
-            courseSlug=c.slug,
-            status=enr.status,  # type: ignore[arg-type]
-            enrolledAt=enr.enrolled_at,
-            completedAt=enr.completed_at,
-            cancelledAt=enr.cancelled_at,
+    results: list[CourseEnrolmentResponse] = []
+    for enr, c in rows:
+        prog_pct = 0.0
+        comp_act = 0
+        tot_act = 0
+        if enr.status in ("active", "completed"):
+            prog = evaluate_and_sync_course_progress(
+                db, course_id=c.id, user_id=current_user.id, commit=True
+            )
+            prog_pct = prog.progressPercentage
+            comp_act = prog.completedActivities
+            tot_act = prog.totalActivities
+        results.append(
+            CourseEnrolmentResponse(
+                id=str(enr.id),
+                userId=str(enr.user_id),
+                userName=current_user.full_name,
+                userEmail=current_user.email,
+                courseId=str(c.id),
+                courseTitle=c.title,
+                courseSlug=c.slug,
+                status=enr.status,  # type: ignore[arg-type]
+                enrolledAt=enr.enrolled_at,
+                completedAt=enr.completed_at,
+                cancelledAt=enr.cancelled_at,
+                progressPercentage=prog_pct,
+                completedActivities=comp_act,
+                totalActivities=tot_act,
+                isCompleted=enr.status == "completed",
+            )
         )
-        for enr, c in rows
-    ]
+    return results
 
 
 def cancel_learner_enrolment(

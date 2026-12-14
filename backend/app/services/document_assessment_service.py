@@ -874,6 +874,13 @@ def submit_learner_document_assessment(
     if unlocked_cycle is not None:
         unlocked_cycle.status = "consumed"
 
+    if passed:
+        from app.services.progress_service import evaluate_and_sync_course_progress
+
+        evaluate_and_sync_course_progress(
+            db, course_id=course_id, user_id=current_user.id, commit=False
+        )
+
     triggered_cycle: Optional[DocumentRereadingCycle] = None
     if not passed:
         course = db.get(Course, course_id)
