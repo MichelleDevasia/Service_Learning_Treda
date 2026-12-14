@@ -75,7 +75,7 @@ def student_download_assignment_attachment(
     enrolment = _get_student_active_enrolment(db, student.id)
     aid = _parse_uuid(assignment_id, "assignment")
     row = db.get(AssessmentAssignment, aid)
-    if not row or row.status in ("draft", "archived") or not row.attachment_storage_key:
+    if not row or row.scope != "academic" or row.status in ("draft", "archived") or not row.attachment_storage_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found.")
     if row.programme_id and row.programme_id != enrolment.programme_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
@@ -113,6 +113,7 @@ def student_list_subject_question_banks(
     _verify_subject_in_student_enrolment(db, enrolment, sid)
     banks = db.scalars(
         select(QuestionBank).where(
+            QuestionBank.course_id.is_(None),
             QuestionBank.subject_id == sid,
             QuestionBank.is_approved.is_(True),
             QuestionBank.is_published.is_(True),
@@ -121,6 +122,8 @@ def student_list_subject_question_banks(
     results = []
     for b in banks:
         if b.programme_id and b.programme_id != enrolment.programme_id:
+            continue
+        if b.semester_id and b.semester_id != enrolment.current_semester_id:
             continue
         eligible_count = (
             db.scalar(

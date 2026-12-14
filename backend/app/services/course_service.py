@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import utc_now
 from app.services.storage_service import ValidatedUpload, get_storage_provider
-from app.services.video_provider_service import ValidatedVideoUpload, get_video_provider
+from app.services.video_provider_service import ValidatedVideoUpload, get_video_provider, probe_local_video_duration
 from app.models.academic import LearningMaterial
 from app.models.course import (
     Course,
@@ -944,6 +944,11 @@ def delete_module(
     mod = db.query(CourseModule).filter(CourseModule.id == module_id).first()
     if not mod:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course module not found.")
+    from app.models.assessment import AssessmentAssignment, AssessmentQuiz
+
+    if any(db.query(model.id).filter(model.module_id == mod.id).first()
+           for model in (AssessmentAssignment, AssessmentQuiz)):
+        raise HTTPException(409, "This module contains assessments. Unpublish it to retain learner history.")
     db.delete(mod)
     log_lms_audit(
         db,
@@ -1048,7 +1053,16 @@ def update_lesson(
         lesson.description = payload.description
     if payload.lessonType is not None:
         lesson.lesson_type = payload.lessonType
-    if payload.durationSeconds is not None:
+    measured_duration = (
+        probe_local_video_duration(lesson.video_storage_key)
+        if lesson.video_provider == "local" and lesson.video_active and lesson.video_storage_key and not video_source_changed
+        else None
+    )
+    if measured_duration and lesson.duration_seconds != measured_duration:
+        from app.services.progress_service import reconcile_video_duration
+
+        reconcile_video_duration(db, lesson=lesson, duration_seconds=measured_duration)
+    elif measured_duration is None and payload.durationSeconds is not None:
         lesson.duration_seconds = payload.durationSeconds
     if payload.contentText is not None:
         lesson.content_text = payload.contentText
@@ -2019,7 +2033,14 @@ def upload_lesson_video(
     lesson.video_upload_status = result.upload_status
     lesson.video_processing_status = result.processing_status
     lesson.video_active = True
-    if duration_seconds is not None and duration_seconds >= 0:
+    measured_duration = (
+        probe_local_video_duration(result.storage_key)
+        if result.provider == "local" and result.storage_key
+        else None
+    )
+    if measured_duration is not None:
+        lesson.duration_seconds = measured_duration
+    elif duration_seconds is not None and duration_seconds >= 0:
         lesson.duration_seconds = duration_seconds
 
     db.commit()

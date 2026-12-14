@@ -17,6 +17,8 @@ class AssignmentAttachmentSchema(BaseModel):
 
 
 class AssignmentCreate(BaseModel):
+    moduleId: Optional[str] = None
+    isRequired: bool = False
     title: str = Field(min_length=2, max_length=255)
     description: Optional[str] = None
     instructions: Optional[str] = None
@@ -36,6 +38,8 @@ class AssignmentCreate(BaseModel):
 
 
 class AssignmentUpdate(BaseModel):
+    moduleId: Optional[str] = None
+    isRequired: bool = False
     title: Optional[str] = Field(default=None, min_length=2, max_length=255)
     description: Optional[str] = None
     instructions: Optional[str] = None
@@ -55,6 +59,9 @@ class AssignmentUpdate(BaseModel):
 
 
 class AssignmentResponse(BaseModel):
+    moduleTitle: Optional[str] = None
+    moduleId: Optional[str] = None
+    isRequired: bool = False
     id: str
     title: str
     description: Optional[str] = None
@@ -124,6 +131,10 @@ class QuestionBankCreate(BaseModel):
 
 
 class QuizCreate(BaseModel):
+    moduleId: Optional[str] = None
+    isRequired: bool = False
+    maxAttempts: Optional[int] = Field(default=None, ge=1, le=1000)
+    threeQuestionMode: bool = False
     title: str = Field(min_length=2, max_length=255)
     instructions: Optional[str] = None
     scope: Literal["academic", "course"] = "academic"
@@ -177,6 +188,7 @@ class QuestionBankQuestionResponse(BaseModel):
 
 
 class QuestionBankResponse(BaseModel):
+    courseId: Optional[str] = None
     id: str
     title: str
     description: Optional[str] = None
@@ -206,6 +218,10 @@ class QuestionBankResponse(BaseModel):
 
 
 class QuizUpdate(BaseModel):
+    moduleId: Optional[str] = None
+    isRequired: bool = False
+    maxAttempts: Optional[int] = Field(default=None, ge=1, le=1000)
+    threeQuestionMode: bool = False
     title: Optional[str] = Field(default=None, min_length=2, max_length=255)
     instructions: Optional[str] = None
     scope: Optional[Literal["academic", "course"]] = None
@@ -224,6 +240,11 @@ class QuizUpdate(BaseModel):
 
 
 class QuizResponse(BaseModel):
+    moduleTitle: Optional[str] = None
+    moduleId: Optional[str] = None
+    isRequired: bool = False
+    maxAttempts: Optional[int] = Field(default=None, ge=1, le=1000)
+    threeQuestionMode: bool = False
     id: str
     title: str
     instructions: Optional[str] = None
@@ -253,6 +274,9 @@ class QuizResponse(BaseModel):
 
 
 class AssignmentSubmissionResponse(BaseModel):
+    scope: Literal["course", "academic"] = "academic"
+    maxMarks: Optional[int] = None
+    reviewHistory: list[dict] = Field(default_factory=list)
     id: str
     referenceCode: str
     assignmentId: str
@@ -288,7 +312,7 @@ class StudentAssignmentResponse(BaseModel):
 
 class StudentQuizResponse(BaseModel):
     quiz: QuizResponse
-    availability: Literal["upcoming", "available", "closed", "hidden"]
+    availability: Literal["upcoming", "available", "closed", "hidden", "pending_review"]
 
 
 class StudentQuizQuestionOption(BaseModel):
@@ -343,6 +367,8 @@ class StudentQuizResultResponse(BaseModel):
 
 
 class AdminQuizAttemptResponse(BaseModel):
+    expired: bool = False
+    moduleTitle: Optional[str] = None
     attemptId: str
     attemptNumber: int
     studentId: str

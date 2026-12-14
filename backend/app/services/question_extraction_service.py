@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import io
+from collections import Counter
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, UploadFile, status
+
+from app.core.config import get_settings
 from pypdf import PdfReader
 
 ValidationStatus = Literal["valid", "needs_correction", "duplicate", "malformed"]
@@ -46,6 +50,18 @@ class ExtractionResult:
     questions: list[ExtractedQuestionItem] = field(default_factory=list)
 
 
+async def read_question_bank_document(file: UploadFile) -> tuple[str, bytes]:
+    extension = Path(file.filename or "").suffix.lower()
+    if extension not in {".pdf", ".txt"}:
+        raise HTTPException(400, "Unsupported question bank file format. Allowed formats: .pdf, .txt")
+    limit_mb = get_settings().MAX_UPLOAD_SIZE_MB
+    limit_bytes = limit_mb * 1024 * 1024
+    content = await file.read(limit_bytes + 1)
+    if not content or len(content) > limit_bytes:
+        raise HTTPException(400, f"File must be non-empty and under {limit_mb} MB.")
+    return extension, content
+
+
 def extract_text_from_document(*, content: bytes, extension: str) -> str:
     """Extract raw text from a .pdf or .txt document."""
     ext = extension.lower()
@@ -71,19 +87,28 @@ def extract_text_from_document(*, content: bytes, extension: str) -> str:
     if ext == ".pdf":
         try:
             reader = PdfReader(io.BytesIO(content))
+            if reader.is_encrypted:
+                raise HTTPException(400, "Upload a PDF without password protection.")
+            pages_text = [(page.extract_text() or "") for page in reader.pages]
+        except HTTPException:
+            raise
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid or corrupted PDF file.",
             ) from exc
 
-        if len(reader.pages) == 0:
+        if not pages_text:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Uploaded PDF has no pages.",
             )
 
-        pages_text = [(page.extract_text() or "") for page in reader.pages]
+        # Remove repeated numbered running headers before joining option continuations.
+        if len(pages_text) > 1:
+            headers = [re.match(r"^([^\n]*?\bPage)\s+\d+\s*(?:\n|$)", page, re.I) for page in pages_text]
+            if all(headers) and len({h[1] for h in headers if h}) == 1:
+                pages_text = [page[h.end():] for page, h in zip(pages_text, headers) if h]
         combined = "\n".join(pages_text).strip()
         if len(combined) < 20:
             raise HTTPException(
@@ -103,7 +128,15 @@ def extract_text_from_document(*, content: bytes, extension: str) -> str:
 
 def parse_questions_from_text(raw_text: str) -> ExtractionResult:
     """Parse structured MCQ blocks from extracted text and validate each question."""
-    lines = raw_text.splitlines()
+    parts = re.split(r"(?im)^[ \t]*answer[ \t]+key[ \t]*:?[ \t]*\r?$", raw_text, maxsplit=1)
+    body = parts[0]
+    keys: dict[int, list[str]] = {}
+    if len(parts) == 2:
+        for line in parts[1].splitlines():
+            if re.fullmatch(r"(?:\s*\d+[.):]\s*[A-Za-z]\b\s*)+", line):
+                for n, letter in re.findall(r"(\d+)[.):]\s*([A-Za-z])", line):
+                    keys.setdefault(int(n), []).append(letter.upper())
+    lines = body.splitlines()
     blocks: list[dict] = []
     current: Optional[dict] = None
     in_explanation = False
@@ -174,6 +207,7 @@ def parse_questions_from_text(raw_text: str) -> ExtractionResult:
             ),
         )
 
+    numbers = Counter(block["number"] for block in blocks)
     seen_texts: set[str] = set()
     extracted: list[ExtractedQuestionItem] = []
     valid_count = 0
@@ -186,6 +220,15 @@ def parse_questions_from_text(raw_text: str) -> ExtractionResult:
         labels: list[str] = blk["option_labels"]
         options: list[str] = blk["options"]
         ans_raw: Optional[str] = blk["answer_raw"]
+        entries = keys.get(blk["number"], [])
+        if entries:
+            # Ambiguous or conflicting answers must stay pending review.
+            if len(entries) != 1 or numbers[blk["number"]] != 1:
+                ans_raw = None
+            elif not ans_raw or ans_raw.strip().upper().strip("().") == entries[0]:
+                ans_raw = entries[0]
+            else:
+                ans_raw = None
 
         v_status: ValidationStatus = "valid"
         v_note: Optional[str] = None

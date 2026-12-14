@@ -20,6 +20,7 @@ export interface AssignmentAttachment {
 }
 
 export interface AssessmentAssignment {
+  moduleTitle?: string;
   id: string;
   title: string;
   description: string;
@@ -37,6 +38,8 @@ export interface AssessmentAssignment {
   subjectCode?: string;
   subjectName?: string;
   courseId?: string;
+  moduleId?: string;
+  isRequired?: boolean;
   courseTitle?: string;
   maxMarks: number;
   allowedSubmissionTypes: SubmissionFormat[];
@@ -68,6 +71,7 @@ export interface QuestionBankQuestion {
 }
 
 export interface QuestionBank {
+  courseId?: string;
   id: string;
   title: string;
   description: string;
@@ -98,6 +102,10 @@ export interface QuestionBank {
 }
 
 export interface AssessmentQuiz {
+  availability?: 'available' | 'pending_review' | 'upcoming' | 'closed' | 'hidden';
+  moduleTitle?: string;
+  maxAttempts?: number;
+  threeQuestionMode?: boolean;
   id: string;
   title: string;
   instructions: string;
@@ -111,6 +119,8 @@ export interface AssessmentQuiz {
   subjectCode?: string;
   subjectName?: string;
   courseId?: string;
+  moduleId?: string;
+  isRequired?: boolean;
   courseTitle?: string;
   questionBankId: string;
   questionBankTitle: string;
@@ -130,6 +140,9 @@ export interface AssessmentQuiz {
 export type DemoSubmissionStatus = 'submitted' | 'late' | 'under_review' | 'evaluated';
 
 export interface DemoAssignmentSubmission {
+  scope?: 'academic' | 'course';
+  maxMarks?: number;
+  reviewHistory?: Array<{reviewedAt: string; status: string; marks?: number; feedback?: string}>;
   id: string;
   referenceCode: string;
   assignmentId: string;
@@ -207,6 +220,8 @@ export interface StudentQuizResult {
 }
 
 export interface AdminQuizAttemptRecord {
+  expired?: boolean;
+  moduleTitle?: string;
   attemptId: string;
   attemptNumber: number;
   studentId: string;

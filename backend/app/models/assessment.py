@@ -19,6 +19,10 @@ from app.db.session import Base
 
 
 class AssessmentAssignment(Base):
+    module_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("course_modules.id", ondelete="RESTRICT"), index=True
+    )
+    is_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     __tablename__ = "assessment_assignments"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -149,6 +153,12 @@ class QuestionBankQuestion(Base):
 
 
 class AssessmentQuiz(Base):
+    max_attempts: Mapped[Optional[int]] = mapped_column(Integer)
+    three_question_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    module_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("course_modules.id", ondelete="RESTRICT"), index=True
+    )
+    is_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     __tablename__ = "assessment_quizzes"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -188,6 +198,7 @@ class AssessmentQuiz(Base):
 
 
 class AssignmentSubmission(Base):
+    review_history: Mapped[Optional[list[dict]]] = mapped_column(JSONB)
     __tablename__ = "assignment_submissions"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

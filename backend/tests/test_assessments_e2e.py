@@ -192,6 +192,14 @@ def test_formal_assignment_quiz_and_student_isolation_e2e(
     assert good_quiz.json()["timeLimitMinutes"] == 25
 
     quiz_id = good_quiz.json()["id"]
+    for wrong_semester in (p2_sem1_id, p1_sems[1]["id"]):
+        rejected = client.patch(
+            f"/api/v1/admin/assessments/quizzes/{quiz_id}",
+            headers={"X-CSRF-Token": admin_csrf},
+            json={"semesterId": wrong_semester},
+        )
+        assert rejected.status_code == 400, rejected.text
+
     upd_quiz = client.patch(
         f"/api/v1/admin/assessments/quizzes/{quiz_id}",
         headers={"X-CSRF-Token": admin_csrf},
@@ -296,6 +304,8 @@ def test_formal_assignment_quiz_and_student_isolation_e2e(
     p1_quizzes = client.get(f"/api/v1/student/assessments/subjects/{s1['id']}/quizzes")
     assert p1_quizzes.status_code == 200
     assert len(p1_quizzes.json()) == 1
+    assert p1_quizzes.json()[0]["availability"] == "available"
+    assert client.get(f"/api/v1/student/assessments/subjects/{s2['id']}/quizzes").status_code == 403
 
     p2_blocked = client.get(f"/api/v1/student/assessments/subjects/{s2['id']}/assignments")
     assert p2_blocked.status_code == 403

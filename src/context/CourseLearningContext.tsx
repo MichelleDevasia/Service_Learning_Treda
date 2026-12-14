@@ -234,7 +234,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
             ]
       )
     );
-    setCertificates(readScoped('certificates', []));
+    setCertificates(useBackend ? [] : readScoped('certificates', []));
     setUserProfile(
       readScoped('user_profile', {
         name: currentUser?.name || (useBackend ? 'Learner' : 'Anita Sharma'),
@@ -531,8 +531,8 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   }, [sessionBookings, userScopeKey]);
 
   useEffect(() => {
-    localStorage.setItem(`${userScopeKey}certificates`, JSON.stringify(certificates));
-  }, [certificates, userScopeKey]);
+    if (!useBackend) localStorage.setItem(`${userScopeKey}certificates`, JSON.stringify(certificates));
+  }, [certificates, userScopeKey, useBackend]);
 
   useEffect(() => {
     localStorage.setItem(`${userScopeKey}user_profile`, JSON.stringify(userProfile));
@@ -659,7 +659,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     if (useBackend) {
       const bp = backendCourseProgress[courseId];
       const mod = bp?.modules.find((m) => m.moduleId === moduleId);
-      if (mod) return Math.round(mod.progressPercentage);
+      if (mod) return mod.isCompleted ? 100 : Math.min(99, Math.round(mod.progressPercentage));
       return 0;
     }
     const course = activeCoursesList.find((c) => c.id === courseId);
@@ -690,10 +690,10 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   const calculateCourseProgressPercentage = (courseId: string): number => {
     if (useBackend) {
       const bp = backendCourseProgress[courseId];
-      if (bp) return Math.round(bp.progressPercentage);
+      if (bp) return bp.isCompleted ? 100 : Math.min(99, Math.round(bp.progressPercentage));
       const cp = courseProgress[courseId];
       if (cp?.isCompleted) return 100;
-      if (typeof cp?.progressPercentage === 'number') return Math.round(cp.progressPercentage);
+      if (typeof cp?.progressPercentage === 'number') return Math.min(99, Math.round(cp.progressPercentage));
       return 0;
     }
     const course = activeCoursesList.find((c) => c.id === courseId);
@@ -725,6 +725,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   };
 
   const markVideoCompleted = (courseId: string, videoId: string) => {
+    if (useBackend) return;
     setCourseProgress((prev) => {
       const current = prev[courseId] || {
         courseId,
@@ -831,6 +832,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   };
 
   const submitFinalAssessment = (courseId: string, score: number): { passed: boolean; score: number } => {
+    if (useBackend) throw new Error('Course finals require server grading.');
     const passed = score >= 70;
     setCourseProgress((prev) => {
       const current = prev[courseId] || {

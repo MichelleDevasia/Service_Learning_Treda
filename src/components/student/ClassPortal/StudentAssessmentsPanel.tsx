@@ -50,7 +50,8 @@ const FORMAT_LABELS: Record<SubmissionFormat, string> = {
   audio: 'Audio Upload (.mp3/.wav)',
 };
 
-function formatDateTime(iso: string): string {
+function formatDateTime(iso: string | null): string {
+  if (!iso) return 'Not set';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -123,8 +124,12 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
   const [generatingQuiz, setGeneratingQuiz] = useState(false);
   const [submittingQuiz, setSubmittingQuiz] = useState(false);
 
-  const loadBackendSubjectAssessments = async () => {
+  const requestId = React.useRef(0);
+  const [loading, setLoading] = useState(useBackend);
+  const loadBackendSubjectAssessments = React.useCallback(async () => {
     if (!useBackend || !subject.id) return;
+    const id = ++requestId.current;
+    setLoading(true);
     setBackendError(null);
     try {
       const [asgItems, quizItems, bankItems, attemptItems] = await Promise.all([
@@ -138,7 +143,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
         authService.request<
           Array<{
             quiz: AssessmentQuiz;
-            availability: string;
+            availability: AssessmentQuiz['availability'];
           }>
         >(`/api/v1/student/assessments/subjects/${subject.id}/quizzes`),
         authService.request<
@@ -146,10 +151,11 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
         >(`/api/v1/student/assessments/subjects/${subject.id}/question-banks`),
         authService.request<StudentQuizResult[]>('/api/v1/student/assessments/attempts'),
       ]);
+      if (id !== requestId.current) return;
       setDemoState({
         assignments: asgItems.map((item) => item.assignment),
         questionBanks: [],
-        quizzes: quizItems.map((item) => item.quiz),
+        quizzes: quizItems.map(({ quiz, availability }) => ({ ...quiz, availability })),
         submissions: asgItems
           .map((item) => item.mySubmission)
           .filter((s): s is DemoAssignmentSubmission => Boolean(s)),
@@ -158,11 +164,14 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
       setSubjectBanks(bankItems);
       setMyQuizAttempts(attemptItems);
     } catch (err) {
+      if (id !== requestId.current) return;
       setBackendError(
         err instanceof Error ? err.message : 'Failed to load subject assessments.',
       );
+    } finally {
+      if (id === requestId.current) setLoading(false);
     }
-  };
+  }, [useBackend, subject.id]);
 
   const handleGenerateQuiz = async (opts: { quizId?: string; bankId?: string }) => {
     if (!useBackend) return;
@@ -213,8 +222,13 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
   // Load from PostgreSQL when configured; otherwise sync localStorage demo state
   useEffect(() => {
     if (useBackend) {
-      void loadBackendSubjectAssessments();
-      return;
+      const refresh = () => void loadBackendSubjectAssessments();
+      refresh();
+      window.addEventListener('focus', refresh);
+      return () => {
+        requestId.current++;
+        window.removeEventListener('focus', refresh);
+      };
     }
     const sync = () => setDemoState(loadAssessmentDemoState());
     window.addEventListener('storage', sync);
@@ -223,7 +237,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
       window.removeEventListener('storage', sync);
       window.removeEventListener('focus', sync);
     };
-  }, [useBackend, subject.id]);
+  }, [useBackend, loadBackendSubjectAssessments]);
 
   // Visible assignments (never show draft or archived to students)
   const visibleAssignments = useMemo(() => {
@@ -470,7 +484,10 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
         </button>
         <button
           type="button"
-          onClick={() => setInnerTab('quizzes')}
+          onClick={() => {
+            setInnerTab('quizzes');
+            if (useBackend) void loadBackendSubjectAssessments();
+          }}
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
             innerTab === 'quizzes'
               ? 'bg-emerald-500 text-slate-950 shadow-sm'
@@ -616,10 +633,16 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
             </div>
           )}
 
+          {useBackend && !backendError && !visibleQuizzes.length && (
+            <p role="status" className="text-sm text-slate-400">
+              {loading ? 'Loading quizzes...' : 'No published quizzes for this subject yet.'}
+            </p>
+          )}
           {visibleQuizzes.map((quiz) => {
             const attempt = getStudentAttemptFor(quiz.id);
-            const isUpcoming = quiz.status === 'scheduled';
-            const isClosed = quiz.status === 'closed';
+            const pending = quiz.availability === 'pending_review';
+            const isUpcoming = useBackend ? quiz.availability === 'upcoming' : quiz.status === 'scheduled';
+            const isClosed = useBackend ? quiz.availability === 'closed' : quiz.status === 'closed';
             return (
               <div
                 key={quiz.id}
@@ -630,14 +653,14 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                     <span className="text-sm font-bold text-white">{quiz.title}</span>
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                        isUpcoming
+                        isUpcoming || pending
                           ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                           : isClosed
                             ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
                             : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                       }`}
                     >
-                      {isUpcoming ? 'Upcoming' : isClosed ? 'Closed' : 'Available'}
+                      {pending ? 'Awaiting question bank approval' : isUpcoming ? 'Upcoming' : isClosed ? 'Closed' : 'Available'}
                     </span>
                     {attempt && (
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
@@ -657,7 +680,8 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                 <button
                   type="button"
                   onClick={() => setSelectedQuiz(quiz)}
-                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0 transition-colors"
+                  disabled={useBackend && quiz.availability !== 'available'}
+                  className="disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0 transition-colors"
                 >
                   {useBackend ? 'Open / Generate Quiz' : 'Quiz Details'}
                 </button>
@@ -1017,7 +1041,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
               </button>
               <button
                 type="button"
-                disabled={selectedQuiz.status !== 'published' || generatingQuiz}
+                disabled={(useBackend ? selectedQuiz.availability !== 'available' : selectedQuiz.status !== 'published') || generatingQuiz}
                 onClick={() => {
                   if (useBackend) {
                     void handleGenerateQuiz({ quizId: selectedQuiz.id });
@@ -1026,7 +1050,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   }
                 }}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold ${
-                  selectedQuiz.status === 'published'
+                  (useBackend ? selectedQuiz.availability === 'available' : selectedQuiz.status === 'published')
                     ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
                     : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                 }`}

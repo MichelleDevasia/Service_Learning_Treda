@@ -225,6 +225,15 @@ def test_stage3d_module_course_completion_and_analytics(
     assert p0.json()["progressPercentage"] == 0.0
     assert p0.json()["modules"][2]["isCompleted"] is False
 
+    # Manual acknowledgements cannot award protected lesson credit.
+    for lesson in (v_les, d_les):
+        rejected = client.post(
+            f"/api/v1/courses/{course['id']}/lessons/{lesson['id']}/complete",
+            headers={"X-CSRF-Token": stu_csrf},
+        )
+        assert rejected.status_code == 400
+    assert client.get(f"/api/v1/courses/{course['id']}/progress").json()["completedActivities"] == 0
+
     # Complete Video (1/4 = 25%, Mod 1 = 50%)
     _complete_video_lesson(client, db_session, stu_csrf, course["id"], v_les["id"], 10)
     p1 = client.get(f"/api/v1/courses/{course['id']}/progress").json()
@@ -288,6 +297,19 @@ def test_stage3d_module_course_completion_and_analytics(
     assert final_p["isCompleted"] is True
     assert final_p["enrolmentStatus"] == "completed"
     assert final_p["completedAt"] is not None
+
+    # Check persisted totals after dropping both the browser session and ORM cache.
+    assert client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": stu_csrf}).is_success
+    db_session.expire_all()
+    assert client.get(f"/api/v1/courses/{course['id']}/progress").status_code == 401
+    login = client.post(
+        "/api/v1/auth/login/student",
+        json={"studentIdOrUsername": "S3D_01", "password": "StudentPass123", "captchaToken": "treda_verified_token_test"},
+    )
+    assert login.status_code == 200
+    restored = client.get(f"/api/v1/courses/{course['id']}/progress").json()
+    assert restored["completedActivities"] == 4
+    assert restored["isCompleted"] is True
 
     # Enrolments/me reflects completed course & 100% progress
     me_enrols = client.get("/api/v1/courses/enrolments/me").json()

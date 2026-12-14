@@ -451,3 +451,28 @@ def test_random_quiz_generation_auto_grading_and_security(
     admin_attempts = client.get("/api/v1/admin/assessments/attempts")
     assert admin_attempts.status_code == 200
     assert len(admin_attempts.json()) >= 3
+
+
+def test_separate_answer_key_matches_by_number_and_rejects_ambiguity():
+    from app.services.question_extraction_service import parse_questions_from_text
+
+    text = """1. First question?
+A. One
+B. Two
+2. Second question?
+A. Three
+B. Four
+3. Third question?
+A. Five
+B. Six
+Correct Answer: A
+4. Fourth question?
+A. Seven
+B. Eight
+ANSWER KEY
+2. A   1. B
+3. B   4. A
+4. B
+"""
+    result = parse_questions_from_text(text)
+    assert [q.correct_option_index for q in result.questions] == [1, 0, None, None]

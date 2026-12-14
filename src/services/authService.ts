@@ -100,6 +100,15 @@ class AuthService {
     return response.json();
   }
 
+  async download(endpoint: string): Promise<Blob> {
+    const response = await fetch(API_BASE_URL + endpoint, { credentials: 'include' });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || 'Unable to download the file.');
+    }
+    return response.blob();
+  }
+
   async loginAdmin(credentials: AdminLoginCredentials): Promise<AuthResponse> {
     this.ensureBackendOrDevMock();
     if (!credentials.captchaToken) {

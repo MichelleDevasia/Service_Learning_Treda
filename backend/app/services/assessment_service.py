@@ -27,7 +27,8 @@ from app.models.assessment import (
     QuestionBankQuestion,
     QuizAttempt,
 )
-from app.models.course import Course
+from app.models.course import Course, CourseModule
+from app.services import module_assessment_service as modules
 from app.models.user import User
 from app.schemas.assessment import (
     AdminQuizAttemptResponse,
@@ -54,6 +55,7 @@ from app.schemas.assessment import (
 )
 from app.services.question_extraction_service import (
     extract_text_from_document,
+    read_question_bank_document,
     parse_questions_from_text,
 )
 from app.services.storage_service import (
@@ -175,10 +177,13 @@ def _assignment_to_response(db: Session, row: AssessmentAssignment) -> Assignmen
         subjectName=subj.name if subj else None,
         courseId=str(row.course_id) if row.course_id else None,
         courseTitle=course.title if course else None,
+        moduleId=str(row.module_id) if row.module_id else None,
+        moduleTitle=db.get(CourseModule, row.module_id).title if row.module_id else None,
+        isRequired=row.is_required,
         maxMarks=row.max_marks,
         allowedSubmissionTypes=list(row.allowed_submission_types or []),  # type: ignore[arg-type]
-        publicationAt=row.publication_at,
-        deadlineAt=row.deadline_at,
+        publicationAt=_as_utc(row.publication_at),
+        deadlineAt=_as_utc(row.deadline_at),
         status=row.status,  # type: ignore[arg-type]
         submissionsCount=int(sub_count),
         createdAt=row.created_at,
@@ -206,6 +211,8 @@ def create_admin_assignment(
         attachment_file_type=payload.attachment.fileType if payload.attachment else None,
         attachment_file_size=payload.attachment.fileSize if payload.attachment else None,
         scope=payload.scope,
+        module_id=_parse_uuid(payload.moduleId, "module"),
+        is_required=payload.isRequired,
         programme_id=_parse_uuid(payload.programmeId, "programme"),
         semester_id=_parse_uuid(payload.semesterId, "semester"),
         subject_id=_parse_uuid(payload.subjectId, "subject"),
@@ -217,10 +224,30 @@ def create_admin_assignment(
         status=payload.status,
         created_by=admin_user.id,
     )
+    modules.validate_target(db, row)
     db.add(row)
     db.commit()
     db.refresh(row)
     return _assignment_to_response(db, row)
+
+
+def _apply_module_update(db, row, data):
+    required = {"title", "scope", "contentMethod", "status", "maxMarks", "allowedSubmissionTypes",
+                "questionBankId", "questionsToPresent", "passingPercentage", "timeLimitMinutes"}
+    if any(data[key] is None for key in required.intersection(data)):
+        raise HTTPException(400, "Required assessment fields cannot be null.")
+    if data.get("scope", row.scope) != row.scope:
+        raise HTTPException(400, "Create a new assessment to change audience.")
+    if "moduleId" in data:
+        target = _parse_uuid(data["moduleId"], "module")
+        if target != row.module_id and modules.has_work(db, row):
+            raise HTTPException(409, "Cannot move an assessment with learner records.")
+        row.module_id = target
+    if "isRequired" in data:
+        row.is_required = data["isRequired"]
+    if row.scope == "course" and modules.has_work(db, row):
+        if data.get("maxMarks", row.max_marks) != row.max_marks:
+            raise HTTPException(409, "Cannot change total marks after learner activity.")
 
 
 def update_admin_assignment(
@@ -231,6 +258,8 @@ def update_admin_assignment(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignment not found.")
     data = payload.model_dump(exclude_unset=True)
+    _apply_module_update(db, row, data)
+
     field_map = {
         "title": "title",
         "description": "description",
@@ -255,6 +284,11 @@ def update_admin_assignment(
     ):
         if fk_key in data:
             setattr(row, attr, _parse_uuid(data[fk_key], fk_key))
+    try:
+        modules.validate_target(db, row)
+    except HTTPException:
+        db.rollback()
+        raise
     db.commit()
     db.refresh(row)
     return _assignment_to_response(db, row)
@@ -265,6 +299,8 @@ def delete_admin_assignment(db: Session, assignment_id: str) -> None:
     row = db.get(AssessmentAssignment, aid)
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignment not found.")
+    if row.scope == "course" and modules.has_work(db, row):
+        raise HTTPException(409, "Archive this assessment to preserve learner history.")
     storage = get_storage_provider()
     if row.attachment_storage_key:
         storage.delete_file(storage_key=row.attachment_storage_key)
@@ -355,6 +391,7 @@ def _bank_to_response(db: Session, bank: QuestionBank) -> QuestionBankResponse:
         course = db.get(Course, bank.course_id)
         label = course.title if course else "Course"
     return QuestionBankResponse(
+        courseId=str(bank.course_id) if bank.course_id else None,
         id=str(bank.id),
         title=bank.title,
         description=bank.description,
@@ -413,6 +450,7 @@ def create_admin_question_bank(
         is_published=True,
         created_by=admin_user.id,
     )
+    modules.validate_academic_target(db, bank.programme_id, bank.semester_id, bank.subject_id)
     db.add(bank)
     db.commit()
     db.refresh(bank)
@@ -440,6 +478,11 @@ def update_admin_question_bank(
     for fk_key, attr in (("programmeId", "programme_id"), ("semesterId", "semester_id"), ("subjectId", "subject_id")):
         if fk_key in data:
             setattr(bank, attr, _parse_uuid(data[fk_key], fk_key))
+    try:
+        modules.validate_academic_target(db, bank.programme_id, bank.semester_id, bank.subject_id)
+    except HTTPException:
+        db.rollback()
+        raise
     db.commit()
     db.refresh(bank)
     return _bank_to_response(db, bank)
@@ -458,20 +501,12 @@ async def upload_question_bank_document(
     course_id: Optional[str],
     category: str,
 ) -> QuestionBankResponse:
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in {".pdf", ".txt"}:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unsupported question bank file format. Allowed formats: .pdf, .txt",
-        )
-    content = await file.read()
-    max_bytes = get_settings().MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    if not content or len(content) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"File must be non-empty and under {get_settings().MAX_UPLOAD_SIZE_MB} MB.",
-        )
+    ext, content = await read_question_bank_document(file)
 
+    modules.validate_academic_target(
+        db, _parse_uuid(programme_id, "programme"), _parse_uuid(semester_id, "semester"),
+        _parse_uuid(subject_id, "subject"),
+    )
     raw_text = extract_text_from_document(content=content, extension=ext)
     extraction = parse_questions_from_text(raw_text)
 
@@ -677,6 +712,9 @@ def _quiz_to_response(db: Session, row: AssessmentQuiz) -> QuizResponse:
         subjectName=subj.name if subj else None,
         courseId=str(row.course_id) if row.course_id else None,
         courseTitle=course.title if course else None,
+        moduleId=str(row.module_id) if row.module_id else None,
+        moduleTitle=db.get(CourseModule, row.module_id).title if row.module_id else None,
+        isRequired=row.is_required,
         questionBankId=str(row.question_bank_id),
         questionBankTitle=bank.title if bank else "Question Bank",
         totalBankQuestions=int(total_q),
@@ -684,10 +722,12 @@ def _quiz_to_response(db: Session, row: AssessmentQuiz) -> QuizResponse:
         maxMarks=row.max_marks,
         passingPercentage=row.passing_percentage,
         timeLimitMinutes=row.time_limit_minutes,
-        publicationAt=row.publication_at,
-        closingAt=row.closing_at,
+        publicationAt=_as_utc(row.publication_at),
+        closingAt=_as_utc(row.closing_at),
         status=row.status,  # type: ignore[arg-type]
-        attemptsCount=0,
+        maxAttempts=row.max_attempts,
+        threeQuestionMode=row.three_question_mode,
+        attemptsCount=db.scalar(select(func.count(QuizAttempt.id)).where(QuizAttempt.quiz_id == row.id)) or 0,
         createdAt=row.created_at,
     )
 
@@ -713,18 +753,23 @@ def create_admin_quiz(db: Session, payload: QuizCreate, admin_user: User) -> Qui
         or 0
     )
     validate_quiz_question_count(
-        questions_to_present=payload.questionsToPresent, available_questions=int(avail)
+        questions_to_present=payload.questionsToPresent,
+        available_questions=int(avail)
     )
     row = AssessmentQuiz(
         title=payload.title.strip(),
         instructions=payload.instructions,
         scope=payload.scope,
+        module_id=_parse_uuid(payload.moduleId, "module"),
+        is_required=payload.isRequired,
         programme_id=_parse_uuid(payload.programmeId, "programme"),
         semester_id=_parse_uuid(payload.semesterId, "semester"),
         subject_id=_parse_uuid(payload.subjectId, "subject"),
         course_id=_parse_uuid(payload.courseId, "course"),
         question_bank_id=bank.id,
         questions_to_present=payload.questionsToPresent,
+        max_attempts=payload.maxAttempts,
+        three_question_mode=payload.threeQuestionMode,
         max_marks=payload.maxMarks,
         passing_percentage=payload.passingPercentage,
         time_limit_minutes=payload.timeLimitMinutes,
@@ -733,6 +778,7 @@ def create_admin_quiz(db: Session, payload: QuizCreate, admin_user: User) -> Qui
         status=payload.status,
         created_by=admin_user.id,
     )
+    modules.validate_target(db, row)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -745,6 +791,12 @@ def update_admin_quiz(db: Session, quiz_id: str, payload: QuizUpdate) -> QuizRes
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quiz not found.")
     data = payload.model_dump(exclude_unset=True)
+    _apply_module_update(db, row, data)
+    if "maxAttempts" in data:
+        row.max_attempts = data["maxAttempts"]
+    if "threeQuestionMode" in data:
+        row.three_question_mode = data["threeQuestionMode"]
+
     target_bank_id = _parse_uuid(data.get("questionBankId"), "question bank") or row.question_bank_id
     target_count = data.get("questionsToPresent", row.questions_to_present)
     avail = (
@@ -781,6 +833,11 @@ def update_admin_quiz(db: Session, quiz_id: str, payload: QuizUpdate) -> QuizRes
     ):
         if fk_key in data:
             setattr(row, attr, _parse_uuid(data[fk_key], fk_key))
+    try:
+        modules.validate_target(db, row)
+    except HTTPException:
+        db.rollback()
+        raise
     db.commit()
     db.refresh(row)
     return _quiz_to_response(db, row)
@@ -791,6 +848,8 @@ def delete_admin_quiz(db: Session, quiz_id: str) -> None:
     row = db.get(AssessmentQuiz, qid)
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quiz not found.")
+    if row.scope == "course" and modules.has_work(db, row):
+        raise HTTPException(409, "Archive this assessment to preserve learner history.")
     db.delete(row)
     db.commit()
 
@@ -808,6 +867,9 @@ def _submission_to_response(db: Session, sub: AssignmentSubmission) -> Assignmen
     )
     return AssignmentSubmissionResponse(
         id=str(sub.id),
+        scope=asg.scope if asg else "academic",
+        maxMarks=asg.max_marks if asg else None,
+        reviewHistory=sub.review_history or [],
         referenceCode=sub.reference_code,
         assignmentId=str(sub.assignment_id),
         assignmentTitle=asg.title if asg else "Assignment",
@@ -843,9 +905,19 @@ def review_admin_submission(
     admin_user: User,
 ) -> AssignmentSubmissionResponse:
     sid = _parse_uuid(submission_id, "submission")
-    sub = db.get(AssignmentSubmission, sid)
+    sub = db.get(AssignmentSubmission, sid, with_for_update=True)
     if not sub:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Submission not found.")
+    assignment = db.get(AssessmentAssignment, sub.assignment_id)
+    if assignment.scope == "course":
+        if payload.marks is not None and payload.marks > assignment.max_marks:
+            raise HTTPException(400, "Marks exceed the maximum for this assignment.")
+        if payload.status == "evaluated" and payload.marks is None:
+            raise HTTPException(400, "Enter marks for an evaluated assignment.")
+        sub.review_history = [*(sub.review_history or []), {
+            "reviewedAt": utc_now().isoformat(), "reviewerId": str(admin_user.id),
+            "status": payload.status, "marks": payload.marks, "feedback": payload.feedback,
+        }]
     sub.status = payload.status
     sub.marks = payload.marks
     sub.feedback = payload.feedback
@@ -900,6 +972,7 @@ def list_student_subject_assignments(
     rows = db.scalars(
         select(AssessmentAssignment)
         .where(
+            AssessmentAssignment.scope == "academic",
             AssessmentAssignment.subject_id == sid,
             AssessmentAssignment.status.notin_(["draft", "archived"]),
         )
@@ -944,18 +1017,28 @@ async def submit_student_assignment(
     submission_type: str,
     text_content: Optional[str],
     file: Optional[UploadFile],
+    course_id: Optional[uuid.UUID] = None,
 ) -> AssignmentSubmissionResponse:
-    enrolment = _get_student_active_enrolment(db, student.id)
+    enrolment = None if course_id else _get_student_active_enrolment(db, student.id)
     aid = _parse_uuid(assignment_id, "assignment")
     asg = db.get(AssessmentAssignment, aid)
     if not asg or asg.status in ("draft", "archived"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignment not found.")
-    if asg.programme_id and asg.programme_id != enrolment.programme_id:
+    if course_id:
+        modules.require_activity(db, student, course_id, asg)
+        prior = db.scalar(select(AssignmentSubmission).where(
+            AssignmentSubmission.assignment_id == asg.id, AssignmentSubmission.student_id == student.id,
+        ).with_for_update())
+        if prior and prior.status in ("under_review", "evaluated"):
+            raise HTTPException(409, "This submission is already under review or graded.")
+    elif asg.scope != "academic":
+        raise HTTPException(404, "Assignment not found.")
+    if enrolment and asg.programme_id and asg.programme_id != enrolment.programme_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You are not enrolled in the programme for this assignment.",
         )
-    if asg.subject_id:
+    if enrolment and asg.subject_id:
         _verify_subject_in_student_enrolment(db, enrolment, asg.subject_id)
 
     availability = compute_assessment_availability(
@@ -1001,6 +1084,11 @@ async def submit_student_assignment(
                 detail="Please attach a file for this submission format.",
             )
         ext = Path(file.filename or "").suffix.lower()
+        if course_id and ext not in {
+            "pdf": {".pdf"}, "word": {".doc", ".docx"}, "editable_document": {".doc", ".docx"},
+            "audio": {".mp3", ".wav", ".m4a"}, "video": {".mp4", ".webm", ".mov"},
+        }.get(submission_type, set()):
+            raise HTTPException(400, "File does not match the selected submission format.")
         if ext not in ALLOWED_SUBMISSION_EXTENSIONS:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -1028,8 +1116,7 @@ async def submit_student_assignment(
         )
     )
     if existing:
-        if existing.storage_key and stored_key:
-            get_storage_provider().delete_file(storage_key=existing.storage_key)
+        old_key = existing.storage_key
         existing.previous_submission_at = existing.submitted_at
         existing.submission_type = submission_type
         existing.text_content = text_content.strip() if text_content else None
@@ -1040,7 +1127,12 @@ async def submit_student_assignment(
         existing.submitted_at = now
         existing.is_late = is_late
         existing.status = "late" if is_late else "submitted"
+        if course_id:
+            existing.marks = existing.feedback = None
+            modules.sync_progress(db, student, course_id)
         db.commit()
+        if old_key and old_key != stored_key:
+            get_storage_provider().delete_file(storage_key=old_key)
         db.refresh(existing)
         return _submission_to_response(db, existing)
 
@@ -1059,6 +1151,8 @@ async def submit_student_assignment(
         status="late" if is_late else "submitted",
     )
     db.add(sub)
+    if course_id:
+        modules.sync_progress(db, student, course_id)
     db.commit()
     db.refresh(sub)
     return _submission_to_response(db, sub)
@@ -1075,6 +1169,7 @@ def list_student_subject_quizzes(
     rows = db.scalars(
         select(AssessmentQuiz)
         .where(
+            AssessmentQuiz.scope == "academic",
             AssessmentQuiz.subject_id == sid,
             AssessmentQuiz.status.notin_(["draft", "archived"]),
         )
@@ -1096,10 +1191,12 @@ def list_student_subject_quizzes(
         )
         if availability == "hidden":
             continue
+        bank = db.get(QuestionBank, r.question_bank_id)
+        pending = not bank or not bank.is_approved or not bank.is_published
         results.append(
             StudentQuizResponse(
                 quiz=_quiz_to_response(db, r),
-                availability=availability,
+                availability="pending_review" if pending and availability == "available" else availability,
             )
         )
     return results
@@ -1112,9 +1209,10 @@ def generate_student_quiz(
     quiz_id: Optional[str] = None,
     question_bank_id: Optional[str] = None,
     question_count: Optional[int] = None,
+    course_id: Optional[uuid.UUID] = None,
 ) -> StudentGeneratedQuizResponse:
     """Randomly sample distinct approved MCQs (default 10) and create a persistent QuizAttempt."""
-    enrolment = _get_student_active_enrolment(db, student.id)
+    enrolment = None if course_id else _get_student_active_enrolment(db, student.id)
     rng = random.SystemRandom()
 
     quiz: Optional[AssessmentQuiz] = None
@@ -1127,12 +1225,24 @@ def generate_student_quiz(
         quiz = db.get(AssessmentQuiz, qid)
         if not quiz or quiz.status in ("draft", "archived"):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quiz not found.")
-        if quiz.programme_id and quiz.programme_id != enrolment.programme_id:
+        if course_id:
+            modules.require_activity(db, student, course_id, quiz)
+            history = modules.attempts_for(db, student.id, quiz.id)
+            latest = history[0] if history else None
+            if latest and latest.status == "in_progress" and _as_utc(latest.expires_at) > utc_now():
+                return modules.resume_attempt(quiz, latest)
+            if quiz.max_attempts and len(history) >= quiz.max_attempts:
+                raise HTTPException(409, "No quiz attempts remaining.")
+        elif quiz.scope != "academic":
+            raise HTTPException(404, "Quiz not found.")
+        if enrolment and quiz.programme_id and quiz.programme_id != enrolment.programme_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You are not enrolled in the programme for this quiz.",
             )
-        if quiz.subject_id:
+        if enrolment and quiz.semester_id and quiz.semester_id != enrolment.current_semester_id:
+            raise HTTPException(403, "This quiz belongs to another semester.")
+        if enrolment and quiz.subject_id:
             _verify_subject_in_student_enrolment(db, enrolment, quiz.subject_id)
         availability = compute_assessment_availability(
             status_value=quiz.status,
@@ -1166,6 +1276,14 @@ def generate_student_quiz(
             detail="Either quizId or questionBankId must be provided.",
         )
 
+    if bank and enrolment and (
+        (bank.programme_id and bank.programme_id != enrolment.programme_id)
+        or (bank.semester_id and bank.semester_id != enrolment.current_semester_id)
+        or (quiz and bank.subject_id and bank.subject_id != quiz.subject_id)
+    ):
+        raise HTTPException(403, "The question bank does not belong to this class.")
+    if bank and bank.course_id and bank.course_id != course_id:
+        raise HTTPException(404, "Question bank not found.")
     if not bank or not bank.is_approved or not bank.is_published:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1182,6 +1300,9 @@ def generate_student_quiz(
         )
     ).all()
 
+    if course_id:
+        modules.validate_target(db, quiz)
+        eligible = [q for q in eligible if modules.valid_mcq(q, quiz.three_question_mode)]
     if len(eligible) < desired_count:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1204,6 +1325,8 @@ def generate_student_quiz(
         or 0
     )
 
+    if course_id:
+        prev_attempts = len(history)
     presented_storage: list[dict] = []
     client_questions: list[StudentQuizQuestion] = []
 
@@ -1235,6 +1358,12 @@ def generate_student_quiz(
             )
         )
 
+        if course_id:
+            # Freeze both display and grading data across question-bank edits.
+            presented_storage[-1].update(
+                public=client_questions[-1].model_dump(), correctIndex=q.correct_option_index,
+            )
+
     started_at = utc_now()
     time_limit_minutes = (
         int(quiz.time_limit_minutes)
@@ -1246,6 +1375,8 @@ def generate_student_quiz(
         if time_limit_minutes is not None
         else None
     )
+    if course_id and quiz.closing_at:
+        expires_at = min(expires_at, _as_utc(quiz.closing_at))
     passing_percentage = int(quiz.passing_percentage) if quiz else 60
 
     attempt = QuizAttempt(
@@ -1253,13 +1384,13 @@ def generate_student_quiz(
         student_id=student.id,
         quiz_id=quiz.id if quiz else None,
         question_bank_id=bank.id,
-        programme_id=enrolment.programme_id,
-        semester_id=enrolment.current_semester_id,
+        programme_id=enrolment.programme_id if enrolment else None,
+        semester_id=enrolment.current_semester_id if enrolment else None,
         subject_id=quiz.subject_id if quiz else bank.subject_id,
         selected_question_ids=[str(q.id) for q in selected],
         presented_questions=presented_storage,
         total_questions=len(selected),
-        max_score=len(selected),
+        max_score=quiz.max_marks if course_id else len(selected),
         passing_percentage=passing_percentage,
         passed=None,
         time_limit_minutes=time_limit_minutes,
@@ -1281,8 +1412,8 @@ def generate_student_quiz(
         maxScore=attempt.max_score,
         passingPercentage=attempt.passing_percentage,
         timeLimitMinutes=attempt.time_limit_minutes,
-        expiresAt=attempt.expires_at,
-        createdAt=attempt.created_at,
+        expiresAt=_as_utc(attempt.expires_at),
+        createdAt=_as_utc(attempt.created_at),
         questions=client_questions,
     )
 
@@ -1293,10 +1424,11 @@ def submit_student_quiz_attempt(
     student: User,
     attempt_id: str,
     answers: dict[str, str],
+    course_id: Optional[uuid.UUID] = None,
 ) -> StudentQuizResultResponse:
     """Authoritative backend grading for a student's generated quiz attempt."""
     aid = _parse_uuid(attempt_id, "attempt")
-    attempt = db.get(QuizAttempt, aid)
+    attempt = db.get(QuizAttempt, aid, with_for_update=True)
     if not attempt:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quiz attempt not found.")
     if attempt.student_id != student.id:
@@ -1304,6 +1436,11 @@ def submit_student_quiz_attempt(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You are not authorised to submit this quiz attempt.",
         )
+    target_quiz = db.get(AssessmentQuiz, attempt.quiz_id) if attempt.quiz_id else None
+    if course_id:
+        modules.require_activity(db, student, course_id, target_quiz)
+    elif target_quiz and target_quiz.scope == "course":
+        raise HTTPException(404, "Quiz attempt not found.")
     if attempt.status == "submitted":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1317,7 +1454,7 @@ def submit_student_quiz_attempt(
             if attempt.expires_at.tzinfo is None
             else attempt.expires_at
         )
-        if now > exp_utc:
+        if now >= exp_utc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Quiz attempt time limit has expired.",
@@ -1350,16 +1487,20 @@ def submit_student_quiz_attempt(
                 detail=f"Invalid option '{selected_key}' for question '{qid_str}'.",
             )
         orig_idx = option_mapping[selected_key_upper]
-        q_row = db.get(QuestionBankQuestion, uuid.UUID(qid_str))
-        if q_row and q_row.correct_option_index is not None and orig_idx == q_row.correct_option_index:
+        if "correctIndex" in item:
+            correct_index = item["correctIndex"]
+        else:
+            q_row = db.get(QuestionBankQuestion, uuid.UUID(qid_str))
+            correct_index = q_row.correct_option_index if q_row else None
+        if orig_idx == correct_index:
             correct_count += 1
         else:
             incorrect_count += 1
 
     total = len(presented)
-    score = correct_count
-    max_score = total
-    percentage = round((score / max_score) * 100.0, 2) if max_score > 0 else 0.0
+    max_score = attempt.max_score if course_id else total
+    score = round(correct_count * max_score / total) if total else 0
+    percentage = round(correct_count * 100.0 / total, 2) if total else 0.0
     passed = percentage >= float(attempt.passing_percentage)
 
     attempt.submitted_answers = {k: v.strip().upper() for k, v in answers.items()}
@@ -1372,6 +1513,8 @@ def submit_student_quiz_attempt(
     attempt.passed = passed
     attempt.status = "submitted"
     attempt.submitted_at = now
+    if course_id:
+        modules.sync_progress(db, student, course_id)
     db.commit()
     db.refresh(attempt)
 
@@ -1393,9 +1536,9 @@ def submit_student_quiz_attempt(
         passingPercentage=attempt.passing_percentage,
         passed=attempt.passed,
         timeLimitMinutes=attempt.time_limit_minutes,
-        expiresAt=attempt.expires_at,
+        expiresAt=_as_utc(attempt.expires_at),
         status="submitted",
-        createdAt=attempt.created_at,
+        createdAt=_as_utc(attempt.created_at),
         submittedAt=attempt.submitted_at,
     )
 
@@ -1403,7 +1546,9 @@ def submit_student_quiz_attempt(
 def list_student_quiz_attempts(db: Session, student: User) -> list[StudentQuizResultResponse]:
     rows = db.scalars(
         select(QuizAttempt)
-        .where(QuizAttempt.student_id == student.id)
+        .outerjoin(AssessmentQuiz, QuizAttempt.quiz_id == AssessmentQuiz.id)
+        .where(QuizAttempt.student_id == student.id,
+               (QuizAttempt.quiz_id.is_(None)) | (AssessmentQuiz.scope == "academic"))
         .order_by(QuizAttempt.created_at.desc())
     ).all()
     results: list[StudentQuizResultResponse] = []
@@ -1453,6 +1598,8 @@ def list_admin_quiz_attempts(db: Session) -> list[AdminQuizAttemptResponse]:
                 studentEmail=stu.email if stu else "",
                 quizTitle=quiz.title if quiz else (bank.title if bank else "Generated Quiz"),
                 questionBankTitle=bank.title if bank else "Question Bank",
+                moduleTitle=db.get(CourseModule, quiz.module_id).title if quiz and quiz.module_id else None,
+                expired=bool(att.status == "in_progress" and att.expires_at and _as_utc(att.expires_at) <= utc_now()),
                 totalQuestions=att.total_questions,
                 selectedQuestionIds=list(att.selected_question_ids or []),
                 score=att.score,

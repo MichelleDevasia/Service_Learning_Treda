@@ -1,3 +1,4 @@
+import { ModuleTarget } from '../../components/lms/ModuleTarget';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -115,11 +116,11 @@ export const AssessmentManagerCMS: React.FC = () => {
       : loadAssessmentDemoState(),
   );
   const [programmes, setProgrammes] = useState<DynamicProgramme[]>([]);
-  const [backendSemesters, setBackendSemesters] = useState<
-    Array<{ id: string; programmeId: string; semesterNumber: number; name: string }>
+  const [semesterOptions, setSemesterOptions] = useState<
+    Array<{ id: string; programmeId: string; name: string }>
   >([]);
-  const [backendSubjects, setBackendSubjects] = useState<
-    Array<{ id: string; code: string; name: string }>
+  const [subjectOptions, setSubjectOptions] = useState<
+    Array<{ semesterId: string; subjectId: string; subjectCode: string; subjectName: string }>
   >([]);
   const [loadingProgrammes, setLoadingProgrammes] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
@@ -233,20 +234,31 @@ export const AssessmentManagerCMS: React.FC = () => {
     }
   };
 
-  const loadModalSemesters = async (programmeId: string) => {
-    if (!useBackend || !programmeId) {
-      setBackendSemesters([]);
-      return;
-    }
-    try {
-      const sems = await adminAuthService.request<
-        Array<{ id: string; programmeId: string; semesterNumber: number; name: string }>
-      >(`/api/v1/admin/academic/programmes/${programmeId}/semesters`);
-      setBackendSemesters(sems);
-    } catch {
-      setBackendSemesters([]);
-    }
-  };
+  // Derive options from the open form, including when reopening a saved quiz.
+  const target = isQuizModalOpen ? editingQuiz : isAssignmentModalOpen ? editingAssignment : null;
+  const programmeId = isUploadBankModalOpen ? uploadBankProgId : target?.programmeId;
+  const semesterId = isUploadBankModalOpen ? uploadBankSemId : target?.semesterId;
+  const backendSemesters = semesterOptions.filter(s => s.programmeId === programmeId);
+  const backendSubjects = subjectOptions.filter(s => s.semesterId === semesterId)
+    .map(s => ({ id: s.subjectId, code: s.subjectCode, name: s.subjectName }));
+
+  useEffect(() => {
+    if (!useBackend || !programmeId) return;
+    let live = true;
+    adminAuthService.request<typeof semesterOptions>('/api/v1/admin/academic/programmes/' + programmeId + '/semesters')
+      .then(rows => { if (live) setSemesterOptions(rows); })
+      .catch(() => { if (live) setBackendError('Could not load semesters. Reopen the form to retry.'); });
+    return () => { live = false; };
+  }, [useBackend, programmeId]);
+
+  useEffect(() => {
+    if (!useBackend || !semesterId) return;
+    let live = true;
+    adminAuthService.request<typeof subjectOptions>('/api/v1/admin/academic/semesters/' + semesterId + '/subjects')
+      .then(rows => { if (live) setSubjectOptions(rows); })
+      .catch(() => { if (live) setBackendError('Could not load subjects. Reopen the form to retry.'); });
+    return () => { live = false; };
+  }, [useBackend, semesterId]);
 
   // Load dynamic programmes & assessments from PostgreSQL when configured
   useEffect(() => {
@@ -279,14 +291,7 @@ export const AssessmentManagerCMS: React.FC = () => {
       setLoadingProgrammes(true);
       setBackendError(null);
       try {
-        const [progs, subjs] = await Promise.all([
-          adminAuthService.request<
-            Array<{ id: string; code: string; name: string; totalSemesters?: number }>
-          >('/api/v1/admin/academic/programmes'),
-          adminAuthService.request<Array<{ id: string; code: string; name: string }>>(
-            '/api/v1/admin/academic/subjects',
-          ),
-        ]);
+        const progs = await adminAuthService.request<DynamicProgramme[]>('/api/v1/admin/academic/programmes');
         if (!cancelled) {
           setProgrammes(
             progs.map((p) => ({
@@ -296,10 +301,6 @@ export const AssessmentManagerCMS: React.FC = () => {
               totalSemesters: p.totalSemesters,
             })),
           );
-          setBackendSubjects(subjs);
-          if (progs[0]) {
-            void loadModalSemesters(progs[0].id);
-          }
         }
         await refreshBackendAssessments();
       } catch (err) {
@@ -389,7 +390,7 @@ export const AssessmentManagerCMS: React.FC = () => {
   const filteredSubmissions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return demoState.submissions.filter((sub) => {
-      if (programmeFilter !== 'all' && sub.programmeCode !== programmeFilter) return false;
+      if (sub.scope !== 'course' && programmeFilter !== 'all' && sub.programmeCode !== programmeFilter) return false;
       if (statusFilter !== 'all' && sub.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -401,6 +402,9 @@ export const AssessmentManagerCMS: React.FC = () => {
     });
   }, [demoState.submissions, searchQuery, programmeFilter, statusFilter]);
 
+  const academicRows = filteredSubmissions.filter(s => s.scope !== 'course');
+  const courseRows = filteredSubmissions.filter(s => s.scope === 'course');
+  const visibleRows = submissionAudience === 'academic' ? academicRows : courseRows;
   const filteredCommunitySubmissions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return communitySubmissions.filter((sub) => {
@@ -426,10 +430,8 @@ export const AssessmentManagerCMS: React.FC = () => {
     const now = new Date();
     const nextWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     const defaultProg = programmes[0];
+    setBackendError(null);
     setPendingAttachmentFile(null);
-    if (useBackend && defaultProg) {
-      void loadModalSemesters(defaultProg.id);
-    }
     setEditingAssignment({
       title: '',
       description: '',
@@ -440,9 +442,9 @@ export const AssessmentManagerCMS: React.FC = () => {
       programmeId: defaultProg?.id || '',
       programmeCode: defaultProg?.code || '',
       programmeName: defaultProg?.name || '',
-      semesterId: backendSemesters[0]?.id || '',
+      semesterId: '',
       semesterNumber: 1,
-      subjectId: backendSubjects[0]?.id || '',
+      subjectId: '',
       subjectCode: '',
       subjectName: '',
       courseTitle: '',
@@ -456,10 +458,8 @@ export const AssessmentManagerCMS: React.FC = () => {
   };
 
   const openEditAssignment = (asg: AssessmentAssignment) => {
+    setBackendError(null);
     setPendingAttachmentFile(null);
-    if (useBackend && asg.programmeId) {
-      void loadModalSemesters(asg.programmeId);
-    }
     setEditingAssignment({ ...asg });
     setIsAssignmentModalOpen(true);
   };
@@ -508,24 +508,28 @@ export const AssessmentManagerCMS: React.FC = () => {
           contentMethod: editingAssignment.contentMethod || 'text',
           richTextContent: editingAssignment.richTextContent || undefined,
           scope: editingAssignment.scope || 'academic',
+          ...(editingAssignment.scope === 'course' && {
+            courseId: editingAssignment.courseId, moduleId: editingAssignment.moduleId,
+            isRequired: !!editingAssignment.isRequired,
+          }),
           programmeId:
             editingAssignment.scope === 'academic'
-              ? editingAssignment.programmeId || undefined
+              ? editingAssignment.programmeId || null
               : undefined,
           semesterId:
             editingAssignment.scope === 'academic'
-              ? editingAssignment.semesterId || undefined
+              ? editingAssignment.semesterId || null
               : undefined,
           subjectId:
             editingAssignment.scope === 'academic'
-              ? editingAssignment.subjectId || undefined
+              ? editingAssignment.subjectId || null
               : undefined,
           maxMarks: Number(editingAssignment.maxMarks || 100),
           allowedSubmissionTypes: editingAssignment.allowedSubmissionTypes?.length
             ? editingAssignment.allowedSubmissionTypes
             : ['pdf'],
-          publicationAt: editingAssignment.publicationAt || undefined,
-          deadlineAt: editingAssignment.deadlineAt || undefined,
+          publicationAt: editingAssignment.publicationAt || null,
+          deadlineAt: editingAssignment.deadlineAt || null,
           status: editingAssignment.status || 'draft',
         };
         const saved = editingAssignment.id
@@ -674,6 +678,7 @@ export const AssessmentManagerCMS: React.FC = () => {
       title: '',
       instructions: '',
       scope: 'academic',
+      programmeId: defaultProg?.id || '',
       programmeCode: defaultProg?.code || '',
       programmeName: defaultProg?.name || '',
       semesterNumber: 1,
@@ -710,6 +715,13 @@ export const AssessmentManagerCMS: React.FC = () => {
       setQuizError('Please select a valid question bank.');
       return;
     }
+    if (useBackend && editingQuiz.scope === 'academic' &&
+        ((bank.programmeId && bank.programmeId !== editingQuiz.programmeId) ||
+         (bank.semesterId && bank.semesterId !== editingQuiz.semesterId) ||
+         (bank.subjectId && bank.subjectId !== editingQuiz.subjectId))) {
+      setQuizError('Choose a general bank or one assigned to this programme, semester and subject.');
+      return;
+    }
     const count = Number(editingQuiz.questionsToPresent || 0);
     if (count < 1 || count > bank.questions.length) {
       setQuizError(
@@ -735,25 +747,29 @@ export const AssessmentManagerCMS: React.FC = () => {
           title: editingQuiz.title.trim(),
           instructions: editingQuiz.instructions?.trim() || undefined,
           scope: editingQuiz.scope || 'academic',
+          ...(editingQuiz.scope === 'course' && {
+            courseId: editingQuiz.courseId, moduleId: editingQuiz.moduleId, isRequired: !!editingQuiz.isRequired,
+            maxAttempts: editingQuiz.maxAttempts ?? null, threeQuestionMode: !!editingQuiz.threeQuestionMode,
+          }),
           programmeId:
             editingQuiz.scope === 'academic'
-              ? editingQuiz.programmeId || undefined
+              ? editingQuiz.programmeId || null
               : undefined,
           semesterId:
             editingQuiz.scope === 'academic'
-              ? editingQuiz.semesterId || undefined
+              ? editingQuiz.semesterId || null
               : undefined,
           subjectId:
             editingQuiz.scope === 'academic'
-              ? editingQuiz.subjectId || undefined
+              ? editingQuiz.subjectId || null
               : undefined,
           questionBankId: bank.id,
           questionsToPresent: count,
           maxMarks: Number(editingQuiz.maxMarks || 20),
           passingPercentage: passingPct,
           timeLimitMinutes: timeLimit,
-          publicationAt: editingQuiz.publicationAt || undefined,
-          closingAt: editingQuiz.closingAt || undefined,
+          publicationAt: editingQuiz.publicationAt || null,
+          closingAt: editingQuiz.closingAt || null,
           status: editingQuiz.status || 'draft',
         };
         if (editingQuiz.id) {
@@ -882,15 +898,12 @@ export const AssessmentManagerCMS: React.FC = () => {
     setUploadBankTitle('');
     setUploadBankDesc('');
     setUploadBankProgId(defaultProg?.id || '');
-    setUploadBankSemId(backendSemesters[0]?.id || '');
-    setUploadBankSubjectId(backendSubjects[0]?.id || '');
+    setUploadBankSemId('');
+    setUploadBankSubjectId('');
     setUploadBankCategory('Core');
     setUploadBankFile(null);
     setUploadBankProgress(0);
     setUploadBankError(null);
-    if (useBackend && defaultProg) {
-      void loadModalSemesters(defaultProg.id);
-    }
     setIsUploadBankModalOpen(true);
   };
 
@@ -1154,6 +1167,7 @@ export const AssessmentManagerCMS: React.FC = () => {
   };
 
   const openInspectSubmission = (sub: DemoAssignmentSubmission) => {
+    setBackendError(null);
     setInspectingSubmission(sub);
     setReviewStatusDraft(sub.status);
     setReviewMarksDraft(sub.marks !== undefined && sub.marks !== null ? String(sub.marks) : '');
@@ -1382,15 +1396,15 @@ export const AssessmentManagerCMS: React.FC = () => {
                 color: 'text-purple-600',
               },
               {
-                label: 'Demo Submissions',
+                label: useBackend ? 'Submissions' : 'Demo Submissions',
                 value: demoState.submissions.length,
-                sub: 'Simulated records',
+                sub: useBackend ? 'Academic and course activities' : 'Simulated records',
                 color: 'text-amber-600',
               },
               {
-                label: 'Demo Quiz Attempts',
-                value: demoState.quizAttempts.length,
-                sub: 'Simulated attempts',
+                label: useBackend ? 'Quiz Attempts' : 'Demo Quiz Attempts',
+                value: useBackend ? adminQuizAttempts.length : demoState.quizAttempts.length,
+                sub: useBackend ? 'All learner attempts' : 'Simulated attempts',
                 color: 'text-blue-600',
               },
               {
@@ -1419,7 +1433,7 @@ export const AssessmentManagerCMS: React.FC = () => {
             <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-bold text-slate-900">
-                  Recent Demo Submissions
+                  {useBackend ? 'Recent Submissions' : 'Recent Demo Submissions'}
                 </h2>
                 <button
                   type="button"
@@ -1617,7 +1631,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                             Course
                           </span>
                           <div className="text-xs text-slate-600 mt-1">
-                            {asg.courseTitle}
+                            {asg.courseTitle} / {asg.moduleTitle || 'Unassigned'}
                           </div>
                         </div>
                       )}
@@ -1763,7 +1777,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                           <span className="inline-block px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-semibold">
                             Course
                           </span>
-                          <div className="mt-1">{quiz.courseTitle}</div>
+                          <div className="mt-1">{quiz.courseTitle} / {quiz.moduleTitle || 'Unassigned'}</div>
                         </>
                       )}
                     </td>
@@ -2135,7 +2149,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Academic Student Submissions ({filteredSubmissions.length})
+                Academic Student Submissions ({academicRows.length})
               </button>
               <button
                 type="button"
@@ -2146,12 +2160,12 @@ export const AssessmentManagerCMS: React.FC = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Community Course Learner Submissions ({filteredCommunitySubmissions.length})
+                Community Course Learner Submissions ({useBackend ? courseRows.length : filteredCommunitySubmissions.length})
               </button>
             </div>
           </div>
 
-          {submissionAudience === 'academic' ? (
+          {useBackend || submissionAudience === 'academic' ? (
             <>
               <div
                 className={`rounded-2xl px-4 py-3 text-xs flex items-center gap-2 border ${
@@ -2168,7 +2182,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                 <span>
                   {useBackend ? (
                     <>
-                      <strong>POSTGRESQL SUBMISSIONS:</strong> Live academic student submissions
+                      <strong>POSTGRESQL SUBMISSIONS:</strong> Live {submissionAudience === 'academic' ? 'academic' : 'course'} submissions
                       persisted in PostgreSQL with local storage attachments.
                     </>
                   ) : (
@@ -2196,7 +2210,8 @@ export const AssessmentManagerCMS: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
-                      {filteredSubmissions.map((sub) => (
+                      {!visibleRows.length && <tr><td colSpan={7} className="p-5 text-center text-slate-500">No matching submissions.</td></tr>}
+                      {visibleRows.map((sub) => (
                         <tr key={sub.id} className="hover:bg-slate-50/70">
                           <td className="py-3 px-4 font-mono text-xs text-slate-700">
                             {sub.referenceCode}
@@ -2211,7 +2226,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                               {sub.studentName}
                             </div>
                             <div className="text-xs text-slate-500">
-                              {sub.studentId} · {sub.programmeCode || 'Academic'}
+                              {sub.studentId} · {sub.programmeCode || (sub.scope === 'course' ? 'Course' : 'Academic')}
                             </div>
                           </td>
                           <td className="py-3 px-4">
@@ -2420,7 +2435,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                         <tr key={att.attemptId} className="hover:bg-slate-50/70">
                           <td className="py-3 px-4">
                             <div className="font-semibold text-slate-900">{att.quizTitle}</div>
-                            <div className="text-xs text-slate-500">{att.questionBankTitle}</div>
+                            <div className="text-xs text-slate-500">{att.questionBankTitle}{att.moduleTitle && ' / ' + att.moduleTitle}</div>
                           </td>
                           <td className="py-3 px-4">
                             <div className="font-medium text-slate-800">{att.studentName}</div>
@@ -2430,11 +2445,11 @@ export const AssessmentManagerCMS: React.FC = () => {
                             #{att.attemptNumber} ({att.totalQuestions} Qs)
                           </td>
                           <td className="py-3 px-4 text-xs text-slate-600">
-                            {att.submittedAt ? formatDateTime(att.submittedAt) : 'In Progress'}
+                            {att.submittedAt ? formatDateTime(att.submittedAt) : att.expired ? 'Expired' : 'In Progress'}
                           </td>
                           <td className="py-3 px-4">
                             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 capitalize">
-                              {att.status.replace('_', ' ')}
+                              {att.expired ? 'Expired' : att.status.replace('_', ' ')}
                             </span>
                           </td>
                           <td className="py-3 px-4 font-semibold text-slate-900">
@@ -2501,6 +2516,7 @@ export const AssessmentManagerCMS: React.FC = () => {
             </div>
 
             <form onSubmit={saveAssignment} className="space-y-4">
+              {backendError && <p role="alert" className="text-sm text-rose-700">{backendError}</p>}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="md:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2539,6 +2555,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                     Scope
                   </label>
                   <select
+                    disabled={useBackend && !!editingAssignment.id}
                     value={editingAssignment.scope || 'academic'}
                     onChange={(e) =>
                       setEditingAssignment({
@@ -2589,8 +2606,8 @@ export const AssessmentManagerCMS: React.FC = () => {
                               programmeCode: prog?.code || '',
                               programmeName: prog?.name || '',
                               semesterId: '',
+                              subjectId: '',
                             });
-                            void loadModalSemesters(progId);
                           }}
                           className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
                         >
@@ -2612,6 +2629,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                             setEditingAssignment({
                               ...editingAssignment,
                               semesterId: e.target.value,
+                              subjectId: '',
                             })
                           }
                           className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
@@ -2731,6 +2749,9 @@ export const AssessmentManagerCMS: React.FC = () => {
                     </>
                   )
                 ) : (
+                  useBackend ? (
+                    <ModuleTarget value={editingAssignment} change={patch => setEditingAssignment({...editingAssignment, ...patch})} />
+                  ) : (
                   <div className="md:col-span-2">
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Course Title
@@ -2747,6 +2768,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                     />
                   </div>
+                  )
                 )}
 
                 {/* Content Method */}
@@ -2890,7 +2912,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                     onChange={(e) =>
                       setEditingAssignment({
                         ...editingAssignment,
-                        publicationAt: new Date(e.target.value).toISOString(),
+                        publicationAt: e.target.value ? new Date(e.target.value).toISOString() : '',
                       })
                     }
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
@@ -2906,7 +2928,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                     onChange={(e) =>
                       setEditingAssignment({
                         ...editingAssignment,
-                        deadlineAt: new Date(e.target.value).toISOString(),
+                        deadlineAt: e.target.value ? new Date(e.target.value).toISOString() : '',
                       })
                     }
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
@@ -3009,6 +3031,16 @@ export const AssessmentManagerCMS: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {useBackend && (
+                  <label className="md:col-span-2 text-xs font-semibold text-slate-700">Assessment audience
+                    <select className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2 text-sm"
+                      disabled={!!editingQuiz.id} value={editingQuiz.scope}
+                      onChange={e => setEditingQuiz({...editingQuiz, scope: e.target.value as 'academic' | 'course', questionBankId: ''})}>
+                      <option value="academic">Academic programme</option>
+                      <option value="course">Standalone course</option>
+                    </select>
+                  </label>
+                )}
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Question Bank *
@@ -3020,9 +3052,13 @@ export const AssessmentManagerCMS: React.FC = () => {
                     }
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
                   >
-                    {demoState.questionBanks.map((b) => (
+                    <option value="">Choose a question bank</option>
+                    {demoState.questionBanks.filter(b => !useBackend || (editingQuiz.scope === 'course'
+                      ? !b.programmeId && !b.semesterId && !b.subjectId && (!b.courseId || b.courseId === editingQuiz.courseId)
+                      : !b.courseId)).map((b) => (
                       <option key={b.id} value={b.id}>
-                        {b.title} ({b.questions.length} Qs)
+                        {b.title} ({b.questions.length} Qs) {b.programmeCode} {b.semesterNumber && 'Sem ' + b.semesterNumber} {b.subjectCode}
+                        {useBackend && !b.isApproved && ' - pending approval'}
                       </option>
                     ))}
                   </select>
@@ -3036,6 +3072,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                     required
                     type="number"
                     min={1}
+                    disabled={useBackend && editingQuiz.scope === 'course' && editingQuiz.threeQuestionMode}
                     value={editingQuiz.questionsToPresent ?? 10}
                     onChange={(e) =>
                       setEditingQuiz({
@@ -3047,13 +3084,29 @@ export const AssessmentManagerCMS: React.FC = () => {
                   />
                 </div>
 
+                {useBackend && editingQuiz.scope === 'course' ? (
+                  <>
+                    <ModuleTarget value={editingQuiz} change={patch => setEditingQuiz({...editingQuiz, ...patch})} />
+                    <label className="text-xs font-semibold text-slate-700">Attempt limit (blank for unlimited)
+                      <input type="number" min={1} max={1000} value={editingQuiz.maxAttempts ?? ''}
+                        onChange={e => setEditingQuiz({...editingQuiz, maxAttempts: Number(e.target.value) || undefined})}
+                        className="mt-1 block w-full rounded-xl border border-slate-200 p-2 text-sm" />
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                      <input type="checkbox" checked={!!editingQuiz.threeQuestionMode}
+                        onChange={e => setEditingQuiz({...editingQuiz, threeQuestionMode: e.target.checked,
+                          questionsToPresent: e.target.checked ? 3 : editingQuiz.questionsToPresent})}/>
+                      Three-question mode (at least three choices, one correct answer each)
+                    </label>
+                  </>
+                ) : (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Programme (Dynamic)
                   </label>
                   {useBackend ? (
                     <select
-                      value={editingQuiz.programmeId || ''}
+                      required value={editingQuiz.programmeId || ''}
                       onChange={(e) => {
                         const progId = e.target.value;
                         const prog = programmes.find((p) => p.id === progId);
@@ -3063,12 +3116,12 @@ export const AssessmentManagerCMS: React.FC = () => {
                           programmeCode: prog?.code || '',
                           programmeName: prog?.name || '',
                           semesterId: '',
+                          subjectId: '',
                         });
-                        void loadModalSemesters(progId);
                       }}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
                     >
-                      <option value="">Course / General</option>
+                      <option value="">Select Programme</option>
                       {programmes.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.code} — {p.name}
@@ -3083,7 +3136,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                       }
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
                     >
-                      <option value="">Course / General</option>
+                      <option value="">Select Programme</option>
                       {programmes.map((p) => (
                         <option key={p.code} value={p.code}>
                           {p.code} — {p.name}
@@ -3092,6 +3145,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                     </select>
                   )}
                 </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -3151,16 +3205,16 @@ export const AssessmentManagerCMS: React.FC = () => {
                   />
                 </div>
 
-                {useBackend ? (
+                {useBackend && editingQuiz.scope === 'course' ? null : useBackend ? (
                   <>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
                         Semester
                       </label>
                       <select
-                        value={editingQuiz.semesterId || ''}
+                        required value={editingQuiz.semesterId || ''}
                         onChange={(e) =>
-                          setEditingQuiz({ ...editingQuiz, semesterId: e.target.value })
+                          setEditingQuiz({ ...editingQuiz, semesterId: e.target.value, subjectId: '' })
                         }
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
                       >
@@ -3177,7 +3231,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                         Academic Subject
                       </label>
                       <select
-                        value={editingQuiz.subjectId || ''}
+                        required value={editingQuiz.subjectId || ''}
                         onChange={(e) =>
                           setEditingQuiz({ ...editingQuiz, subjectId: e.target.value })
                         }
@@ -3244,7 +3298,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                     onChange={(e) =>
                       setEditingQuiz({
                         ...editingQuiz,
-                        publicationAt: new Date(e.target.value).toISOString(),
+                        publicationAt: e.target.value ? new Date(e.target.value).toISOString() : '',
                       })
                     }
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
@@ -3261,7 +3315,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                     onChange={(e) =>
                       setEditingQuiz({
                         ...editingQuiz,
-                        closingAt: new Date(e.target.value).toISOString(),
+                        closingAt: e.target.value ? new Date(e.target.value).toISOString() : '',
                       })
                     }
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
@@ -3629,9 +3683,16 @@ export const AssessmentManagerCMS: React.FC = () => {
                       Size: {inspectingSubmission.fileSize || 'Unknown'}
                     </div>
                   </div>
+                  {useBackend ? (
+                    <a className="rounded-lg bg-teal-50 px-3 py-2 text-teal-800" href={
+                      (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '') +
+                      '/api/v1/admin/assessments/submissions/' + inspectingSubmission.id + '/download'
+                    }>Download submission</a>
+                  ) : (
                   <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-semibold text-slate-700">
                     Demo Attachment
                   </span>
+                  )}
                 </div>
               )}
 
@@ -3655,12 +3716,12 @@ export const AssessmentManagerCMS: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Numerical Marks
+                    Numerical Marks (max {inspectingSubmission.maxMarks ?? 100})
                   </label>
                   <input
                     type="number"
                     min={0}
-                    max={100}
+                    max={inspectingSubmission.maxMarks ?? 100}
                     value={reviewMarksDraft}
                     placeholder="Enter marks"
                     onChange={(e) => setReviewMarksDraft(e.target.value)}
@@ -3683,6 +3744,15 @@ export const AssessmentManagerCMS: React.FC = () => {
               </div>
             </div>
 
+            {backendError && <p role="alert" className="text-sm text-rose-700">{backendError}</p>}
+            {!!inspectingSubmission.reviewHistory?.length && (
+              <details className="max-h-32 overflow-auto text-xs text-slate-700">
+                <summary>Review history ({inspectingSubmission.reviewHistory.length})</summary>
+                {inspectingSubmission.reviewHistory.map((review, i) => (
+                  <p key={i} className="py-1">{formatDateTime(review.reviewedAt)} - {review.status} - {review.marks ?? 'No marks'} {review.feedback}</p>
+                ))}
+              </details>
+            )}
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
@@ -3852,7 +3922,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                     onChange={(e) => {
                       setUploadBankProgId(e.target.value);
                       setUploadBankSemId('');
-                      void loadModalSemesters(e.target.value);
+                      setUploadBankSubjectId('');
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
                   >
@@ -3870,7 +3940,7 @@ export const AssessmentManagerCMS: React.FC = () => {
                   </label>
                   <select
                     value={uploadBankSemId}
-                    onChange={(e) => setUploadBankSemId(e.target.value)}
+                    onChange={e => { setUploadBankSemId(e.target.value); setUploadBankSubjectId(''); }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
                   >
                     <option value="">Select Semester</option>

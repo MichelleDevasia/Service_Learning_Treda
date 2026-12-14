@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+import subprocess
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -25,6 +27,28 @@ ALLOWED_VIDEO_EXTENSIONS: dict[str, dict[str, object]] = {
         "canonical_mime": "video/ogg",
     },
 }
+
+
+def probe_local_video_duration(storage_key: str) -> Optional[int]:
+    """Return the playable duration of a stored local video, in whole seconds."""
+    formats = {".mp4": "mov", ".webm": "matroska", ".ogg": "ogg"}
+    try:
+        path = get_storage_provider().resolve_local_path(storage_key=storage_key)
+        container = formats.get(path.suffix.lower())
+        if not container:
+            return None
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", container,
+             "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, check=True, timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        seconds = float(result.stdout.strip())
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if math.isfinite(seconds) and 0 < seconds < 2**31 - 1:
+        return math.ceil(seconds)
+    return None
 
 
 @dataclass(frozen=True)

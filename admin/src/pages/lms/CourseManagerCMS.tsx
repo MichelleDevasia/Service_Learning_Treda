@@ -1,3 +1,5 @@
+import { CourseFinalsAdmin } from '../../components/lms/CourseFinalsAdmin';
+import { CourseDiscussionForum } from '../../../../src/components/common/CourseDiscussionForum';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen,
@@ -110,6 +112,7 @@ interface ManagedLesson {
   lessonType: LessonType;
   sequenceOrder: number;
   durationMinutes: number;
+  durationSeconds?: number | null;
   contentText: string;
   resourceUrl: string;
   videoProvider: 'local' | 'bunny' | 'youtube' | 'html5';
@@ -148,6 +151,8 @@ interface BackendCourseDetail extends BackendCourseListItem {
     lessons: BackendLesson[];
   }>;
 }
+
+const requestDiscussions = adminAuthService.request.bind(adminAuthService);
 
 export const CourseManagerCMS: React.FC = () => {
   const useBackend = adminAuthService.isBackendConfigured();
@@ -463,6 +468,7 @@ export const CourseManagerCMS: React.FC = () => {
           description: l.description || '',
           lessonType: l.lessonType || 'video',
           sequenceOrder: l.sequenceOrder,
+          durationSeconds: l.durationSeconds,
           durationMinutes: l.durationSeconds ? Math.max(1, Math.round(l.durationSeconds / 60)) : 0,
           contentText: l.contentText || '',
           resourceUrl: l.resourceUrl || '',
@@ -828,7 +834,7 @@ export const CourseManagerCMS: React.FC = () => {
     const mod = modules.find((m) => m.id === modId);
     setLessonSequenceOrder(mod ? String(mod.lessons.length + 1) : '1');
     setLessonPublished(true);
-    setLessonDuration(25);
+    setLessonDuration(useBackend ? 1500 : 25);
     setLessonContentText('');
     setLessonResourceUrl('');
     setLessonVideoProvider('local');
@@ -846,7 +852,7 @@ export const CourseManagerCMS: React.FC = () => {
     setLessonType(les.lessonType);
     setLessonSequenceOrder(String(les.sequenceOrder));
     setLessonPublished(les.isPublished);
-    setLessonDuration(les.durationMinutes || 15);
+    setLessonDuration(useBackend ? (les.durationSeconds ?? 0) : les.durationMinutes || 15);
     setLessonContentText(les.contentText || '');
     setLessonResourceUrl(les.resourceUrl || '');
     setLessonVideoProvider(les.videoProvider || 'local');
@@ -864,6 +870,26 @@ export const CourseManagerCMS: React.FC = () => {
     formData.append('file', file);
     formData.append('provider', 'local');
     try {
+      // Only the authorized uploader configures the target. A learner cannot set it.
+      const probe = document.createElement('video');
+      const url = URL.createObjectURL(file);
+      try {
+        const seconds = await new Promise<number>((resolve, reject) => {
+          const fail = () => reject(new Error('Cannot read the video duration. Check the file and browser format support.'));
+          const timeout = window.setTimeout(fail, 15000);
+          probe.onloadedmetadata = () => {
+            clearTimeout(timeout);
+            if (!Number.isFinite(probe.duration) || probe.duration <= 0) return fail();
+            resolve(Math.max(1, Math.round(probe.duration)));
+          };
+          probe.onerror = () => { clearTimeout(timeout); fail(); };
+          probe.preload = 'metadata';
+          probe.src = url;
+        });
+        formData.append('durationSeconds', String(seconds));
+      } finally {
+        URL.revokeObjectURL(url);
+      }
       await adminAuthService.request(
         `/api/v1/admin/courses/lessons/${lessonId}/video/upload`,
         {
@@ -920,7 +946,7 @@ export const CourseManagerCMS: React.FC = () => {
         title: lessonTitle.trim(),
         description: lessonDescription.trim() || undefined,
         lessonType,
-        durationSeconds: lessonDuration > 0 ? lessonDuration * 60 : undefined,
+        durationSeconds: lessonDuration > 0 ? lessonDuration : undefined,
         isPublished: lessonPublished,
       };
       if (!editingLessonId && seq && Number.isFinite(seq) && seq >= 1) {
@@ -1688,6 +1714,22 @@ export const CourseManagerCMS: React.FC = () => {
                   <strong className="text-indigo-300">Bunny Stream Infrastructure:</strong> Video lessons utilize secure tokenized HLS streaming with automated transcoding. Videos play with low latency on the Normal User Dashboard.
                 </div>
               </div>
+
+              {useBackend && (
+                <details className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+                  <summary className="cursor-pointer font-semibold text-white">Course discussions</summary>
+                  <div className="mt-3">
+                    <CourseDiscussionForum key={selectedCourse.id} courseId={selectedCourse.id} request={requestDiscussions} moderator />
+                  </div>
+                </details>
+              )}
+
+              {useBackend && (
+                <details className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+                  <summary className="cursor-pointer font-semibold text-white">Final assessments and certificates</summary>
+                  <div className="mt-3"><CourseFinalsAdmin key={selectedCourse.id} courseId={selectedCourse.id} /></div>
+                </details>
+              )}
 
               {/* Stage 3D Course Analytics & Learner Progress */}
               {useBackend && courseAnalytics && (
@@ -3237,13 +3279,13 @@ export const CourseManagerCMS: React.FC = () => {
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-300 mb-1">Duration (Minutes)</label>
+                      <label className="block font-semibold text-slate-300 mb-1">Duration ({useBackend ? 'Seconds' : 'Minutes'})</label>
                       <input
                         type="number"
                         min={1}
-                        max={300}
+                        max={useBackend ? undefined : 300}
                         value={lessonDuration}
-                        onChange={(e) => setLessonDuration(parseInt(e.target.value, 10) || 15)}
+                        onChange={(e) => setLessonDuration(Number(e.target.value))}
                         className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white"
                       />
                     </div>

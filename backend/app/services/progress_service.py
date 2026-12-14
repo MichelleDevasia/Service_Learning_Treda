@@ -6,10 +6,12 @@ from typing import Optional
 import uuid
 
 from fastapi import HTTPException, status
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import utc_now
 from app.models.academic import LearningMaterial
+from app.models.assessment import AssessmentAssignment, AssessmentQuiz, AssignmentSubmission, QuizAttempt
 from app.models.course import Course, CourseEnrolment, CourseLesson, CourseModule
 from app.models.document_assessment import (
     DocumentAssessmentAttempt,
@@ -149,6 +151,21 @@ def _evaluate_and_record_video_completion(
         db.flush()
         return completion
     return None
+
+
+def reconcile_video_duration(db: Session, *, lesson: CourseLesson, duration_seconds: int) -> None:
+    """Recheck saved playback for the current file after correcting its measured duration."""
+    lesson.duration_seconds = duration_seconds
+    rows = db.scalars(
+        select(VideoPlaybackProgress)
+        .where(VideoPlaybackProgress.lesson_id == lesson.id,
+               VideoPlaybackProgress.video_version == (lesson.video_version or 1))
+        .with_for_update()
+    ).all()
+    for progress in rows:
+        progress.duration_seconds = duration_seconds
+        if _evaluate_and_record_video_completion(db, lesson=lesson, progress=progress, now=utc_now()):
+            evaluate_and_sync_course_progress(db, course_id=progress.course_id, user_id=progress.user_id, commit=False)
 
 
 def _to_video_progress_response(
@@ -333,7 +350,7 @@ def update_video_playback_progress(
             detail="Playback session has already ended.",
         )
 
-    progress = db.get(VideoPlaybackProgress, session.progress_id)
+    progress = db.get(VideoPlaybackProgress, session.progress_id, with_for_update=True)
     if not progress:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playback progress record missing.")
 
@@ -1198,6 +1215,25 @@ def evaluate_and_sync_course_progress(
         .all()
     )
 
+    # Outer joins keep required work in the denominator even before the first attempt.
+    # A scheduled activity must not be bypassed by completing the lessons early.
+    assessments = {}
+    for model, record, link, timestamp in (
+        (AssessmentAssignment, AssignmentSubmission, AssignmentSubmission.assignment_id, AssignmentSubmission.submitted_at),
+        (AssessmentQuiz, QuizAttempt, QuizAttempt.quiz_id, QuizAttempt.submitted_at),
+    ):
+        match = and_(link == model.id, record.student_id == user_id)
+        if model is AssessmentQuiz:
+            match = and_(match, QuizAttempt.passed.is_(True), QuizAttempt.status == "submitted")
+        query = (
+            select(model.module_id, func.min(timestamp)).select_from(model).outerjoin(record, match)
+            .where(model.scope == "course", model.course_id == course_id,
+                   model.is_required.is_(True), model.status.in_(("published", "scheduled", "closed")))
+            .group_by(model.module_id, model.id)
+        )
+        for module_id, completed in db.execute(query):
+            assessments.setdefault(module_id, []).append(completed)
+
     module_responses: list[ModuleProgressResponse] = []
     total_activities = 0
     completed_activities = 0
@@ -1207,9 +1243,11 @@ def evaluate_and_sync_course_progress(
             [l for l in (mod.lessons or []) if l.is_published],
             key=lambda x: x.sequence_order,
         )
-        mod_total = len(pub_lessons)
-        mod_completed = 0
-        mod_latest_ts: Optional[datetime] = None
+        required = assessments.get(mod.id, [])
+        earned = [_as_utc(ts) for ts in required if ts]
+        mod_total = len(pub_lessons) + len(required)
+        mod_completed = len(earned)
+        mod_latest_ts = max(earned, default=None)
         lesson_items: list[LessonProgressItemResponse] = []
 
         for les in pub_lessons:

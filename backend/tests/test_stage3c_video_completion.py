@@ -343,3 +343,48 @@ def test_stage3c_missing_duration_and_community_user_and_video_replacement(
         .count()
         == 2
     )
+
+
+def test_correct_uploaded_duration_rechecks_saved_progress(client, db_session, monkeypatch):
+    from app.models.course import CourseLesson
+    from app.models.progress import VideoPlaybackProgress
+
+    token = _seed_admin_login(client, db_session)
+    ids = _setup_video_course(client, token, duration_seconds=180)
+    course_id, lesson_id = uuid.UUID(ids["course_id"]), uuid.UUID(ids["lesson_id"])
+    lesson = db_session.get(CourseLesson, lesson_id)
+    lesson.video_storage_key = "courses/fixture.mp4"
+    lesson.video_active = True
+    learner_path = f"/api/v1/courses/{course_id}"
+    candidates = {}
+    for name, coverage in (("full_watch", 50.54), ("part_watch", 25.0)):
+        student_token = _seed_student_login(client, db_session, name.upper(), name)
+        learner = db_session.query(User).filter_by(username=name).one()
+        assert client.post(learner_path + "/enrol", headers={"X-CSRF-Token": student_token}).is_success
+        db_session.add(VideoPlaybackProgress(
+            user_id=learner.id, course_id=course_id, lesson_id=lesson_id, duration_seconds=180,
+            video_version=lesson.video_version, last_position_seconds=coverage,
+            max_watched_seconds=coverage, accumulated_watched_seconds=coverage, watched_segments=[[0, coverage]],
+        ))
+        db_session.commit()
+        candidates[name] = learner.id
+        assert not client.get(learner_path + "/progress").json()["isCompleted"]
+
+    monkeypatch.setattr("app.services.course_service.probe_local_video_duration", lambda _: 51)
+    admin_token = _seed_admin_login(client, db_session, "duration_admin")
+    edited = client.patch(f"/api/v1/admin/courses/lessons/{lesson_id}",
+                          headers={"X-CSRF-Token": admin_token}, json={"durationSeconds": 180})
+    assert edited.is_success, edited.text
+    assert edited.json()["durationSeconds"] == 51
+    records = db_session.query(VideoLessonCompletion).filter_by(lesson_id=lesson_id).all()
+    assert [record.user_id for record in records] == [candidates["full_watch"]]
+
+    for name, complete in (("full_watch", True), ("part_watch", False)):
+        response = client.post("/api/v1/auth/login/student", json={
+            "studentIdOrUsername": name.upper(), "password": "StudentPass123",
+            "captchaToken": "treda_verified_token_test",
+        })
+        assert response.is_success, response.text
+        progress = client.get(learner_path + "/progress").json()
+        assert progress["modules"][0]["isCompleted"] == complete
+        assert progress["isCompleted"] == complete

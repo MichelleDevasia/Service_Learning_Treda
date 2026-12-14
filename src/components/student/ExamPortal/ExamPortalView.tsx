@@ -42,15 +42,22 @@ export const ExamPortalView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'exams' | 'results'>('exams');
   const [viewingResult, setViewingResult] = useState<ExamResultRecord | null>(null);
   const [viewingBackendResult, setViewingBackendResult] = useState<BackendExamResult | null>(null);
+  const [resultState, setResultState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [backendResults, setBackendResults] = useState<BackendExamResult[]>([]);
   const [viewingHallTicket, setViewingHallTicket] = useState(false);
 
   useEffect(() => {
     if (!useBackend) return;
+    let current = true;
     authService
       .request<BackendExamResult[]>('/api/v1/student/assessments/final-results')
-      .then(setBackendResults)
-      .catch(() => setBackendResults([]));
+      .then((results) => {
+        if (!current) return;
+        setBackendResults(results);
+        setResultState('ready');
+      })
+      .catch(() => { if (current) setResultState('error'); });
+    return () => { current = false; };
   }, [useBackend]);
 
   return (
@@ -192,7 +199,14 @@ export const ExamPortalView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 text-slate-300">
-                {useBackend && backendResults.length > 0
+                {useBackend && backendResults.length === 0 && (
+                  <tr><td colSpan={7} role="status" className="px-4 py-6 text-center">
+                    {resultState === 'loading' ? 'Loading results...' : resultState === 'error'
+                      ? 'Results could not be loaded. Refresh to try again.'
+                      : 'No examination results have been published for you yet.'}
+                  </td></tr>
+                )}
+                {useBackend
                   ? backendResults.map((res) => (
                       <tr key={res.id} className="hover:bg-slate-850/60 transition-colors">
                         <td className="px-4 py-3.5">
