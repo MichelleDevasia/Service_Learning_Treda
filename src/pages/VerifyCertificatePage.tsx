@@ -5,12 +5,12 @@ import { authService } from '../services/authService';
 
 export function VerifyCertificatePage() {
   const { code } = useParams();
-  const [certificate, setCertificate] = useState<Certificate | null>(null);
+  const [certificate, setCertificate] = useState<Omit<Certificate, "learnerName"> | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     if (code) {
-      authService.request<Certificate>('/api/v1/certificates/' + encodeURIComponent(code) + '/verify', { signal: controller.signal })
+      authService.request<Omit<Certificate, "learnerName">>('/api/v1/certificates/' + encodeURIComponent(code) + '/verify', { signal: controller.signal })
         .then(setCertificate).catch(() => { if (!controller.signal.aborted) setError('This certificate could not be verified. Check the link and try again.'); });
     }
     return () => controller.abort();
@@ -22,7 +22,7 @@ export function VerifyCertificatePage() {
         {error ? <p role="alert">{error}</p> : certificate ? (
           <div className="space-y-2">
             <p className="font-semibold text-emerald-300">Verified TREDA certificate</p>
-            <p>{certificate.learnerName} ? {certificate.courseTitle}</p>
+            <p>{certificate.courseTitle}</p>
             <p>Issued {new Date(certificate.issuedAt).toLocaleDateString()}</p>
             <p className="break-all text-sm">Certificate ID {certificate.id}</p>
           </div>

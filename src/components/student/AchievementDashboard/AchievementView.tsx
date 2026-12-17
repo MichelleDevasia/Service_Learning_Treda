@@ -1,3 +1,4 @@
+import { LiveCertificateGallery } from '../../user/OverallDashboard/LiveCertificateGallery';
 import React, { useState } from 'react';
 import {
   Trophy,
@@ -15,8 +16,6 @@ import {
   STUDENT_EXAM_RESULTS,
 } from '../../../data/studentData';
 
-import { useCourseLearning } from '../../../context/CourseLearningContext';
-import { downloadCourseCertificate } from '../../../services/certificateService';
 import { ExamPortalView } from '../ExamPortal/ExamPortalView';
 import { authService } from '../../../services/authService';
 
@@ -25,30 +24,12 @@ export const AchievementView: React.FC = () => authService.isBackendConfigured()
   : <DemoAchievementView />;
 
 function LiveAchievementView() {
-  const { certificates } = useCourseLearning();
-  const [downloadError, setDownloadError] = useState('');
-
   return (
     <div className="space-y-6 text-left">
       <ExamPortalView resultsOnly />
-      <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">
-        <h2 className="text-lg font-bold text-white">Course certificates</h2>
-        {downloadError && <p role="alert" className="text-rose-300">{downloadError}</p>}
-        {!certificates.length && <p className="text-sm text-slate-400">No course certificates to display.</p>}
-        {certificates.map((certificate) => (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3" key={certificate.id}>
-            <p className="text-sm font-semibold text-slate-200">{certificate.courseTitle}</p>
-            <div className="flex items-center gap-3 text-sm text-emerald-300">
-              <a className="underline" href={'/certificates/verify/' + certificate.id}>Verify</a>
-              <button type="button" className="rounded-lg bg-slate-800 px-3 py-1.5" onClick={() => {
-                setDownloadError('');
-                void downloadCourseCertificate(certificate.courseId, certificate.id)
-                  .catch((err: Error) => setDownloadError(err.message));
-              }}>Download PDF</button>
-            </div>
-          </div>
-        ))}
-      </section>
+      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <LiveCertificateGallery />
+      </div>
     </div>
   );
 }

@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Building2,
   MessageSquare,
-  Newspaper,
+  Newspaper, Award,
 } from 'lucide-react';
 
 export type AdminSection =
@@ -19,6 +19,7 @@ export type AdminSection =
   | 'publications'
   | 'academic-lms'
   | 'courses-lms'
+  | 'certificate-templates'
   | 'course-feedback'
   | 'assessments'
   | 'bookings'
@@ -77,6 +78,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Courses LMS (Community)',
       category: 'LMS Administration',
       icon: <BookOpen className="w-4 h-4" />,
+    },
+    {
+      id: 'certificate-templates',
+      label: 'Certificate Template Library',
+      category: 'LMS Administration',
+      icon: <Award className="w-4 h-4" />,
     },
     {
       id: 'course-feedback',

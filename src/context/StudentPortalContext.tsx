@@ -1,3 +1,4 @@
+import { usePersonalTasks } from './usePersonalTasks';
 import { toAcademicEvent, type CalendarEntry } from '../types/academicCalendar';
 import { toCalendarEvent, type ClassSession } from '../types/classSession';
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
@@ -6,13 +7,11 @@ import type {
   Subject,
   SubjectResourceCategory,
   AcademicEvent,
-  ToDoTask,
   QuizSubmission,
 } from '../types/student';
 import {
   MSW_SUBJECTS,
   ACADEMIC_CALENDAR_EVENTS,
-  INITIAL_STUDENT_TODOS,
   SAMPLE_STUDENT_PROFILE,
 } from '../data/studentData';
 import { authService } from '../services/authService';
@@ -40,7 +39,7 @@ interface StudentPortalSemester {
   name: string;
 }
 
-interface StudentPortalContextType {
+interface StudentPortalContextType extends ReturnType<typeof usePersonalTasks> {
   profile: StudentProfileView;
   subjects: Subject[];
   activeSemester: SemesterId;
@@ -56,17 +55,12 @@ interface StudentPortalContextType {
   classSessionsLoading: boolean;
   classSessionsError: string;
   reloadClassSessions: () => void;
-  todos: ToDoTask[];
   quizSubmissions: Record<string, QuizSubmission>;
   studentSubmissions: Record<string, { submittedAt: string; fileName: string; fileSize: string }>;
   academicError: string | null;
   setSemester: (sem: SemesterId) => void;
   selectSubject: (subjectId: string | null, category?: SubjectResourceCategory) => void;
   selectCategory: (category: SubjectResourceCategory) => void;
-  addTodo: (text: string, dueDate: string, priority: 'low' | 'medium' | 'high', category: string) => void;
-  editTodo: (id: string, updates: Partial<Pick<ToDoTask, 'text' | 'dueDate' | 'priority' | 'category'>>) => void;
-  toggleTodo: (id: string) => void;
-  deleteTodo: (id: string) => void;
   submitStudentAssignment: (subjectId: string, assignmentId: string, fileName: string) => void;
   recordQuizSubmission: (quizId: string, answers: Record<string, number>, score: number, maxScore: number) => QuizSubmission;
   jumpToChapterContent: (subjectId: string, chapterId: string, resourceType: SubjectResourceCategory) => void;
@@ -260,25 +254,7 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const todoStorageKey = `${STORAGE_KEY_PREFIX}todos_${currentUserId || 'guest'}`;
 
-  const [todos, setTodos] = useState<ToDoTask[]>(() => {
-    const saved = localStorage.getItem(todoStorageKey);
-    if (saved) {
-      try { return JSON.parse(saved); } catch { /* ignore */ }
-    }
-    return useBackend ? [] : INITIAL_STUDENT_TODOS;
-  });
-
-  // Reload student-private todos whenever the authenticated student changes
-  useEffect(() => {
-    const saved = localStorage.getItem(todoStorageKey);
-    if (saved) {
-      try {
-        setTodos(JSON.parse(saved));
-        return;
-      } catch { /* ignore */ }
-    }
-    setTodos(useBackend ? [] : INITIAL_STUDENT_TODOS);
-  }, [todoStorageKey, useBackend]);
+  const tasks = usePersonalTasks(currentUserId, todoStorageKey, useBackend);
 
   const [quizSubmissions, setQuizSubmissions] = useState<Record<string, QuizSubmission>>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}quiz_results`);
@@ -307,10 +283,6 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY_PREFIX}active_sem`, activeSemester.toString());
   }, [activeSemester]);
-
-  useEffect(() => {
-    localStorage.setItem(todoStorageKey, JSON.stringify(todos));
-  }, [todos, todoStorageKey]);
 
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY_PREFIX}quiz_results`, JSON.stringify(quizSubmissions));
@@ -509,37 +481,6 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
     setActiveCategory(resourceType);
   };
 
-  const addTodo = (text: string, dueDate: string, priority: 'low' | 'medium' | 'high', category: string) => {
-    const newTodo: ToDoTask = {
-      id: `todo_${Date.now()}`,
-      text,
-      dueDate,
-      priority,
-      category: category || 'General Academic',
-      completed: false,
-    };
-    setTodos((prev) => [newTodo, ...prev]);
-  };
-
-  const editTodo = (
-    id: string,
-    updates: Partial<Pick<ToDoTask, 'text' | 'dueDate' | 'priority' | 'category'>>,
-  ) => {
-    setTodos((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, ...updates } : t))
-    );
-  };
-
-  const toggleTodo = (id: string) => {
-    setTodos((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
-    );
-  };
-
-  const deleteTodo = (id: string) => {
-    setTodos((prev) => prev.filter((t) => t.id !== id));
-  };
-
   const submitStudentAssignment = (subjectId: string, assignmentId: string, fileName: string) => {
     const record = {
       submittedAt: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
@@ -629,17 +570,13 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
           setClassSessionsError('');
           setSessionRevision(value => value + 1);
         },
-        todos,
+        ...tasks,
         quizSubmissions,
         studentSubmissions,
         academicError,
         setSemester,
         selectSubject,
         selectCategory,
-        addTodo,
-        editTodo,
-        toggleTodo,
-        deleteTodo,
         submitStudentAssignment,
         recordQuizSubmission,
         jumpToChapterContent,

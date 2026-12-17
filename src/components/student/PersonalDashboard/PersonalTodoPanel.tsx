@@ -4,7 +4,7 @@ import { useStudentPortal } from '../../../context/StudentPortalContext';
 import type { ToDoTask } from '../../../types/student';
 
 export const PersonalTodoPanel: React.FC = () => {
-  const { todos, addTodo, editTodo, toggleTodo, deleteTodo } = useStudentPortal();
+  const { todos, addTodo, editTodo, toggleTodo, deleteTodo, tasksReady, tasksBusy, taskError, refreshTasks } = useStudentPortal();
 
   const [filter, setFilter] = useState<'all' | 'pending' | 'completed'>('all');
   const [showAdd, setShowAdd] = useState(false);
@@ -27,10 +27,10 @@ export const PersonalTodoPanel: React.FC = () => {
     return true;
   });
 
-  const handleAdd = (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newText.trim()) return;
-    addTodo(newText.trim(), newDueDate, newPriority, newCategory.trim() || 'General Academic');
+    if (!await addTodo(newText.trim(), newDueDate, newPriority, newCategory.trim() || 'General Academic')) return;
     setNewText('');
     setNewDueDate('');
     setNewPriority('medium');
@@ -44,19 +44,19 @@ export const PersonalTodoPanel: React.FC = () => {
     setEditPriority(task.priority);
   };
 
-  const saveEdit = (e: React.FormEvent) => {
+  const saveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingId || !editText.trim()) return;
-    editTodo(editingId, {
+    if (!await editTodo(editingId, {
       text: editText.trim(),
       dueDate: editDueDate,
       priority: editPriority,
-    });
+    })) return;
     setEditingId(null);
   };
 
   return (
-    <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 text-left">
+    <fieldset disabled={tasksBusy} className="min-w-0 p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 text-left">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -69,6 +69,7 @@ export const PersonalTodoPanel: React.FC = () => {
         </div>
         <button
           type="button"
+          disabled={!tasksReady}
           onClick={() => setShowAdd((v) => !v)}
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
         >
@@ -77,7 +78,10 @@ export const PersonalTodoPanel: React.FC = () => {
         </button>
       </div>
 
-      {/* Pending / Completed Filter */}
+      <div className="text-xs text-slate-300" aria-live="polite">
+        {tasksBusy ? 'Syncing tasks?' : <button type="button" className="text-teal-300 underline" onClick={refreshTasks}>Refresh tasks</button>}
+        {taskError && <p role="alert" className="mt-1 text-rose-300">{taskError}</p>}
+      </div>
       <div className="flex items-center gap-1.5 text-xs">
         {(
           [
@@ -152,7 +156,7 @@ export const PersonalTodoPanel: React.FC = () => {
 
       {visibleTodos.length === 0 ? (
         <div className="p-6 rounded-xl bg-slate-950 border border-slate-800/80 text-center text-xs text-slate-500">
-          {todos.length === 0
+          {!tasksReady ? (tasksBusy ? 'Loading your tasks?' : 'Task list unavailable. Refresh to retry.') : todos.length === 0
             ? 'No personal tasks yet. Click "Add Task" to create your private study checklist.'
             : 'No tasks match this filter.'}
         </div>
@@ -264,6 +268,6 @@ export const PersonalTodoPanel: React.FC = () => {
           })}
         </div>
       )}
-    </div>
+    </fieldset>
   );
 };

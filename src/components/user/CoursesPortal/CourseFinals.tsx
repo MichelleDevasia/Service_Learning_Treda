@@ -1,3 +1,4 @@
+import { CertificatePreview } from '../../common/CertificatePreview';
 import { useCourseAccessExpired } from '../../../services/courseAccess';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { authService } from '../../../services/authService';
@@ -76,10 +77,21 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
   useEffect(() => {
     let active = true;
     authService.request<Status>(path)
-      .then(data => { if (active) setStatus(data); })
+      .then(async data => {
+        if (!active) return;
+        if (!data.certificate && !data.pending.length) {
+          try {
+            data.certificate = await post<Certificate>(base + '/certificate');
+            window.dispatchEvent(new Event(CERTIFICATES_UPDATED));
+          } catch (err) {
+            if (active) setError(errorText(err));
+          }
+        }
+        if (active) setStatus(data);
+      })
       .catch(err => { if (active) setError(errorText(err)); });
     return () => { active = false; };
-  }, [path]);
+  }, [base, path]);
 
   useEffect(() => {
     if (!attempt || warning || unsent) return;
@@ -343,12 +355,13 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
               <p className="break-all text-sm">Certificate ID {status.certificate.id}</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={control} disabled={busy} onClick={() => void download()}>Download PDF</button>
+                <CertificatePreview courseId={courseId} />
                 <a className={control} href={'/certificates/verify/' + status.certificate.id}>Verify certificate</a>
               </div>
             </div>
           )}
           {showCertificate && status && !status.certificate && !status.pending.length && (
-            <button type="button" className={control} disabled={busy} onClick={() => void issue()}>Generate certificate</button>
+            <button type="button" className={control} disabled={busy} onClick={() => void issue()}>Retry certificate generation</button>
           )}
         </>
       )}

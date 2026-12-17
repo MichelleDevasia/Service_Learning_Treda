@@ -1,13 +1,15 @@
 from fastapi import FastAPI
+from app.api.v1 import certificate_templates, personal, reports
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.admin_academic import router as admin_academic_router
 from app.api.v1.admin_assessments import router as admin_assessments_router
 from app.api.v1.admin_courses import router as admin_courses_router
 from app.api.v1.admin_feedback import router as admin_feedback_router
+from app.api.v1.profiles import router as profiles_router
 from app.api.v1.admin_users import router as admin_users_router
 from app.api.v1.auth import router as auth_router
-from app.api.v1 import academic_calendar, academic_sessions, admin_operations, bookings, discussions, final_exams, login_page, publications
+from app.api.v1 import faculty, academic_calendar, academic_exams, academic_sessions, admin_operations, bookings, discussions, final_exams, login_page, publications
 from app.api.v1.course_assessments import router as course_assessments_router
 from app.api.v1.courses import router as courses_router
 from app.api.v1.oauth import router as oauth_router
@@ -39,6 +41,11 @@ def create_app() -> FastAPI:
     def health_check():
         return {"status": "ok", "environment": settings.ENVIRONMENT}
 
+    app.include_router(certificate_templates.router, prefix=settings.API_V1_PREFIX)
+    app.include_router(personal.router, prefix=settings.API_V1_PREFIX)
+    app.include_router(reports.router, prefix=settings.API_V1_PREFIX)
+    app.include_router(profiles_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(faculty.router, prefix=settings.API_V1_PREFIX)
     app.include_router(auth_router, prefix=settings.API_V1_PREFIX)
     app.include_router(oauth_router, prefix=settings.API_V1_PREFIX)
     app.include_router(admin_users_router, prefix=settings.API_V1_PREFIX)
@@ -56,6 +63,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_operations.router, prefix=settings.API_V1_PREFIX)
     app.include_router(login_page.router, prefix=settings.API_V1_PREFIX)
     app.include_router(academic_sessions.router, prefix=settings.API_V1_PREFIX)
+    app.include_router(academic_exams.router, prefix=settings.API_V1_PREFIX)
     app.include_router(academic_calendar.router, prefix=settings.API_V1_PREFIX)
     app.include_router(publications.router, prefix=settings.API_V1_PREFIX)
     app.include_router(courses_router, prefix=settings.API_V1_PREFIX)

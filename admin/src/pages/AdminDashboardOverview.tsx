@@ -1,3 +1,4 @@
+import { ActivityReports } from './ActivityReports';
 import type { DashboardSummary } from '../services/adminOperations';
 import { formatBookingTime } from '../../../src/types/booking';
 import { adminAuthService } from '../services/adminAuthService';
@@ -168,6 +169,8 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
           </div>
         ))}
       </div>
+
+      {connected && <ActivityReports />}
 
       {/* Quick Action Dock */}
       <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800">

@@ -1,3 +1,4 @@
+import { NotificationInbox } from '../common/NotificationInbox';
 import React, { useState } from 'react';
 import type { AcademicEvent } from '../../types/student';
 import { useNavigate } from 'react-router-dom';
@@ -88,7 +89,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
 
         {/* Right: Quick actions, Profile chip, Sign Out */}
         <div className="flex items-center gap-3 sm:gap-4">
-          {!announcements && <div className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2 text-slate-400 sm:flex">
+          {authService.isBackendConfigured() && <NotificationInbox api={authService} />}
+          {!authService.isBackendConfigured() && !announcements && <div className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2 text-slate-400 sm:flex">
             <Bell className="h-4 w-4 text-emerald-400" />
             <span className="text-xs">Announcements</span>
           </div>}

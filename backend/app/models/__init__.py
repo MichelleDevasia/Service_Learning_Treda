@@ -1,3 +1,5 @@
+from app.models import certificate
+from app.models.personal import Task, Notice
 from app.models.academic_calendar import AcademicCalendarEntry
 from app.models.class_session import ClassAttendance, ClassSession
 from app.models.login_page import LoginPageCMS
@@ -68,6 +70,9 @@ from app.models.user import (
 )
 
 __all__ = [
+    "certificate",
+    "Task",
+    "Notice",
     "Base",
     "AcademicCalendarEntry",
     "ClassAttendance",

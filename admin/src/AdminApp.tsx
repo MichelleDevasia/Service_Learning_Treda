@@ -1,3 +1,4 @@
+import { FacultyWorkspace } from './pages/FacultyWorkspace';
 import { useDashboardSummary } from './services/adminOperations';
 import React, { useState, useEffect } from 'react';
 import { adminAuthService } from './services/adminAuthService';
@@ -10,6 +11,7 @@ import { AdminDashboardOverview } from './pages/AdminDashboardOverview';
 import { LoginPageCMS } from './pages/cms/LoginPageCMS';
 import { PublicationsCMS } from './pages/cms/PublicationsCMS';
 import { AcademicProgramsCMS } from './pages/lms/AcademicProgramsCMS';
+import { CertificateLibrary } from './pages/lms/CertificateLibrary';
 import { CourseManagerCMS } from './pages/lms/CourseManagerCMS';
 import { CourseFeedbackCMS } from './pages/lms/CourseFeedbackCMS';
 import { AssessmentManagerCMS } from './pages/lms/AssessmentManagerCMS';
@@ -27,8 +29,9 @@ export const AdminApp: React.FC = () => {
     adminAuthService.isAuthenticated()
   );
   const [currentSection, setCurrentSection] = useState<AdminSection>('dashboard');
+  const faculty = adminAuthService.getCurrentAdmin()?.isFaculty;
   const dashboard = useDashboardSummary(
-    isAuthenticated && !isCheckingSession && currentPath === '/' && adminAuthService.isBackendConfigured(),
+    isAuthenticated && !faculty && !isCheckingSession && currentPath === '/' && adminAuthService.isBackendConfigured(),
     currentSection,
   );
 
@@ -87,6 +90,8 @@ export const AdminApp: React.FC = () => {
     return <AdminLoginPage onLoginSuccess={handleLoginSuccess} />;
   }
 
+  if (faculty) return <FacultyWorkspace logout={handleLogout} />;
+
   return (
     <AdminLayout
       currentSection={currentSection}
@@ -100,6 +105,7 @@ export const AdminApp: React.FC = () => {
       {currentSection === 'cms-login' && <LoginPageCMS />}
       {currentSection === 'publications' && <PublicationsCMS />}
       {currentSection === 'academic-lms' && <AcademicProgramsCMS />}
+      {currentSection === 'certificate-templates' && <CertificateLibrary />}
       {currentSection === 'courses-lms' && <CourseManagerCMS />}
       {currentSection === 'course-feedback' && <CourseFeedbackCMS />}
       {currentSection === 'assessments' && <AssessmentManagerCMS />}

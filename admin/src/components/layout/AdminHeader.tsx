@@ -1,5 +1,6 @@
+import { NotificationInbox } from '../../../../src/components/common/NotificationInbox';
 import React from 'react';
-import { ExternalLink, LogOut, Bell, Shield, UserCheck } from 'lucide-react';
+import { ExternalLink, LogOut, Shield, UserCheck } from 'lucide-react';
 import { adminAuthService } from '../../services/adminAuthService';
 import tredaLogo from '../../assets/treda-logo.jpg';
 
@@ -61,15 +62,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onLogout, activeSectio
           <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
         </a>
 
-        {/* Notifications Icon */}
-        <button
-          type="button"
-          className="relative p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
-          title="Administrative System Alerts"
-        >
-          <Bell className="w-4 h-4" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500" />
-        </button>
+        {adminAuthService.isBackendConfigured() && <NotificationInbox api={adminAuthService} />}
 
         {/* Admin User Badge */}
         <div className="flex items-center gap-2 pl-2 border-l border-slate-800">

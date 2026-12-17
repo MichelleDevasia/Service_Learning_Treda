@@ -11,6 +11,9 @@ from sqlalchemy import delete, select
 
 from app.api.deps import require_admin_csrf, require_role, require_role_csrf
 from app.db.session import get_db
+from app.models.certificate import IssuedDesign
+from app.services.certificate_design import save_pdf
+from app.services.storage_service import get_storage_provider
 from app.models.course import Course
 from app.models.final_exam import CourseCertificate, FinalAttempt, FinalExam, FinalQuestionBank
 from app.models.user import User, utc_now
@@ -356,7 +359,7 @@ def verify_certificate(code: UUID, db=Depends(get_db)):
     cert = db.get(CourseCertificate, code)
     if not cert:
         raise HTTPException(404, "Certificate could not be verified.")
-    return certificate_info(cert)
+    return {"id": cert.id, "courseTitle": cert.course_title, "issuedAt": utc(cert.issued_at)}
 
 
 @router.get("/courses/{course_id}/certificate/download")
@@ -371,6 +374,20 @@ def download_certificate(course_id: UUID, session=Depends(learner), db=Depends(g
     cert = get_certificate(db, course_id, session[1].id)
     if not cert:
         raise HTTPException(404, "No certificate has been issued for this course.")
+    design = db.get(IssuedDesign, cert.id, with_for_update=True)
+    if design:
+        try:
+            if design.pdf:
+                data = get_storage_provider().resolve_local_path(storage_key=design.pdf).read_bytes()
+            else:
+                data = save_pdf(db, design)
+                db.commit()
+        except OSError as exc:
+            raise HTTPException(503, "Certificate storage unavailable. Please retry.") from exc
+        return Response(data, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="TREDA-{cert.id}.pdf"',
+            "Cache-Control": "private, no-store",
+        })
     output = BytesIO()
     document = SimpleDocTemplate(output, pagesize=landscape(A4), title="TREDA Certificate of Completion")
     fields = (

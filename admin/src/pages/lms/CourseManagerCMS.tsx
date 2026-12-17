@@ -1,4 +1,5 @@
 import { CourseAccessSettings, type AccessPolicy } from '../../components/lms/CourseAccessSettings';
+import { CertificateSettings } from './CertificateLibrary';
 import { CourseFinalsAdmin } from '../../components/lms/CourseFinalsAdmin';
 import { CourseDiscussionForum } from '../../../../src/components/common/CourseDiscussionForum';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -1730,6 +1731,7 @@ export const CourseManagerCMS: React.FC = () => {
               {useBackend && (
                 <details className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
                   <summary className="cursor-pointer font-semibold text-white">Final assessments and certificates</summary>
+                  <CertificateSettings key={selectedCourse.id} courseId={selectedCourse.id} title={selectedCourse.title} />
                   <div className="mt-3"><CourseFinalsAdmin key={selectedCourse.id} courseId={selectedCourse.id} /></div>
                 </details>
               )}

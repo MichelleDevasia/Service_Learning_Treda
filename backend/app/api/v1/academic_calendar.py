@@ -75,7 +75,7 @@ def scope(db, semester_id, year_id):
 
 
 def find_entry(db, semester_id, year_id, entry_id):
-    row = db.scalar(scoped_entries(semester_id, year_id).where(AcademicCalendarEntry.id == entry_id))
+    row = db.scalar(scoped_entries(semester_id, year_id).where(AcademicCalendarEntry.id == entry_id).with_for_update())
     if not row:
         raise HTTPException(404, "Calendar entry not found for this semester and cohort.")
     return row
@@ -96,6 +96,10 @@ def save_event(db, user, semester_id, year_id, payload, entry_id=None):
     entry = find_entry(db, semester_id, year_id, entry_id) if entry_id else AcademicCalendarEntry(
         semester_id=semester_id, academic_year_id=year_id,
     )
+    if entry.exam_rules and utc(entry.starts_at) <= utc_now():
+        raise HTTPException(409, "A configured exam cannot be edited after it starts.")
+    if entry.exam_rules and payload.kind != "exam":
+        raise HTTPException(409, "An examination with registration cannot change category.")
     if entry.cancelled:
         raise HTTPException(409, "Removed calendar entries cannot be edited.")
     if payload.kind in milestones:
@@ -145,6 +149,8 @@ def edit_event(entry_id: UUID, semesterId: UUID, academicYearId: UUID, payload: 
 def remove_event(entry_id: UUID, semesterId: UUID, academicYearId: UUID, session=Depends(require_admin_csrf), db=Depends(get_db)):
     scope(db, semesterId, academicYearId)
     entry = find_entry(db, semesterId, academicYearId, entry_id)
+    if entry.exam_rules and utc(entry.starts_at) <= utc_now():
+        raise HTTPException(409, "A configured exam cannot be removed after it starts.")
     if not entry.cancelled:
         entry.cancelled = True
         log_event(db, session[1], entry, "ACADEMIC_CALENDAR_REMOVED")

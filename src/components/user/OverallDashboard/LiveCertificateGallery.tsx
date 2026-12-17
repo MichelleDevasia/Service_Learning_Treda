@@ -1,3 +1,4 @@
+import { CertificatePreview } from '../../common/CertificatePreview';
 import { useEffect, useState } from 'react';
 import { authService } from '../../../services/authService';
 import { downloadCourseCertificate } from '../../../services/certificateService';
@@ -38,6 +39,7 @@ export function LiveCertificateGallery() {
           <div className="flex flex-wrap gap-3 text-sm">
             <button type="button" className="rounded-lg bg-teal-800 px-3 py-2 disabled:opacity-50" disabled={downloading}
               onClick={() => void download(cert)}>Download PDF</button>
+            <CertificatePreview courseId={cert.courseId} />
             <a className="rounded-lg border border-slate-700 px-3 py-2" href={'/certificates/verify/' + cert.id}>Verify certificate</a>
           </div>
         </article>

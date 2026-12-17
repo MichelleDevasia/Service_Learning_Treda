@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import JSON, UniqueConstraint, CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -31,3 +31,19 @@ class AcademicCalendarEntry(Base):
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancelled: Mapped[bool] = mapped_column(default=False)
+    exam_subject_id: Mapped[UUID | None] = mapped_column(ForeignKey("subjects.id"))
+    exam_rules: Mapped[dict | None] = mapped_column(JSON)
+    supplementary_for: Mapped[UUID | None] = mapped_column(ForeignKey("academic_calendar_entries.id"))
+
+
+class ExamRegistration(Base):
+    __tablename__ = "exam_registrations"
+    __table_args__ = (
+        UniqueConstraint("exam_id", "student_id", name="uq_exam_candidate"),
+        CheckConstraint("status IN ('pending','approved','rejected')", name="ck_exam_decision"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    exam_id: Mapped[UUID] = mapped_column(ForeignKey("academic_calendar_entries.id"))
+    student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    status: Mapped[str] = mapped_column(String(12), default="pending")
