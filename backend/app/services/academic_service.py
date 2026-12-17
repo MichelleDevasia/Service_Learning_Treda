@@ -956,7 +956,7 @@ def update_chapter(
         ch.title = payload.title.strip()
     if payload.description is not None:
         ch.description = payload.description
-    if payload.recommendedHours is not None:
+    if "recommendedHours" in payload.model_fields_set:
         ch.recommended_hours = payload.recommendedHours
     if payload.topics is not None:
         ch.topics = payload.topics
@@ -1163,15 +1163,11 @@ def update_material(
     return to_material_response(mat)
 
 
-ALLOWED_ACADEMIC_FOLDERS = {"videos", "assignments", "resources", "syllabus", "submissions"}
+ALLOWED_ACADEMIC_FOLDERS = {"videos", "assignments", "resources", "syllabus", "submissions", "pyq"}
 
 
 def _folder_to_material_type(folder: str) -> str:
-    if folder == "videos":
-        return "video"
-    if folder == "syllabus":
-        return "syllabus"
-    return "document"
+    return {"videos": "video", "syllabus": "syllabus", "pyq": "pyq"}.get(folder, "document")
 
 
 def upload_subject_material(
@@ -1192,7 +1188,7 @@ def upload_subject_material(
     if normalized_folder not in ALLOWED_ACADEMIC_FOLDERS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid academic folder. Must be one of: videos, assignments, resources, syllabus, submissions.",
+            detail="Invalid academic folder. Must be one of: videos, assignments, resources, syllabus, submissions, pyq.",
         )
 
     clean_title = title.strip()

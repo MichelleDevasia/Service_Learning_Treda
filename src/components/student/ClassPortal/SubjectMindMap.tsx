@@ -58,6 +58,15 @@ export const SubjectMindMap: React.FC<SubjectMindMapProps> = ({
           </div>
         </div>
 
+        {Boolean(subject.mindMapTopics?.length) && (
+          <ul aria-label="Subject topics" className="flex flex-wrap gap-2 pl-4">
+            {subject.mindMapTopics?.map((topic, index) => (
+              <li key={index} className="rounded-lg bg-slate-800 px-3 py-1 text-xs text-emerald-200">{topic}</li>
+            ))}
+          </ul>
+        )}
+        {!subject.chapters.length && !subject.mindMapTopics?.length && <p className="text-sm text-slate-400">No topics have been configured.</p>}
+
         {/* Tree Branches connecting chapters */}
         <div className="relative mt-4 pl-4 sm:pl-6 border-l-2 border-slate-800 ml-4 sm:ml-6 space-y-4">
           {subject.chapters.map((chapter) => {

@@ -1,3 +1,5 @@
+import { authService } from '../../../services/authService';
+import type { CalendarEntry } from '../../../types/academicCalendar';
 import React from 'react';
 import { Clock, History, Sparkles } from 'lucide-react';
 import type { SemesterId } from '../../../types/student';
@@ -13,6 +15,8 @@ interface SemesterSelectorProps {
   activeSemester: SemesterId;
   currentSemesterNumber: number;
   semesters?: SemesterOption[];
+  dates?: CalendarEntry[];
+  creditsBySemester?: Record<number, number>;
   onSelectSemester: (sem: SemesterId) => void;
 }
 
@@ -20,20 +24,20 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
   activeSemester,
   currentSemesterNumber,
   semesters,
+  dates = [],
+  creditsBySemester = {},
   onSelectSemester,
 }) => {
-  const items =
-    semesters && semesters.length > 0
-      ? semesters.map((s) => {
-          const fallback = SEMESTER_LIST.find((f) => f.id === s.semesterNumber);
-          return {
-            id: s.semesterNumber,
-            title: s.name,
-            period: fallback?.period || `Semester ${s.semesterNumber}`,
-            credits: fallback?.credits || 24,
-          };
-        })
-      : SEMESTER_LIST;
+  const connected = authService.isBackendConfigured();
+  const items = connected ? (semesters || []).map(semester => {
+    const start = dates.find(entry => entry.semesterId === semester.id && entry.kind === 'semester_start')?.eventDate;
+    const end = dates.find(entry => entry.semesterId === semester.id && entry.kind === 'semester_end')?.eventDate;
+    const period = [start && 'Starts ' + start, end && 'Ends ' + end].filter(Boolean).join(' / ');
+    return {
+      id: semester.semesterNumber, title: semester.name, period: period || 'Dates not published',
+      credits: creditsBySemester[semester.semesterNumber],
+    };
+  }) : SEMESTER_LIST;
 
   return (
     <div className="w-full mb-6 text-left">
@@ -52,6 +56,7 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
         </div>
       </div>
 
+      {items.length === 0 && <p className="text-sm text-slate-400">No semesters available for this enrolment.</p>}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {[
           { label: 'First Year', sems: items.filter((s) => s.id <= 2) },
@@ -123,10 +128,10 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
                         {sem.period}
                       </div>
 
-                      <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px]">
+                      {typeof sem.credits === "number" && <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px]">
                         <span className="text-slate-500 font-medium">Credits</span>
-                        <span className="font-semibold text-emerald-400">{sem.credits} ECTS</span>
-                      </div>
+                        <span className="font-semibold text-emerald-400">{sem.credits}{connected ? "" : " ECTS"}</span>
+                      </div>}
                     </button>
                   );
                 })}

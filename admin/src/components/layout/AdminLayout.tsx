@@ -28,6 +28,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     'cms-login': 'Login Page Content Management System',
     'academic-lms': 'Academic Programs & Curricula (Student LMS)',
     'courses-lms': 'Course Catalogue & Bunny Stream Videos (Community LMS)',
+    publications: 'Journals & Newsletters',
     'course-feedback': 'Course Feedback Management',
     assessments: 'Assessments, Grading & Quizzes',
     bookings: '1-on-1 Sessions & Consultation Scheduling',

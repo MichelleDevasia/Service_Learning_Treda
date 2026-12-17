@@ -1,3 +1,4 @@
+import { attendanceCounts, localDateField } from '../../../types/classSession';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -64,7 +65,9 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
   onOpenClassPortal,
   onOpenSubject,
 }) => {
-  const { profile, subjects, activeSemester, calendarEvents } = useStudentPortal();
+  const { profile, subjects, activeSemester, currentSemesterNumber, calendarEvents, calendarEntries, calendarError, classSessions,
+    classSessionsLoading, classSessionsError } = useStudentPortal();
+  const attendance = attendanceCounts(classSessions);
   const useBackend = authService.isBackendConfigured();
 
   const [timetableView, setTimetableView] = useState<'today' | 'weekly'>('today');
@@ -75,7 +78,9 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
 
   const today = useMemo(() => new Date(), []);
   const todayDayName = WEEKDAYS[today.getDay()];
-  const todayIso = today.toISOString().slice(0, 10);
+  const todayIso = localDateField(today).slice(0, 10);
+  const weekEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
+  const weekEndIso = localDateField(weekEnd).slice(0, 10);
   const formattedToday = today.toLocaleDateString(undefined, {
     weekday: 'long',
     year: 'numeric',
@@ -185,13 +190,12 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
     };
   }, [useBackend, subjects]);
 
-  // Class Timetable records (only from existing non-invented class events in demo mode; empty until backend timetable endpoint exists)
+  // The connected calendar contains scheduled classes for the active cohort.
   const timetableEntries = useMemo(() => {
-    if (useBackend) return [];
     return calendarEvents
       .filter((e) => e.category === 'class')
       .map((e) => {
-        const d = new Date(e.date);
+        const d = new Date(e.date + "T00:00:00");
         const dayName = Number.isNaN(d.getTime()) ? todayDayName : WEEKDAYS[d.getDay()];
         const matchedSubject = subjects.find(
           (s) =>
@@ -211,12 +215,12 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
           subjectId: matchedSubject?.id,
         };
       });
-  }, [useBackend, calendarEvents, subjects, todayDayName]);
+  }, [calendarEvents, subjects, todayDayName]);
 
   const visibleTimetable =
     timetableView === 'today'
-      ? timetableEntries.filter((t) => t.date === todayIso || t.dayName === todayDayName)
-      : timetableEntries;
+      ? timetableEntries.filter((t) => t.date === todayIso || (!useBackend && t.dayName === todayDayName))
+      : useBackend ? timetableEntries.filter(t => t.date >= todayIso && t.date < weekEndIso) : timetableEntries;
 
   // Holidays from calendarEvents
   const holidays = useMemo(
@@ -227,7 +231,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
   // Convert real assignment deadlines into AcademicCalendarView events
   const assignmentCalendarEvents: AcademicEvent[] = useMemo(
     () =>
-      deadlines.map((d) => ({
+      (useBackend ? [] : deadlines).map((d) => ({
         id: `asg-cal-${d.id}`,
         title: d.title,
         date: d.deadlineAt.slice(0, 10),
@@ -239,8 +243,16 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
         subjectCode: d.subjectLabel,
         description: `Assignment deadline (${d.statusLabel})`,
       })),
-    [deadlines],
+    [deadlines, useBackend],
   );
+
+  const semesterStart = calendarEntries.find(entry => entry.kind === 'semester_start' && entry.semesterNumber === currentSemesterNumber)?.eventDate;
+  const semesterEnd = calendarEntries.find(entry => entry.kind === 'semester_end' && entry.semesterNumber === currentSemesterNumber)?.eventDate;
+  const announcements = calendarEvents.filter(event => event.category === 'announcement')
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+  const upcomingExams = calendarEvents.filter(event => event.category === 'exam' && event.date >= todayIso)
+    .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
+  const academicHighlights = [...announcements, ...upcomingExams];
 
   return (
     <div className="space-y-6 text-left">
@@ -257,8 +269,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
             Welcome back, {profile.name}
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            {profile.programmeCode || 'MSW'} · {profile.currentSemester} · Academic Year{' '}
-            {profile.academicYear}
+            {[profile.programmeCode || profile.programme, profile.currentSemester, profile.academicYear].filter(Boolean).join(' / ')}
           </p>
         </div>
 
@@ -272,6 +283,21 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
         </button>
       </div>
 
+      {useBackend && <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <h2 className="font-bold text-white">Semester dates and notices</h2>
+        <p className="text-sm text-slate-400">
+          {semesterStart && ('Starts ' + semesterStart + ' ')}{semesterEnd && ('Ends ' + semesterEnd)}
+          {!semesterStart && !semesterEnd && !calendarError && 'Semester dates have not been published yet.'}
+        </p>
+        {calendarError && <p role="alert" className="text-sm text-rose-300">{calendarError}</p>}
+        {!calendarError && academicHighlights.length === 0 && <p className="text-sm text-slate-400">No announcements or upcoming examinations.</p>}
+        {academicHighlights.map(event => <article key={event.id} className="rounded-lg bg-slate-950 p-3">
+          <h3 className="font-semibold text-white">{event.title}</h3>
+          <p className="text-xs text-slate-400">{event.category === 'exam' ? 'Examination' : 'Announcement'} / {event.date} / {event.time}</p>
+          {event.description && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-300">{event.description}</p>}
+        </article>)}
+      </section>}
+
       {/* SECTION 1 — CLASS TIMETABLE (First & Most Prominent) */}
       <section className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -282,7 +308,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               Today is <strong className="text-emerald-300">{todayDayName}</strong> ·
-              Semester {activeSemester} schedule
+              Semester {useBackend ? currentSemesterNumber || "" : activeSemester} schedule
             </p>
           </div>
 
@@ -298,17 +324,23 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {mode === 'today' ? 'Today' : 'Weekly View'}
+                {mode === 'today' ? 'Today' : useBackend ? 'Next 7 days' : 'Weekly View'}
               </button>
             ))}
           </div>
         </div>
 
-        {visibleTimetable.length === 0 ? (
+        {useBackend && <p className="text-sm text-slate-300">
+          Attendance this semester {classSessionsLoading ? 'loading...' : classSessionsError ? 'unavailable' :
+            attendance.percentage === null ? 'has no counted marks yet' : attendance.percentage + '%'}
+        </p>}
+        {classSessionsError ? <p role="alert" className="text-sm text-rose-300">{classSessionsError}</p> :
+          classSessionsLoading ? <p role="status" className="text-sm text-slate-400">Loading your timetable...</p> :
+          visibleTimetable.length === 0 ? (
           <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800/80 text-center space-y-2">
             <CalendarIcon className="w-7 h-7 text-slate-600 mx-auto" />
             <div className="text-xs font-semibold text-slate-300">
-              No class timetable has been configured yet for Semester {activeSemester}.
+              {useBackend ? "No classes are scheduled for this period." : "No class timetable has been configured yet for Semester " + activeSemester + "."}
             </div>
             <p className="text-[11px] text-slate-500 max-w-md mx-auto">
               Once your department publishes the weekly class timetable, your session

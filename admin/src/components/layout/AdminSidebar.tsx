@@ -10,11 +10,13 @@ import {
   ShieldCheck,
   Building2,
   MessageSquare,
+  Newspaper,
 } from 'lucide-react';
 
 export type AdminSection =
   | 'dashboard'
   | 'cms-login'
+  | 'publications'
   | 'academic-lms'
   | 'courses-lms'
   | 'course-feedback'
@@ -57,6 +59,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Login Page CMS',
       category: 'CMS Engine',
       icon: <Paintbrush className="w-4 h-4" />,
+    },
+    {
+      id: 'publications',
+      label: 'Journals & Newsletters',
+      category: 'CMS Engine',
+      icon: <Newspaper className="w-4 h-4" />,
     },
     {
       id: 'academic-lms',

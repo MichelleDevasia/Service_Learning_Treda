@@ -7,7 +7,7 @@ from app.api.v1.admin_courses import router as admin_courses_router
 from app.api.v1.admin_feedback import router as admin_feedback_router
 from app.api.v1.admin_users import router as admin_users_router
 from app.api.v1.auth import router as auth_router
-from app.api.v1 import admin_operations, bookings, discussions, final_exams
+from app.api.v1 import academic_calendar, academic_sessions, admin_operations, bookings, discussions, final_exams, login_page, publications
 from app.api.v1.course_assessments import router as course_assessments_router
 from app.api.v1.courses import router as courses_router
 from app.api.v1.oauth import router as oauth_router
@@ -54,6 +54,10 @@ def create_app() -> FastAPI:
     app.include_router(final_exams.router, prefix=settings.API_V1_PREFIX)
     app.include_router(bookings.router, prefix=settings.API_V1_PREFIX)
     app.include_router(admin_operations.router, prefix=settings.API_V1_PREFIX)
+    app.include_router(login_page.router, prefix=settings.API_V1_PREFIX)
+    app.include_router(academic_sessions.router, prefix=settings.API_V1_PREFIX)
+    app.include_router(academic_calendar.router, prefix=settings.API_V1_PREFIX)
+    app.include_router(publications.router, prefix=settings.API_V1_PREFIX)
     app.include_router(courses_router, prefix=settings.API_V1_PREFIX)
 
     return app

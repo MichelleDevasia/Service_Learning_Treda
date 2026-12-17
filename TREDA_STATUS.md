@@ -129,4 +129,33 @@ Review existing video duration mismatches and PostgreSQL index differences witho
 
 - The operational dashboard now reads academic enrolment, user, programme, subject, course, active video lesson and pending evaluation counts from the backend. Its review queue and recent admin activity show existing PostgreSQL records. The pending consultations count remains connected.
 - The admin audit viewer combines existing LMS and authentication records in a read-only paginated view. It supports source, actor, action, details and local date filters. The API does not include IP addresses or raw audit metadata. No schema migration was required.
-- Shared login-page drafts, preview and publishing are the next Stage 8 increment.
+- The Login Page CMS completes Stage 8. The existing editor previews changes and saves a private shared draft. Publish Immediately updates the content served to both public login roles. Reset Defaults loads the bundled TREDA settings into the editor for explicit publication.
+- Administrators can replace the logo and hero image with still PNG, JPEG, or WebP files up to 2 MiB each. Older browser-only edits stay in demo storage. Authentication, role selection and CAPTCHA continue to use their existing configuration.
+- Migration 0022_login_page_cms stores separate draft and published content. Admin writes use role checks, CSRF and revision checks. Draft and publication actions are recorded in LMS audit history.
+
+
+## Stage 9 course access periods
+
+- Admins can choose no expiry, a fixed closing date and time, or 1 to 3650 days from first enrolment. Existing courses retain unlimited access until configured. Policy changes apply to existing enrolments, and cancellation does not restart the access clock.
+- The course overview and learner dashboard show the deadline. Backend guards close lesson media and resources, coursework, module assessments, discussions and new consultations after expiry. Results, earned certificates, and management of existing consultations remain available.
+- A final started before the access deadline can be resumed and submitted within its original timer. New finals cannot start after expiry. An eligible completion can still issue its certificate.
+- Migration 0023_course_access adds the optional settings and was applied to the local PostgreSQL database.
+
+
+## Stage 10 academic calendar, attendance and student dashboard
+
+- In Academic LMS, select the programme, semester and cohort to schedule a class for an assigned subject. Admins can edit or cancel unmarked sessions and correct attendance after a class starts. Attendance changes are audited.
+- The connected student timetable and academic calendar show scheduled classes for the learner's current semester and cohort. The attendance page and personal dashboard show the learner's real records. Present and absent marks form the percentage denominator, while excused and unmarked sessions are excluded.
+- Migration 0024_academic_class_sessions adds class schedules and attendance tied to academic enrolments. Migration 0025_academic_calendar adds semester dates, exam timetables, holidays and dated announcements scoped by semester and cohort.
+- Student calendar events include assignment deadlines and scheduled academic quizzes from existing records. The dashboard shows semester dates, notices, and upcoming examinations. The announcement button opens real cohort notices.
+- Academic exam entries publish scheduling information. Existing quiz, result, and grading workflows keep their own rules. Journal and newsletter publishing, academic subject discussions and consultations, and faculty delegation remain separate work.
+
+- Announcement calendar dates and publication dates are now independent. New announcements are visible immediately when Publish on is blank. Migration 0026 preserves publication dates for previously scheduled announcements. The December 16 trial notice was made visible without moving its calendar date.
+
+## Academic portal follow-up
+
+- **Journals and newsletters.** The Admin Portal has a publication editor with drafts, publication and withdrawal, article text or abstracts, and validated PDF attachments. The Student Portal lists published items, filters by type or search text, and downloads PDFs through an authenticated endpoint.
+- **Subject content.** Admins can add and edit syllabus units and mind-map topics and upload past papers in their own folder. Students receive official syllabus files, past papers, and their own submission history with marks and feedback from persistent records.
+- **Academic exams and results.** The Exam Portal reads scheduled written exams from the academic calendar and links scheduled online quizzes to their existing subject assessment runner. The Exam Portal and Achievement Dashboard share the live result and faculty-remark view.
+- **Subject discussion.** The Class Portal supports student threads and replies scoped to the subject mapping and academic cohort. Admins moderate discussions from the subject in Academic LMS. Existing course discussions use the same forum controls.
+- PostgreSQL migrations `0027_publications` and `0028_subject_discussions` are applied to the local development database. The backend regression suite passed 75 tests. Both portal builds and lint passed. An isolated Chrome run verified journal publication and PDF download, syllabus unit display, the scheduled exam and quiz navigation, result persistence after reload, and discussion moderation.

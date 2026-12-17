@@ -19,8 +19,8 @@ interface Page {
   nextOffset: number | null;
 }
 
-interface Props {
-  courseId: string;
+type Props = ({ courseId: string; endpoint?: never } | { endpoint: string; courseId?: never }) & {
+  heading?: string;
   request: <T>(path: string, options?: RequestInit) => Promise<T>;
   moderator?: boolean;
 }
@@ -29,8 +29,9 @@ const button = 'rounded-lg border border-slate-600 px-3 py-2 text-sm text-slate-
 const field = 'w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm text-white';
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Unable to update the discussion. Try again.';
 
-export function CourseDiscussionForum({ courseId, request, moderator = false }: Props) {
-  const path = '/api/v1' + (moderator ? '/admin' : '') + '/courses/' + courseId + '/discussions';
+export function CourseDiscussionForum({ courseId, endpoint, heading, request, moderator = false }: Props) {
+  const path = endpoint ?? ('/api/v1' + (moderator ? '/admin' : '') + '/courses/' + courseId + '/discussions');
+  const forumHeading = heading ?? (moderator ? 'Discussion moderation' : 'Course Discussion Forum');
   const [thread, setThread] = useState<Post | null>(null);
   const [offset, setOffset] = useState(0);
   const [previousOffsets, setPreviousOffsets] = useState<number[]>([]);
@@ -99,9 +100,9 @@ export function CourseDiscussionForum({ courseId, request, moderator = false }: 
   }
 
   return (
-    <section aria-label={moderator ? 'Moderate course discussions' : 'Course discussion forum'} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-200 sm:p-6">
+    <section aria-label={forumHeading} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-200 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-white">{moderator ? 'Discussion moderation' : 'Course Discussion Forum'}</h2>
+        <h2 className="text-lg font-bold text-white">{forumHeading}</h2>
         <div className="flex flex-wrap gap-2">
           {thread && <button type="button" className={button} disabled={busy} onClick={() => navigate(null)}>All threads</button>}
           <button type="button" className={button} onClick={refresh} disabled={busy || loading}>Refresh</button>

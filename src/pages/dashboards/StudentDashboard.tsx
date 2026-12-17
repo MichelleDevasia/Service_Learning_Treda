@@ -50,9 +50,13 @@ const StudentDashboardContent: React.FC = () => {
     academicError,
     setSemester,
     activeSubject,
+    activeCategory,
     selectSubject,
+    calendarEvents,
+    calendarEntries,
   } = useStudentPortal();
 
+  const [examQuizId, setExamQuizId] = useState<string>();
   const [currentSection, setCurrentSection] = useState<StudentNavSection>(
     getInitialStudentSection,
   );
@@ -83,14 +87,18 @@ const StudentDashboardContent: React.FC = () => {
 
   // Filter subjects for current active semester (1, 2, 3, or 4)
   const semesterSubjects = subjects.filter((s) => s.semester === activeSemester);
+  const creditsBySemester: Record<number, number> = {};
+  for (const subject of subjects) creditsBySemester[subject.semester] = (creditsBySemester[subject.semester] ?? 0) + subject.credits;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0b1219] text-slate-100">
       <DashboardHeader
         role="student"
         userName={profile.name}
-        userSubtitle={`ID: ${profile.studentId} • ${profile.programmeCode || 'MSW'} ${profile.currentSemester}`}
+        userSubtitle={[profile.studentId && 'ID ' + profile.studentId, profile.programmeCode, profile.currentSemester].filter(Boolean).join(' / ')}
         avatarUrl={profile.avatarUrl}
+        announcements={calendarEvents.filter(event => event.category === 'announcement')
+          .sort((a, b) => b.date.localeCompare(a.date))}
         onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)}
       />
 
@@ -122,7 +130,10 @@ const StudentDashboardContent: React.FC = () => {
               {activeSubject ? (
                 /* Dedicated Subject View */
                 <SubjectDetailView
+                  key={activeSubject.id + ':' + activeCategory}
                   subject={activeSubject}
+                  initialCategory={activeCategory}
+                  highlightedQuizId={examQuizId}
                   onBack={() => selectSubject(null)}
                 />
               ) : (
@@ -138,6 +149,8 @@ const StudentDashboardContent: React.FC = () => {
                     activeSemester={activeSemester}
                     currentSemesterNumber={currentSemesterNumber}
                     semesters={enrolmentSemesters}
+                    dates={calendarEntries}
+                    creditsBySemester={creditsBySemester}
                     onSelectSemester={setSemester}
                   />
 
@@ -202,7 +215,11 @@ const StudentDashboardContent: React.FC = () => {
           )}
 
           {/* SECTION 2: EXAM PORTAL */}
-          {currentSection === 'exam-portal' && <ExamPortalView />}
+          {currentSection === 'exam-portal' && <ExamPortalView openQuiz={(subjectId, quizId) => {
+            setExamQuizId(quizId);
+            selectSubject(subjectId, 'quizzes');
+            navigateSection('class-portal');
+          }} />}
 
           {/* SECTION 3: ADDITIONAL CERTIFICATION PORTAL (Reuses exact Course System) */}
           {currentSection === 'certification' && (

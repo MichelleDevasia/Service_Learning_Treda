@@ -52,7 +52,7 @@ export interface AcademicSubject {
 export interface SubjectResource {
   id: string;
   subjectId: string;
-  folderType: 'videos' | 'assignments' | 'resources' | 'syllabus' | 'submissions';
+  folderType: 'videos' | 'assignments' | 'resources' | 'syllabus' | 'submissions' | 'pyq';
   title: string;
   description: string;
   url: string;

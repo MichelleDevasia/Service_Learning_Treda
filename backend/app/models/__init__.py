@@ -1,3 +1,6 @@
+from app.models.academic_calendar import AcademicCalendarEntry
+from app.models.class_session import ClassAttendance, ClassSession
+from app.models.login_page import LoginPageCMS
 from app.db.session import Base
 from app.models.academic import (
     AcademicProgramme,
@@ -10,6 +13,7 @@ from app.models.academic import (
     SubjectChapter,
 )
 from app.models.audit import LmsAuditLog
+from app.models.publication import Publication
 from app.models.assessment import (
     AssessmentAssignment,
     AssessmentQuiz,
@@ -65,6 +69,10 @@ from app.models.user import (
 
 __all__ = [
     "Base",
+    "AcademicCalendarEntry",
+    "ClassAttendance",
+    "ClassSession",
+    "LoginPageCMS",
     "CourseBooking",
     "CourseCertificate",
     "FinalAttempt",
@@ -101,6 +109,7 @@ __all__ = [
     "CourseFeedbackAnswer",
     "FinalExaminationResult",
     "ExamResultTeacherRemark",
+    "Publication",
     "CourseCategory",
     "Course",
     "CourseInstructor",

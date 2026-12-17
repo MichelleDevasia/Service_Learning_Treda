@@ -214,7 +214,7 @@ class LearningMaterialCreate(BaseModel):
     durationSeconds: Optional[int] = Field(default=None, ge=0)
     fileType: Optional[str] = Field(default=None, max_length=30)
     fileSize: Optional[str] = Field(default=None, max_length=50)
-    folder: Optional[Literal["videos", "assignments", "resources", "syllabus", "submissions"]] = None
+    folder: Optional[Literal["videos", "assignments", "resources", "syllabus", "submissions", "pyq"]] = None
     languageCode: str = Field(default="en", min_length=2, max_length=16)
     keyTakeaways: Optional[list[str]] = None
     metadataJson: Optional[dict[str, Any]] = None

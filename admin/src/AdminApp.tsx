@@ -8,6 +8,7 @@ import { AdminLayout } from './components/layout/AdminLayout';
 import type { AdminSection } from './components/layout/AdminSidebar';
 import { AdminDashboardOverview } from './pages/AdminDashboardOverview';
 import { LoginPageCMS } from './pages/cms/LoginPageCMS';
+import { PublicationsCMS } from './pages/cms/PublicationsCMS';
 import { AcademicProgramsCMS } from './pages/lms/AcademicProgramsCMS';
 import { CourseManagerCMS } from './pages/lms/CourseManagerCMS';
 import { CourseFeedbackCMS } from './pages/lms/CourseFeedbackCMS';
@@ -97,6 +98,7 @@ export const AdminApp: React.FC = () => {
         <AdminDashboardOverview onNavigate={setCurrentSection} dashboard={dashboard} />
       )}
       {currentSection === 'cms-login' && <LoginPageCMS />}
+      {currentSection === 'publications' && <PublicationsCMS />}
       {currentSection === 'academic-lms' && <AcademicProgramsCMS />}
       {currentSection === 'courses-lms' && <CourseManagerCMS />}
       {currentSection === 'course-feedback' && <CourseFeedbackCMS />}

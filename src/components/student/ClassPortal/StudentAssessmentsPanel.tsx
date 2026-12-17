@@ -26,6 +26,7 @@ import type {
   StudentQuizResult,
   SubmissionFormat,
 } from '../../../types/assessment';
+import { downloadAuthenticatedFile } from '../../../services/browserDownload';
 import { authService } from '../../../services/authService';
 import { STUDENT_QUIZZES } from '../../../data/studentData';
 import { QuizRunner } from '../ExamPortal/QuizRunner';
@@ -39,6 +40,9 @@ import {
 
 interface StudentAssessmentsPanelProps {
   subject: Subject;
+  initialTab?: 'assignments' | 'quizzes';
+  submissionsOnly?: boolean;
+  highlightedQuizId?: string;
 }
 
 const FORMAT_LABELS: Record<SubmissionFormat, string> = {
@@ -76,12 +80,16 @@ function stripDangerousHtml(html: string): string {
 
 export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = ({
   subject,
+  initialTab = 'assignments',
+  submissionsOnly = false,
+  highlightedQuizId,
 }) => {
   const useBackend = authService.isBackendConfigured();
+  const [downloadError, setDownloadError] = useState('');
   const currentUser = authService.getCurrentUser();
   const { quizSubmissions } = useStudentPortal();
   const [activeInteractiveQuiz, setActiveInteractiveQuiz] = useState<QuizItem | null>(null);
-  const [innerTab, setInnerTab] = useState<'assignments' | 'quizzes'>('assignments');
+  const [innerTab, setInnerTab] = useState<'assignments' | 'quizzes'>(initialTab);
   const [demoState, setDemoState] = useState<AssessmentDemoState>(() =>
     useBackend
       ? {
@@ -468,7 +476,9 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
         </div>
       )}
 
-      {/* Two Distinct Tabs: Assignments | Quizzes */}
+      {downloadError && <p role="alert" className="text-rose-300">{downloadError}</p>}
+      {submissionsOnly && <h2 className="text-lg font-bold text-white">Submitted documents and responses</h2>}
+      {!submissionsOnly && (
       <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800 w-fit">
         <button
           type="button"
@@ -499,11 +509,16 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
         </button>
       </div>
 
+      )}
       {/* ASSIGNMENTS TAB */}
       {innerTab === 'assignments' && (
         <div className="space-y-3">
+          {submissionsOnly && !loading && !backendError && !demoState.submissions.length && (
+            <p className="text-sm text-slate-400">You have not submitted work for this subject yet.</p>
+          )}
           {visibleAssignments.map((asg) => {
             const sub = getStudentSubmissionFor(asg.id);
+            if (submissionsOnly && !sub) return null;
             const isUpcoming = asg.status === 'scheduled';
             const isClosed = asg.status === 'closed';
             const statusLabel = sub
@@ -541,6 +556,18 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                     </span>
                   </div>
                   <p className="text-xs text-slate-400">{asg.description}</p>
+                  {submissionsOnly && sub && (
+                    <div className="space-y-2 text-sm text-slate-300">
+                      <p>Submitted {formatDateTime(sub.submittedAt)} / {sub.referenceCode}</p>
+                      {sub.feedback && <p className="whitespace-pre-wrap">Feedback: {sub.feedback}</p>}
+                      {sub.textContent && <details><summary>View submitted response</summary><p className="whitespace-pre-wrap break-words">{sub.textContent}</p></details>}
+                      {sub.fileName && <button type="button" className="text-emerald-300 underline" onClick={() => {
+                        setDownloadError('');
+                        void downloadAuthenticatedFile('/api/v1/student/assessments/submissions/' + sub.id + '/download', sub.fileName!)
+                          .catch((err: Error) => setDownloadError(err.message));
+                      }}>Download {sub.fileName}</button>}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-1">
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5 text-amber-400" />
@@ -646,7 +673,9 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
             return (
               <div
                 key={quiz.id}
-                className="p-5 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                aria-current={quiz.id === highlightedQuizId ? 'true' : undefined}
+                className={'p-5 rounded-2xl bg-slate-900 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ' +
+                  (quiz.id === highlightedQuizId ? 'border-emerald-500' : 'border-slate-800')}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2 flex-wrap">

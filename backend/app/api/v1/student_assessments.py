@@ -1,4 +1,5 @@
 from typing import Optional, Tuple
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_role, require_role_csrf
 from app.db.session import get_db
-from app.models.assessment import AssessmentAssignment, QuestionBank, QuestionBankQuestion
+from app.models.assessment import AssessmentAssignment, AssignmentSubmission, QuestionBank, QuestionBankQuestion
 from app.models.user import User, UserSession
 from app.schemas.assessment import (
     AssignmentSubmissionResponse,
@@ -87,6 +88,29 @@ def student_download_assignment_attachment(
         filename=row.attachment_name or "assignment-attachment",
         media_type=row.attachment_mime_type or "application/octet-stream",
     )
+
+
+@router.get("/submissions/{submission_id}/download")
+def student_download_submission(
+    submission_id: UUID,
+    session_and_user: Tuple[UserSession, User] = Depends(require_role("student")),
+    db: Session = Depends(get_db),
+):
+    _, student = session_and_user
+    submission = db.scalar(select(AssignmentSubmission).join(AssessmentAssignment).where(
+        AssignmentSubmission.id == submission_id,
+        AssignmentSubmission.student_id == student.id,
+        AssessmentAssignment.scope == "academic",
+    ))
+    if submission is None or not submission.storage_key:
+        raise HTTPException(404, "Submission file not found.")
+    try:
+        path = get_storage_provider().resolve_local_path(storage_key=submission.storage_key)
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(404, "Submission file not found in storage.") from exc
+    return FileResponse(path, filename=submission.file_name or "submission-file",
+                        media_type=submission.mime_type or "application/octet-stream",
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @router.get("/subjects/{subject_id}/quizzes", response_model=list[StudentQuizResponse])
