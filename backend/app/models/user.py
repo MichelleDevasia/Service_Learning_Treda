@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
     Boolean,
+    JSON,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
@@ -87,6 +89,7 @@ class StudentProfile(Base):
     academic_year: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     current_semester: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     date_of_birth: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    address: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     enrolled_details: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="student_profile")
@@ -116,10 +119,12 @@ class AdminProfile(Base):
     """Administrative role and permission metadata."""
 
     __tablename__ = "admin_profiles"
+    __table_args__ = (CheckConstraint("NOT (is_super_admin AND is_faculty)", name="ck_faculty_not_super"),)
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
+    is_faculty: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     is_super_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     title: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     department: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
@@ -130,6 +135,17 @@ class AdminProfile(Base):
     user: Mapped["User"] = relationship(
         back_populates="admin_profile", foreign_keys=[user_id]
     )
+
+
+class FacultyGrant(Base):
+    __tablename__ = "faculty_grants"
+    __table_args__ = (UniqueConstraint("faculty_id", "mapping_id", "academic_year_id", name="uq_faculty_class"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    faculty_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("admin_profiles.user_id", ondelete="CASCADE"))
+    mapping_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("programme_semester_subjects.id", ondelete="CASCADE"))
+    academic_year_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("academic_years.id", ondelete="CASCADE"))
+    permissions: Mapped[list[str]] = mapped_column(JSON)
 
 
 class UserSession(Base):
@@ -163,6 +179,7 @@ class AuthToken(Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
     # 'email_verification' | 'password_reset' | 'account_activation' | 'admin_invite'
+    pending_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     token_type: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
     token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

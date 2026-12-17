@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import type { UserProfile } from '../types/auth';
 import type {
   Course,
   CourseProgress,
@@ -10,6 +11,14 @@ import type {
 } from '../types/course';
 import { DEMO_COURSES, INITIAL_DISCUSSION_THREADS } from '../data/coursesData';
 import { authService } from '../services/authService';
+
+function profileFields(user: UserProfile): UserProfileData {
+  return {
+    name: user.name, email: user.email, phone: user.phone ?? '',
+    dateOfBirth: user.dateOfBirth ?? '', address: user.address ?? '',
+    qualification: user.qualification ?? '',
+  };
+}
 
 interface UserProfileData {
   name: string;
@@ -115,6 +124,7 @@ interface CourseLearningContextType {
   addDiscussionReply: (threadId: string, content: string) => void;
   upvoteDiscussion: (threadId: string) => void;
   bookTrainerSession: (trainerId: string, trainerName: string, date: string, timeSlot: string, notes: string) => SessionBooking;
+  acceptSavedProfile: (profile: UserProfile) => void;
   updateUserProfile: (profile: Partial<UserProfileData>) => void;
   setActiveCourse: (courseId: string | null, moduleId?: string | null, videoId?: string | null) => void;
   generateCertificateForCourse: (courseId: string) => Certificate | null;
@@ -236,7 +246,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     );
     setCertificates(useBackend ? [] : readScoped('certificates', []));
     setUserProfile(
-      readScoped('user_profile', {
+      useBackend && currentUser ? profileFields(currentUser) : readScoped('user_profile', {
         name: currentUser?.name || (useBackend ? 'Learner' : 'Anita Sharma'),
         email: currentUser?.email || '',
         phone: currentUser?.phone || '',
@@ -547,8 +557,8 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
   }, [certificates, userScopeKey, useBackend]);
 
   useEffect(() => {
-    localStorage.setItem(`${userScopeKey}user_profile`, JSON.stringify(userProfile));
-  }, [userProfile, userScopeKey]);
+    if (!useBackend) localStorage.setItem(`${userScopeKey}user_profile`, JSON.stringify(userProfile));
+  }, [userProfile, userScopeKey, useBackend]);
 
   const loadLessonDetail = async (courseId: string, lessonId: string): Promise<LearnerLessonDetail> => {
     if (!useBackend) {
@@ -1013,6 +1023,11 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
         addDiscussionReply,
         upvoteDiscussion,
         bookTrainerSession,
+        acceptSavedProfile: (profile) => {
+          if (profile.id !== currentUserId) return;
+          authService.acceptSavedProfile(profile);
+          setUserProfile(profileFields(profile));
+        },
         updateUserProfile,
         setActiveCourse,
         generateCertificateForCourse,

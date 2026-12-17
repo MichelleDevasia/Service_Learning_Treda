@@ -4,6 +4,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 
 class UserProfileResponse(BaseModel):
+    isFaculty: bool = False
     id: str
     name: str
     email: EmailStr
@@ -125,6 +126,7 @@ class SessionInfoResponse(BaseModel):
 # ==================== ADMIN USER MANAGEMENT SCHEMAS ====================
 
 class AdminUserListItem(BaseModel):
+    isFaculty: bool = False
     id: str
     fullName: str
     email: EmailStr
@@ -160,6 +162,7 @@ class CreateStudentRequest(BaseModel):
 
 
 class InviteAdminRequest(BaseModel):
+    isFaculty: bool = False
     fullName: str = Field(min_length=2, max_length=200)
     email: EmailStr
     username: str = Field(min_length=3, max_length=100, pattern=r"^[a-zA-Z0-9_.-]+$")

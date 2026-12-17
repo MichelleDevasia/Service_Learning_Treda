@@ -395,7 +395,9 @@ def verify_email(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    user = verify_email_token(db, raw_token=payload.token, ip_address=get_client_ip(request))
+    user, changed = verify_email_token(db, raw_token=payload.token, ip_address=get_client_ip(request))
+    if changed:
+        return AuthSuccessResponse(message="New email verified. Your email address has been updated.")
     return AuthSuccessResponse(
         success=True,
         message="Email verified successfully. You may now sign in.",

@@ -443,6 +443,10 @@ class AuthService {
     return API_BASE_URL || IS_PRODUCTION ? null : sessionStorage.getItem(SESSION_TOKEN_KEY);
   }
 
+  acceptSavedProfile(profile: UserProfile): void {
+    if (inMemoryUser?.id === profile.id) inMemoryUser = profile;
+  }
+
   getCurrentUser(): UserProfile | null {
     if (API_BASE_URL || IS_PRODUCTION) {
       return inMemoryUser;

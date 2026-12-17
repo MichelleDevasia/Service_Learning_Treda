@@ -1,3 +1,4 @@
+import { ProfileEditor } from '../../common/ProfileEditor';
 import { courseAccessLabel } from '../../../services/courseAccess';
 import { LiveCertificateGallery } from './LiveCertificateGallery';
 import React, { useState } from 'react';
@@ -26,7 +27,7 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
   const useBackend = authService.isBackendConfigured();
   const {
     userProfile,
-    updateUserProfile,
+    updateUserProfile, acceptSavedProfile,
     courses,
     enrolledCourseIds,
     cancelEnrolment,
@@ -387,7 +388,10 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
       )}
 
       {/* Edit Profile Modal */}
-      {isEditingProfile && (
+      {isEditingProfile && useBackend && (
+        <ProfileEditor client={authService} onSaved={acceptSavedProfile} onClose={() => setIsEditingProfile(false)} />
+      )}
+      {isEditingProfile && !useBackend && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
           <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-800 p-6 text-left shadow-2xl relative space-y-4">
             <button
