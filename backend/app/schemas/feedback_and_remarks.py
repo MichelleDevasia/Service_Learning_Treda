@@ -160,6 +160,7 @@ class AdminFeedbackAnalyticsResponse(BaseModel):
 
 # PART B: Teacher Remarks under Final Examination Results
 class FinalExamResultCreate(BaseModel):
+    released: bool = True
     examName: str = Field(min_length=2, max_length=255)
     subjectCode: str = Field(min_length=1, max_length=50)
     subjectName: str = Field(min_length=2, max_length=255)
@@ -198,6 +199,8 @@ class TeacherRemarkResponse(BaseModel):
 
 
 class FinalExamResultResponse(BaseModel):
+    released: bool
+    registrationId: Optional[str] = None
     id: str
     examName: str
     subjectCode: str

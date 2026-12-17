@@ -336,10 +336,10 @@ def admin_list_final_exam_results(
 @router.post("/final-results", response_model=FinalExamResultResponse, status_code=status.HTTP_201_CREATED)
 def admin_create_final_exam_result(
     payload: FinalExamResultCreate,
-    _: Tuple[UserSession, User] = Depends(require_admin_csrf),
+    session: Tuple[UserSession, User] = Depends(require_admin_csrf),
     db: Session = Depends(get_db),
 ):
-    return create_admin_final_result(db, payload)
+    return create_admin_final_result(db, payload, session[1])
 
 
 @router.put("/final-results/{result_id}/remark", response_model=FinalExamResultResponse)

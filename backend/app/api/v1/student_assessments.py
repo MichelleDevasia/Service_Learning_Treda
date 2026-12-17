@@ -24,7 +24,7 @@ from app.services.assessment_service import (
     _get_student_active_enrolment,
     _parse_uuid,
     _verify_subject_in_student_enrolment,
-    generate_student_quiz,
+    generate_student_quiz, limited_quiz_bank,
     list_student_quiz_attempts,
     list_student_subject_assignments,
     list_student_subject_quizzes,
@@ -145,6 +145,8 @@ def student_list_subject_question_banks(
     ).all()
     results = []
     for b in banks:
+        if limited_quiz_bank(db, b.id):
+            continue
         if b.programme_id and b.programme_id != enrolment.programme_id:
             continue
         if b.semester_id and b.semester_id != enrolment.current_semester_id:

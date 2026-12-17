@@ -10,7 +10,11 @@ from test_stage4_module_assessments import stage4
 
 @pytest.mark.parametrize("role", ["student", "user"])
 def test_final_to_certificate(stage4, client, db_session, role):
-    admin, base, _, assignment_id, quiz_id, _ = stage4
+    admin, base, listing, assignment_id, quiz_id, quiz_spec = stage4
+    optional = client.post("/api/v1/admin/assessments/quizzes", headers=admin,
+                           json={**quiz_spec, "title": "Optional practice", "isRequired": False})
+    assert optional.is_success, optional.text
+    optional_id = optional.json()["id"]
     path = base + "/final-assessments"
     admin_path = path.replace("/courses/", "/admin/courses/")
     certificate_path = base + "/certificate"
@@ -38,7 +42,16 @@ def test_final_to_certificate(stage4, client, db_session, role):
     assert client.get(path).status_code == 403
     assert client.get(admin_path).status_code == 403
     assert client.post(base + "/enrol", headers=headers).is_success
+    quizzes = client.get(base + listing).json()["quizzes"]
+    assert next(q for q in quizzes if q["id"] == optional_id)["isRequired"] is False
+    # Leave practice untouched for the student and fail it for the community learner.
+    if role == "user":
+        practice = client.post(f"{base}/quizzes/{optional_id}/generate", headers=headers).json()
+        failed = client.post(f"{base}/attempts/{practice['attemptId']}/submit", headers=headers,
+                             json={"answers": {}})
+        assert failed.json()["passed"] is False
     before = client.get(path).json()
+    assert all("Optional practice" not in item for item in before["pending"])
     assert any("submit Upload work" in item for item in before["pending"])
     assert any("pass Module test" in item for item in before["pending"])
     assert client.post(f"{path}/{finals[0]}/start", headers=headers).status_code == 403
@@ -48,10 +61,13 @@ def test_final_to_certificate(stage4, client, db_session, role):
     work = client.post(f"{base}/assignments/{assignment_id}/submit", headers=headers,
                        data={"submissionType": "text", "textContent": "Assignment work"})
     assert work.is_success, work.text
+    assert client.post(f"{path}/{finals[0]}/start", headers=headers).status_code == 403
     quiz = client.post(f"{base}/quizzes/{quiz_id}/generate", headers=headers).json()
     answers = {q["questionId"]: next(o["key"] for o in q["options"] if o["text"] == "Right") for q in quiz["questions"]}
     graded = client.post(f"{base}/attempts/{quiz['attemptId']}/submit", headers=headers, json={"answers": answers})
     assert graded.json()["passed"]
+    assert client.get(base + "/progress").json()["isCompleted"]
+    assert client.get(path).json()["courseworkPending"] == []
 
     start = f"{path}/{finals[0]}/start"
     assert client.post(start).status_code == 403
@@ -96,7 +112,7 @@ def test_final_to_certificate(stage4, client, db_session, role):
     assert client.post(incident_url, headers=other, json=incident).status_code == 404
     assert client.get("/api/v1/certificates").json() == []
     client.cookies.clear()
-    assert client.get(f"/api/v1/certificates/{cert['id']}/verify").json() == cert
+    assert client.get(f"/api/v1/certificates/{cert['id']}/verify").json() == {k: v for k, v in cert.items() if k != "learnerName"}
     assert client.get(f"/api/v1/certificates/{uuid4()}/verify").status_code == 404
 
     from test_stage3d_course_completion_and_analytics import _seed_admin_login
@@ -108,7 +124,7 @@ def test_final_to_certificate(stage4, client, db_session, role):
     assert client.get(used + "/attempts").json()["items"]
     archived = next(row for row in client.get(admin_path).json() if row["id"] == finals[0])
     assert archived["hasAttempts"] and not archived["published"]
-    assert client.get(f"/api/v1/certificates/{cert['id']}/verify").json() == cert
+    assert client.get(f"/api/v1/certificates/{cert['id']}/verify").json() == {k: v for k, v in cert.items() if k != "learnerName"}
 
 
 @pytest.mark.parametrize("extension", ["txt", "pdf"])

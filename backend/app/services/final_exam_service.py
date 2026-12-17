@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.models.assessment import AssessmentAssignment, AssessmentQuiz, AssignmentSubmission, QuizAttempt
 from app.models.course import Course
 from app.models.final_exam import CourseCertificate, FinalAttempt, FinalExam
+from app.services.certificate_design import personalize
 from app.services.academic_service import log_lms_audit
 from app.services.module_assessment_service import attempts_for, course_rows, utc
 from app.services.progress_service import evaluate_and_sync_course_progress
@@ -71,6 +72,8 @@ def pending_coursework(db, course_id, user_id):
             if not submitted:
                 pending.append(f"{module.title}: submit {assignment.title}")
         for quiz in course_rows(db, AssessmentQuiz, course_id, module_id):
+            if not quiz.is_required:
+                continue
             if not any(a.status == "submitted" and a.passed for a in attempts_for(db, user_id, quiz.id)):
                 pending.append(f"{module.title}: pass {quiz.title}")
     return pending
@@ -102,6 +105,7 @@ def issue_if_eligible(db, course, user):
                              learner_name=user.full_name, course_title=course.title)
     db.add(cert)
     db.flush()
+    personalize(db, cert)
     log_lms_audit(
         db, actor=user, action="COURSE_CERTIFICATE_ISSUED", entity_type="course_certificate",
         entity_id=cert.id, details="Issued course certificate after eligibility checks.",

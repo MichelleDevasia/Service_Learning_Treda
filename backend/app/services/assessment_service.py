@@ -909,7 +909,7 @@ def review_admin_submission(
     if not sub:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Submission not found.")
     assignment = db.get(AssessmentAssignment, sub.assignment_id)
-    if assignment.scope == "course":
+    if assignment.scope == "course" or (admin_user.admin_profile and admin_user.admin_profile.is_faculty):
         if payload.marks is not None and payload.marks > assignment.max_marks:
             raise HTTPException(400, "Marks exceed the maximum for this assignment.")
         if payload.status == "evaluated" and payload.marks is None:
@@ -1117,6 +1117,9 @@ async def submit_student_assignment(
     )
     if existing:
         old_key = existing.storage_key
+        if enrolment:
+            existing.academic_year_id = enrolment.academic_year_id
+            existing.semester_id = enrolment.current_semester_id
         existing.previous_submission_at = existing.submitted_at
         existing.submission_type = submission_type
         existing.text_content = text_content.strip() if text_content else None
@@ -1139,6 +1142,8 @@ async def submit_student_assignment(
     sub = AssignmentSubmission(
         reference_code=f"SUB-{uuid.uuid4().hex[:8].upper()}",
         assignment_id=asg.id,
+        academic_year_id=enrolment.academic_year_id if enrolment else None,
+        semester_id=enrolment.current_semester_id if enrolment else None,
         student_id=student.id,
         submission_type=submission_type,
         text_content=text_content.strip() if text_content else None,
@@ -1202,6 +1207,13 @@ def list_student_subject_quizzes(
     return results
 
 
+def limited_quiz_bank(db, bank_id):
+    return db.scalar(select(AssessmentQuiz.id).where(
+        AssessmentQuiz.scope == "academic", AssessmentQuiz.question_bank_id == bank_id,
+        AssessmentQuiz.max_attempts.is_not(None), AssessmentQuiz.status != "archived",
+    ).limit(1)) is not None
+
+
 def generate_student_quiz(
     db: Session,
     *,
@@ -1222,17 +1234,11 @@ def generate_student_quiz(
 
     if quiz_id:
         qid = _parse_uuid(quiz_id, "quiz")
-        quiz = db.get(AssessmentQuiz, qid)
+        quiz = db.get(AssessmentQuiz, qid, with_for_update=True)
         if not quiz or quiz.status in ("draft", "archived"):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quiz not found.")
         if course_id:
             modules.require_activity(db, student, course_id, quiz)
-            history = modules.attempts_for(db, student.id, quiz.id)
-            latest = history[0] if history else None
-            if latest and latest.status == "in_progress" and _as_utc(latest.expires_at) > utc_now():
-                return modules.resume_attempt(quiz, latest)
-            if quiz.max_attempts and len(history) >= quiz.max_attempts:
-                raise HTTPException(409, "No quiz attempts remaining.")
         elif quiz.scope != "academic":
             raise HTTPException(404, "Quiz not found.")
         if enrolment and quiz.programme_id and quiz.programme_id != enrolment.programme_id:
@@ -1254,8 +1260,16 @@ def generate_student_quiz(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Quiz is not currently available (status: {availability}).",
             )
+        history = modules.attempts_for(db, student.id, quiz.id)
+        latest = history[0] if history else None
+        if (latest and latest.status == "in_progress"
+                and (not latest.expires_at or _as_utc(latest.expires_at) > utc_now())
+                and all("public" in item for item in latest.presented_questions)):
+            return modules.resume_attempt(quiz, latest)
+        if quiz.max_attempts and len(history) >= quiz.max_attempts:
+            raise HTTPException(409, "No quiz attempts remaining.")
         bank = db.get(QuestionBank, quiz.question_bank_id)
-        desired_count = question_count or quiz.questions_to_present or 10
+        desired_count = quiz.questions_to_present or 10
         quiz_title = quiz.title
     elif question_bank_id:
         bid = _parse_uuid(question_bank_id, "question bank")
@@ -1269,6 +1283,8 @@ def generate_student_quiz(
             )
         if bank.subject_id:
             _verify_subject_in_student_enrolment(db, enrolment, bank.subject_id)
+        if limited_quiz_bank(db, bank.id):
+            raise HTTPException(403, "This bank is reserved for a limited-attempt quiz.")
         quiz_title = bank.title
     else:
         raise HTTPException(
@@ -1325,8 +1341,8 @@ def generate_student_quiz(
         or 0
     )
 
-    if course_id:
-        prev_attempts = len(history)
+    if quiz:
+        prev_attempts = max((a.attempt_number for a in history), default=0)
     presented_storage: list[dict] = []
     client_questions: list[StudentQuizQuestion] = []
 
@@ -1358,7 +1374,7 @@ def generate_student_quiz(
             )
         )
 
-        if course_id:
+        if quiz:
             # Freeze both display and grading data across question-bank edits.
             presented_storage[-1].update(
                 public=client_questions[-1].model_dump(), correctIndex=q.correct_option_index,
@@ -1375,8 +1391,9 @@ def generate_student_quiz(
         if time_limit_minutes is not None
         else None
     )
-    if course_id and quiz.closing_at:
-        expires_at = min(expires_at, _as_utc(quiz.closing_at))
+    if quiz and quiz.closing_at:
+        closing = _as_utc(quiz.closing_at)
+        expires_at = min(expires_at, closing) if expires_at else closing
     passing_percentage = int(quiz.passing_percentage) if quiz else 60
 
     attempt = QuizAttempt(
@@ -1390,7 +1407,7 @@ def generate_student_quiz(
         selected_question_ids=[str(q.id) for q in selected],
         presented_questions=presented_storage,
         total_questions=len(selected),
-        max_score=quiz.max_marks if course_id else len(selected),
+        max_score=quiz.max_marks if quiz else len(selected),
         passing_percentage=passing_percentage,
         passed=None,
         time_limit_minutes=time_limit_minutes,
@@ -1441,6 +1458,12 @@ def submit_student_quiz_attempt(
         modules.require_activity(db, student, course_id, target_quiz)
     elif target_quiz and target_quiz.scope == "course":
         raise HTTPException(404, "Quiz attempt not found.")
+    if target_quiz and not course_id:
+        enrolment = _get_student_active_enrolment(db, student.id)
+        if (attempt.programme_id != enrolment.programme_id or attempt.semester_id != enrolment.current_semester_id
+                or target_quiz.status not in ("scheduled", "published")
+                or (target_quiz.closing_at and _as_utc(target_quiz.closing_at) <= utc_now())):
+            raise HTTPException(403, "Quiz no longer available for this enrolment.")
     if attempt.status == "submitted":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1498,7 +1521,7 @@ def submit_student_quiz_attempt(
             incorrect_count += 1
 
     total = len(presented)
-    max_score = attempt.max_score if course_id else total
+    max_score = attempt.max_score if attempt.quiz_id else total
     score = round(correct_count * max_score / total) if total else 0
     percentage = round(correct_count * 100.0 / total, 2) if total else 0.0
     passed = percentage >= float(attempt.passing_percentage)
@@ -1525,7 +1548,7 @@ def submit_student_quiz_attempt(
     return StudentQuizResultResponse(
         attemptId=str(attempt.id),
         attemptNumber=attempt.attempt_number,
-        quizTitle=title,
+        quizTitle=title, quizId=str(attempt.quiz_id) if attempt.quiz_id else None,
         totalQuestions=attempt.total_questions,
         correctCount=attempt.correct_count,
         incorrectCount=attempt.incorrect_count,
@@ -1560,7 +1583,7 @@ def list_student_quiz_attempts(db: Session, student: User) -> list[StudentQuizRe
             StudentQuizResultResponse(
                 attemptId=str(att.id),
                 attemptNumber=att.attempt_number,
-                quizTitle=title,
+                quizTitle=title, quizId=str(att.quiz_id) if att.quiz_id else None,
                 totalQuestions=att.total_questions,
                 correctCount=att.correct_count,
                 incorrectCount=att.incorrect_count,
@@ -1571,7 +1594,7 @@ def list_student_quiz_attempts(db: Session, student: User) -> list[StudentQuizRe
                 passingPercentage=att.passing_percentage,
                 passed=att.passed,
                 timeLimitMinutes=att.time_limit_minutes,
-                expiresAt=att.expires_at,
+                expiresAt=_as_utc(att.expires_at),
                 status=att.status,  # type: ignore[arg-type]
                 createdAt=att.created_at,
                 submittedAt=att.submitted_at,

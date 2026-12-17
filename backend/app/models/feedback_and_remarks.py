@@ -126,6 +126,8 @@ class FinalExaminationResult(Base):
     __tablename__ = "final_examination_results"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    registration_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("exam_registrations.id"), unique=True)
+    released: Mapped[bool] = mapped_column(Boolean, default=True)
     exam_name: Mapped[str] = mapped_column(String(255), nullable=False)
     subject_code: Mapped[str] = mapped_column(String(50), nullable=False)
     subject_name: Mapped[str] = mapped_column(String(255), nullable=False)

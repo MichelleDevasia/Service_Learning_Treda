@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import utc_now
+from app.services.academic_service import log_lms_audit
 from app.models.course import Course, CourseEnrolment, CourseModule
 from app.models.feedback_and_remarks import (
     CourseFeedbackAnswer,
@@ -647,6 +648,7 @@ def _exam_result_to_response(
         remark_resp = _remark_to_response(db, row.remark)
     return FinalExamResultResponse(
         id=str(row.id),
+        released=row.released, registrationId=str(row.registration_id) if row.registration_id else None,
         examName=row.exam_name,
         subjectCode=row.subject_code,
         subjectName=row.subject_name,
@@ -675,14 +677,17 @@ def list_admin_final_results(db: Session) -> list[FinalExamResultResponse]:
 
 
 def create_admin_final_result(
-    db: Session, payload: FinalExamResultCreate
+    db: Session, payload: FinalExamResultCreate, actor: User
 ) -> FinalExamResultResponse:
     sid = _parse_uuid(payload.studentId, "student")
     assert sid is not None
     stu = db.get(User, sid)
-    if not stu:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
+    if not stu or stu.role != "student":
+        raise HTTPException(status_code=404, detail="Student not found.")
+    if payload.marksObtained > payload.maxMarks:
+        raise HTTPException(422, "Marks exceed the maximum.")
     row = FinalExaminationResult(
+        released=payload.released,
         exam_name=payload.examName.strip(),
         subject_code=payload.subjectCode.strip(),
         subject_name=payload.subjectName.strip(),
@@ -696,6 +701,10 @@ def create_admin_final_result(
         evaluated_date=payload.evaluatedDate or utc_now().strftime("%d %b %Y"),
     )
     db.add(row)
+    db.flush()
+    log_lms_audit(db, actor=actor, entity_type=row.__tablename__, entity_id=row.id,
+                  action="RESULT_RELEASED" if row.released else "RESULT_DRAFTED",
+                  details=row.exam_name, metadata_json={"marks": row.marks_obtained, "maximum": row.max_marks})
     db.commit()
     db.refresh(row)
     return _exam_result_to_response(db, row, include_draft_remark=True)
@@ -745,7 +754,7 @@ def list_student_final_results(db: Session, student: User) -> list[FinalExamResu
     rows = db.scalars(
         select(FinalExaminationResult)
         .options(selectinload(FinalExaminationResult.remark))
-        .where(FinalExaminationResult.student_id == student.id)
+        .where(FinalExaminationResult.student_id == student.id, FinalExaminationResult.released.is_(True))
         .order_by(FinalExaminationResult.created_at.desc())
     ).all()
     # Draft remarks are strictly excluded (include_draft_remark=False)

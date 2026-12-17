@@ -747,9 +747,10 @@ export const AssessmentManagerCMS: React.FC = () => {
           title: editingQuiz.title.trim(),
           instructions: editingQuiz.instructions?.trim() || undefined,
           scope: editingQuiz.scope || 'academic',
+          maxAttempts: editingQuiz.maxAttempts ?? null,
           ...(editingQuiz.scope === 'course' && {
             courseId: editingQuiz.courseId, moduleId: editingQuiz.moduleId, isRequired: !!editingQuiz.isRequired,
-            maxAttempts: editingQuiz.maxAttempts ?? null, threeQuestionMode: !!editingQuiz.threeQuestionMode,
+            threeQuestionMode: !!editingQuiz.threeQuestionMode,
           }),
           programmeId:
             editingQuiz.scope === 'academic'
@@ -3084,14 +3085,17 @@ export const AssessmentManagerCMS: React.FC = () => {
                   />
                 </div>
 
-                {useBackend && editingQuiz.scope === 'course' ? (
-                  <>
-                    <ModuleTarget value={editingQuiz} change={patch => setEditingQuiz({...editingQuiz, ...patch})} />
+                {useBackend && (
                     <label className="text-xs font-semibold text-slate-700">Attempt limit (blank for unlimited)
                       <input type="number" min={1} max={1000} value={editingQuiz.maxAttempts ?? ''}
                         onChange={e => setEditingQuiz({...editingQuiz, maxAttempts: Number(e.target.value) || undefined})}
                         className="mt-1 block w-full rounded-xl border border-slate-200 p-2 text-sm" />
                     </label>
+                )}
+                {useBackend && editingQuiz.scope === 'course' ? (
+                  <>
+                    <ModuleTarget value={editingQuiz} change={patch => setEditingQuiz({...editingQuiz, ...patch})} />
+
                     <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
                       <input type="checkbox" checked={!!editingQuiz.threeQuestionMode}
                         onChange={e => setEditingQuiz({...editingQuiz, threeQuestionMode: e.target.checked,

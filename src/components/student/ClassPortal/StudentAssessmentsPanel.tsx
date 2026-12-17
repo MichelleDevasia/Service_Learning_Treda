@@ -130,6 +130,13 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
   const [attemptAnswers, setAttemptAnswers] = useState<Record<string, string>>({});
   const [attemptResult, setAttemptResult] = useState<StudentQuizResult | null>(null);
   const [generatingQuiz, setGeneratingQuiz] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!activeAttempt?.expiresAt || attemptResult) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [activeAttempt, attemptResult]);
+  const seconds = activeAttempt?.expiresAt ? Math.max(0, Math.ceil((Date.parse(activeAttempt.expiresAt) - now) / 1000)) : null;
   const [submittingQuiz, setSubmittingQuiz] = useState(false);
 
   const requestId = React.useRef(0);
@@ -195,6 +202,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
         method: 'POST',
       });
       setSelectedQuiz(null);
+      setNow(Date.now());
       setActiveAttempt(generated);
     } catch (err) {
       setBackendError(
@@ -667,6 +675,9 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
           )}
           {visibleQuizzes.map((quiz) => {
             const attempt = getStudentAttemptFor(quiz.id);
+            const attempts = myQuizAttempts.filter(a => a.quizId === quiz.id);
+            const resume = attempts.some(a => a.status === 'in_progress' && (!a.expiresAt || Date.parse(a.expiresAt) > Date.now()));
+            const exhausted = !!quiz.maxAttempts && attempts.length >= quiz.maxAttempts && !resume;
             const pending = quiz.availability === 'pending_review';
             const isUpcoming = useBackend ? quiz.availability === 'upcoming' : quiz.status === 'scheduled';
             const isClosed = useBackend ? quiz.availability === 'closed' : quiz.status === 'closed';
@@ -700,6 +711,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   <p className="text-xs text-slate-400">{quiz.instructions}</p>
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-1">
                     <span>{quiz.questionsToPresent} Questions</span>
+                    {quiz.maxAttempts && <span>Attempts used: {attempts.length}/{quiz.maxAttempts}</span>}
                     <span>Max Marks: {quiz.maxMarks}</span>
                     <span>Opens: {formatDateTime(quiz.publicationAt)}</span>
                     <span>Closes: {formatDateTime(quiz.closingAt)}</span>
@@ -709,10 +721,10 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                 <button
                   type="button"
                   onClick={() => setSelectedQuiz(quiz)}
-                  disabled={useBackend && quiz.availability !== 'available'}
+                  disabled={useBackend && (exhausted || quiz.availability !== 'available')}
                   className="disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0 transition-colors"
                 >
-                  {useBackend ? 'Open / Generate Quiz' : 'Quiz Details'}
+                  {useBackend ? exhausted ? 'No attempts left' : resume ? 'Resume quiz' : 'Open quiz' : 'Quiz Details'}
                 </button>
               </div>
             );
@@ -1123,11 +1135,15 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
               </button>
             </div>
 
+            {backendError && <p role="alert" className="text-rose-300">{backendError}</p>}
+            {!attemptResult && seconds !== null && <p className="sticky top-0 bg-slate-900 py-2 text-amber-300">
+              {seconds ? 'Time left ' + Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's' : 'Time expired. Close this attempt.'}
+            </p>}
             {attemptResult ? (
               <div className="space-y-4">
                 <div className="p-5 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 space-y-3">
                   <div className="text-base font-bold text-emerald-300">
-                    Result: {attemptResult.score} / {attemptResult.maxScore} (
+                    {attemptResult.passed ? 'Passed' : 'Failed'}: {attemptResult.score} / {attemptResult.maxScore} (
                     {attemptResult.percentage}%)
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -1242,7 +1258,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   </button>
                   <button
                     type="submit"
-                    disabled={submittingQuiz}
+                    disabled={submittingQuiz || seconds === 0}
                     className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold"
                   >
                     {submittingQuiz ? 'Grading...' : 'Submit Quiz'}

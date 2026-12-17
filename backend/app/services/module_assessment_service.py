@@ -63,7 +63,7 @@ def validate_target(db, row):
     if row.scope != "course":
         if row.module_id or row.course_id or (bank and bank.course_id):
             raise HTTPException(400, "Academic assessments cannot reference a course.")
-        if row.is_required or (quiz and (row.three_question_mode or row.max_attempts)):
+        if row.is_required or (quiz and row.three_question_mode):
             raise HTTPException(400, "Module settings require a course.")
         if row.status not in ("archived", "closed"):
             validate_academic_target(db, row.programme_id, row.semester_id, row.subject_id)
@@ -152,7 +152,8 @@ def resume_attempt(quiz, attempt):
         quizId=str(quiz.id), questionBankId=str(attempt.question_bank_id), title=quiz.title,
         totalQuestions=attempt.total_questions, maxScore=attempt.max_score,
         passingPercentage=attempt.passing_percentage, timeLimitMinutes=attempt.time_limit_minutes,
-        expiresAt=utc(attempt.expires_at), createdAt=utc(attempt.created_at),
+        expiresAt=utc(attempt.expires_at).astimezone(timezone.utc) if attempt.expires_at else None,
+        createdAt=utc(attempt.created_at).astimezone(timezone.utc),
         questions=[item["public"] for item in attempt.presented_questions],
     )
 

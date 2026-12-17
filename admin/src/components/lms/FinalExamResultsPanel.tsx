@@ -1,3 +1,4 @@
+import { WrittenExams, ResultActions } from './WrittenExams';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Edit3, FileText, Plus, Send, X } from 'lucide-react';
 import { adminAuthService } from '../../services/adminAuthService';
@@ -14,6 +15,8 @@ interface TeacherRemark {
 }
 
 interface FinalExamResult {
+  released: boolean;
+  registrationId?: string;
   id: string;
   examName: string;
   subjectCode: string;
@@ -55,30 +58,28 @@ export const FinalExamResultsPanel: React.FC = () => {
 
   // Add Examination Result modal
   const [createOpen, setCreateOpen] = useState(false);
-  const [newExamName, setNewExamName] = useState('End-Semester Examination (Nov 2026)');
+  const [newExamName, setNewExamName] = useState('');
   const [newSubjectCode, setNewSubjectCode] = useState('');
   const [newSubjectName, setNewSubjectName] = useState('');
   const [newStudentId, setNewStudentId] = useState('');
-  const [newMarks, setNewMarks] = useState(75);
+  const [newMarks, setNewMarks] = useState('');
   const [newMaxMarks, setNewMaxMarks] = useState(100);
-  const [newGrade, setNewGrade] = useState('A');
+  const [newGrade, setNewGrade] = useState('');
 
   const loadResults = async () => {
     if (!useBackend) return;
     setError(null);
     try {
-      const [resList, userList] = await Promise.all([
-        adminAuthService.request<FinalExamResult[]>('/api/v1/admin/assessments/final-results'),
-        adminAuthService
-          .request<{ items?: StudentUserOption[] } | StudentUserOption[]>(
-            '/api/v1/admin/users?role=student',
-          )
-          .catch(() => []),
-      ]);
+      const resList = await adminAuthService.request<FinalExamResult[]>('/api/v1/admin/assessments/final-results');
       setResults(resList);
-      const stuArr = Array.isArray(userList) ? userList : userList.items || [];
-      setStudents(stuArr);
-      if (stuArr[0] && !newStudentId) setNewStudentId(stuArr[0].id);
+      const options: StudentUserOption[] = [];
+      for (let page = 1; ; page++) {
+        const batch = await adminAuthService.request<{ items: StudentUserOption[]; total: number }>(
+          '/api/v1/admin/users?role=student&page_size=100&page=' + page);
+        options.push(...batch.items);
+        if (!batch.items.length || options.length >= batch.total) break;
+      }
+      setStudents(options);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to load final examination results.',
@@ -157,13 +158,16 @@ export const FinalExamResultsPanel: React.FC = () => {
           marksObtained: Number(newMarks),
           maxMarks: Number(newMaxMarks),
           grade: newGrade.trim() || 'Pass',
-          resultStatus: 'Published',
+          resultStatus: 'Published', released: false,
         }),
       });
       await loadResults();
       setCreateOpen(false);
       setNewSubjectCode('');
       setNewSubjectName('');
+      setNewMarks('');
+      setNewGrade('');
+      setNewStudentId('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create examination result.');
     }
@@ -171,6 +175,7 @@ export const FinalExamResultsPanel: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      {useBackend && <WrittenExams refresh={loadResults} />}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
           <div>
@@ -189,7 +194,7 @@ export const FinalExamResultsPanel: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
             >
               <Plus className="w-4 h-4" />
-              Add Exam Result
+              Add individual result (draft)
             </button>
           )}
         </div>
@@ -270,6 +275,7 @@ export const FinalExamResultsPanel: React.FC = () => {
                       <div className="text-xs text-emerald-700 font-semibold">
                         Grade: {res.grade}
                       </div>
+                      {useBackend && <ResultActions row={res} refresh={loadResults} />}
                     </td>
                     <td className="py-3 px-4">
                       {res.teacherRemark ? (
@@ -428,6 +434,7 @@ export const FinalExamResultsPanel: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+            {error && <p role="alert" className="text-rose-500">{error}</p>}
             <form onSubmit={handleCreateResult} className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
@@ -493,8 +500,8 @@ export const FinalExamResultsPanel: React.FC = () => {
                   <input
                     type="number"
                     min={0}
-                    value={newMarks}
-                    onChange={(e) => setNewMarks(Number(e.target.value))}
+                    required max={newMaxMarks} value={newMarks}
+                    onChange={(e) => setNewMarks(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                   />
                 </div>
@@ -514,7 +521,7 @@ export const FinalExamResultsPanel: React.FC = () => {
                   <label className="block font-semibold text-slate-700 mb-1">Grade</label>
                   <input
                     type="text"
-                    value={newGrade}
+                    required value={newGrade}
                     onChange={(e) => setNewGrade(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                   />
@@ -532,7 +539,7 @@ export const FinalExamResultsPanel: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold"
                 >
-                  Save Result
+                  Save draft
                 </button>
               </div>
             </form>

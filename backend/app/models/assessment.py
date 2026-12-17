@@ -200,6 +200,8 @@ class AssessmentQuiz(Base):
 class AssignmentSubmission(Base):
     review_history: Mapped[Optional[list[dict]]] = mapped_column(JSONB)
     __tablename__ = "assignment_submissions"
+    academic_year_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("academic_years.id", ondelete="SET NULL"))
+    semester_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("semesters.id", ondelete="SET NULL"))
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     reference_code: Mapped[str] = mapped_column(String(40), nullable=False, unique=True, index=True)

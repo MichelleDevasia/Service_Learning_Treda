@@ -192,6 +192,7 @@ export interface StudentQuizQuestion {
 }
 
 export interface StudentGeneratedQuiz {
+  expiresAt?: string;
   attemptId: string;
   attemptNumber: number;
   quizId?: string;
@@ -204,6 +205,9 @@ export interface StudentGeneratedQuiz {
 }
 
 export interface StudentQuizResult {
+  quizId?: string;
+  passed?: boolean;
+  expiresAt?: string;
   attemptId: string;
   attemptNumber: number;
   quizTitle: string;

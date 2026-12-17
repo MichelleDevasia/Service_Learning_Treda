@@ -347,6 +347,7 @@ class StudentQuizSubmitRequest(BaseModel):
 
 
 class StudentQuizResultResponse(BaseModel):
+    quizId: Optional[str] = None
     attemptId: str
     attemptNumber: int
     quizTitle: str
