@@ -36,7 +36,9 @@ export class AdminAuthService {
     return !IS_PRODUCTION && !API_BASE_URL;
   }
 
-  async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  request<T>(endpoint: string, options?: RequestInit): Promise<T>;
+  request(endpoint: string, options: RequestInit, format: 'blob'): Promise<Blob>;
+  async request<T>(endpoint: string, options: RequestInit = {}, format?: 'blob'): Promise<T | Blob> {
     const headers: Record<string, string> = {
       ...(options.headers as Record<string, string>),
     };
@@ -62,7 +64,17 @@ export class AdminAuthService {
       const msg = errData.detail || errData.message || `Request failed with status ${response.status}`;
       throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
-    return response.json();
+    return format === 'blob' ? response.blob() : response.json();
+  }
+
+  async downloadSubmission(path: string, filename: string) {
+    const response = await fetch(API_BASE_URL + path, {credentials:'include'});
+    if (!response.ok) throw new Error('Submission unavailable. Refresh your class permissions.');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   }
 
   uploadFormData<T>(
@@ -142,6 +154,7 @@ export class AdminAuthService {
           title?: string;
           department?: string;
           isSuperAdmin?: boolean;
+          isFaculty?: boolean;
         };
         csrfToken?: string;
       }>('/api/v1/auth/login/admin', {
@@ -160,7 +173,7 @@ export class AdminAuthService {
         role: 'admin',
         title: res.user.title || 'Administrator',
         department: res.user.department || 'TREDA Administration',
-        isSuperAdmin: Boolean(res.user.isSuperAdmin),
+        isSuperAdmin: Boolean(res.user.isSuperAdmin), isFaculty: Boolean(res.user.isFaculty),
       };
       inMemoryAdmin = adminUser;
       if (res.csrfToken) inMemoryCsrfToken = res.csrfToken;
@@ -238,6 +251,7 @@ export class AdminAuthService {
           title?: string;
           department?: string;
           isSuperAdmin?: boolean;
+          isFaculty?: boolean;
         };
         csrfToken?: string;
       }>('/api/v1/auth/me', { method: 'GET' });
@@ -250,7 +264,7 @@ export class AdminAuthService {
           role: 'admin',
           title: res.user.title || 'Administrator',
           department: res.user.department || 'TREDA Administration',
-          isSuperAdmin: Boolean(res.user.isSuperAdmin),
+          isSuperAdmin: Boolean(res.user.isSuperAdmin), isFaculty: Boolean(res.user.isFaculty),
         };
         inMemoryAdmin = adminUser;
         if (res.csrfToken) inMemoryCsrfToken = res.csrfToken;

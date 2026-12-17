@@ -1,3 +1,5 @@
+import { FacultyPermissions } from '../../components/users/FacultyPermissions';
+import { ProfileEditor } from '../../../../src/components/common/ProfileEditor';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Users,
@@ -31,6 +33,9 @@ export const UserManagerCMS: React.FC = () => {
   const [actionWarning, setActionWarning] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const [staff, setStaff] = useState<UserAccount | null>(null);
+  const [profileId, setProfileId] = useState<string | null>(null);
+
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
@@ -58,6 +63,7 @@ export const UserManagerCMS: React.FC = () => {
           status: 'active' | 'suspended';
           isEmailVerified: boolean;
           isSuperAdmin: boolean;
+          isFaculty: boolean;
           createdAt: string;
         }>;
       }>(`/api/v1/admin/users?${params.toString()}`);
@@ -73,6 +79,7 @@ export const UserManagerCMS: React.FC = () => {
           status: item.status,
           isEmailVerified: item.isEmailVerified,
           isSuperAdmin: item.isSuperAdmin,
+          isFaculty: item.isFaculty,
           createdAt: item.createdAt,
         }))
       );
@@ -266,7 +273,7 @@ export const UserManagerCMS: React.FC = () => {
                 className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold text-xs border border-slate-700 flex items-center gap-2 transition-all cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>Invite Admin</span>
+                <span>{currentAdmin?.isSuperAdmin ? 'Invite Admin / Faculty' : 'Invite Admin'}</span>
               </button>
             </>
           )}
@@ -347,7 +354,7 @@ export const UserManagerCMS: React.FC = () => {
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Admins ({users.filter((u) => u.role === 'admin').length})</span>
+              <span>Staff ({users.filter((u) => u.role === 'admin').length})</span>
             </button>
           )}
         </div>
@@ -404,7 +411,7 @@ export const UserManagerCMS: React.FC = () => {
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-1.5">
                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${badgeClass}`}>
-                          {u.role}
+                          {u.isFaculty ? 'faculty' : u.role}
                         </span>
                         <span className="font-mono text-slate-300 font-semibold">{u.identifier}</span>
                       </div>
@@ -438,6 +445,16 @@ export const UserManagerCMS: React.FC = () => {
                     </td>
 
                     <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                      {useBackend && currentAdmin?.isSuperAdmin && u.role === 'admin' && !u.isSuperAdmin &&
+                        <button className="rounded-lg bg-slate-800 p-2 text-xs text-teal-300" onClick={() => setStaff(u)}>
+                          Faculty permissions
+                        </button>}
+                      {useBackend && u.role !== 'admin' && (
+                        <button onClick={() => setProfileId(u.id)}
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-teal-300 text-[11px] border border-slate-700">
+                          Profile
+                        </button>
+                      )}
                       {useBackend && !u.isEmailVerified && (
                         <button
                           onClick={() => handleResendActivation(u)}
@@ -465,6 +482,10 @@ export const UserManagerCMS: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {staff && <FacultyPermissions account={staff} close={() => setStaff(null)} refresh={loadBackendUsers}/>}
+      {profileId && <ProfileEditor client={adminAuthService} adminTarget={profileId}
+        onSaved={() => void loadBackendUsers()} onClose={() => setProfileId(null)} />}
 
       {/* Add Student / User Modal */}
       {showAddModal && (

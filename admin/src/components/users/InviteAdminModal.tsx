@@ -18,6 +18,7 @@ export const InviteAdminModal: React.FC<InviteAdminModalProps> = ({
   const [username, setUsername] = useState('');
   const [title, setTitle] = useState('Academic Coordinator');
   const [department, setDepartment] = useState('TREDA Administration');
+  const [isFaculty, setIsFaculty] = useState(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +42,8 @@ export const InviteAdminModal: React.FC<InviteAdminModalProps> = ({
           username,
           title,
           department,
-          isSuperAdmin: canInviteSuperAdmin ? isSuperAdmin : false,
+          isFaculty,
+          isSuperAdmin: canInviteSuperAdmin && !isFaculty && isSuperAdmin,
         }),
       });
 
@@ -60,15 +62,15 @@ export const InviteAdminModal: React.FC<InviteAdminModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl text-left">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl text-left">
         <div className="flex items-start justify-between mb-3">
           <div>
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-400" />
-              <span>Invite Administrator</span>
+              <span>{isFaculty ? 'Invite Faculty' : 'Invite Administrator'}</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Send an email activation link to a new TREDA administrator
+              Send an activation link to a new TREDA staff member.
             </p>
           </div>
           <button
@@ -151,7 +153,19 @@ export const InviteAdminModal: React.FC<InviteAdminModalProps> = ({
             </div>
           </div>
 
-          {canInviteSuperAdmin ? (
+          {canInviteSuperAdmin && <label className="block text-sm text-white">Access level
+            <select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2" value={isFaculty ? 'faculty' : 'admin'}
+              onChange={e => {
+                const restricted = e.target.value === 'faculty';
+                setIsFaculty(restricted);
+                setIsSuperAdmin(false);
+                setTitle(restricted ? 'Faculty Officer' : 'Academic Coordinator');
+              }}>
+              <option value="admin">Administrator</option>
+              <option value="faculty">Faculty (assigned classes only)</option>
+            </select>
+          </label>}
+          {isFaculty ? <p className="text-xs text-emerald-300">No classes are accessible until you assign permissions in User Directory.</p> : canInviteSuperAdmin ? (
             <label className="flex items-center gap-2 text-slate-300 pt-1 cursor-pointer select-none">
               <input
                 type="checkbox"

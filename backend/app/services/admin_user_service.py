@@ -48,6 +48,7 @@ def _to_admin_user_item(user: User) -> AdminUserListItem:
         enrolledDetails=enrolled_details,
         status=user.status,  # type: ignore[arg-type]
         isEmailVerified=user.is_email_verified,
+        isFaculty=bool(user.admin_profile and user.admin_profile.is_faculty),
         isSuperAdmin=is_super_admin,
         createdAt=user.created_at.strftime("%Y-%m-%d"),
     )
@@ -163,6 +164,10 @@ def invite_admin_account(
     actor: User,
     ip_address: Optional[str],
 ) -> Tuple[User, str]:
+    if payload.isFaculty and payload.isSuperAdmin:
+        raise HTTPException(422, "Faculty accounts cannot have administrator privileges.")
+    if payload.isFaculty and (not actor.admin_profile or not actor.admin_profile.is_super_admin):
+        raise HTTPException(403, "Only a Super Administrator can invite faculty.")
     if payload.isSuperAdmin and (not actor.admin_profile or not actor.admin_profile.is_super_admin):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -193,6 +198,7 @@ def invite_admin_account(
         AdminProfile(
             user_id=admin_user.id,
             is_super_admin=payload.isSuperAdmin,
+            is_faculty=payload.isFaculty,
             title=payload.title,
             department=payload.department,
             invited_by_id=actor.id,
@@ -206,7 +212,7 @@ def invite_admin_account(
     )
     log_audit(
         db,
-        action="ADMIN_INVITED",
+        action="FACULTY_INVITED" if payload.isFaculty else "ADMIN_INVITED",
         category="Security",
         details=f"Admin {actor.username} invited {norm_username} (super={payload.isSuperAdmin}).",
         actor_user_id=actor.id,

@@ -5,6 +5,7 @@ export interface AdminUser {
   role: 'admin';
   title: string;
   department: string;
+  isFaculty?: boolean;
   isSuperAdmin?: boolean;
 }
 
@@ -153,6 +154,7 @@ export interface UserAccount {
   enrolledDetails: string;
   status: 'active' | 'suspended';
   isEmailVerified?: boolean;
+  isFaculty?: boolean;
   isSuperAdmin?: boolean;
   createdAt: string;
 }
