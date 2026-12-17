@@ -18,7 +18,7 @@ admin = require_role("admin")
 Filter = Annotated[str, Query(max_length=160)]
 ACADEMIC_EVENTS = (
     "academic_programme", "academic_year", "semester", "subject", "subject_chapter",
-    "programme_semester_subject", "student_academic_enrolment",
+    "programme_semester_subject", "student_academic_enrolment", "academic_class_session", "academic_calendar_entry",
 )
 GRADING_EVENTS = ("course_final_exam", "course_certificate", "assignment", "quiz", "assignment_submission",
                   "document_knowledge_assessment", "learning_material")

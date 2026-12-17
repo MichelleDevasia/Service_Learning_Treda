@@ -26,7 +26,7 @@ def get_exam(db, course_id, exam_id, *, published=False):
 
 
 def lock_course(db, course_id):
-    course = db.scalar(select(Course).where(Course.id == course_id, Course.deleted_at.is_(None)).with_for_update())
+    course = db.scalar(select(Course).where(Course.id == course_id, Course.deleted_at.is_(None)).with_for_update().execution_options(populate_existing=True))
     if not course:
         raise HTTPException(404, "Course not found.")
     return course

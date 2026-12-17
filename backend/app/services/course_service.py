@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import utc_now
 from app.services.storage_service import ValidatedUpload, get_storage_provider
+from app.services.course_access import access_deadline, access_expired, require_course_access, validate_access_period
 from app.services.video_provider_service import ValidatedVideoUpload, get_video_provider, probe_local_video_duration
 from app.models.academic import LearningMaterial
 from app.models.course import (
@@ -260,6 +261,8 @@ def to_course_response(db: Session, c: Course) -> CourseResponse:
         difficultyLevel=c.difficulty_level,  # type: ignore[arg-type]
         estimatedHours=c.estimated_hours,
         defaultDocReadingSeconds=c.default_doc_reading_seconds,
+        accessEndsAt=access_deadline(db, c),
+        accessDays=c.access_days,
         courseType=c.course_type,
         price=c.price,
         isFree=c.is_free,
@@ -498,6 +501,7 @@ def create_course(
             status_code=status.HTTP_409_CONFLICT, detail=f"Course code '{code}' already exists."
         )
 
+    validate_access_period(payload.accessEndsAt, payload.accessDays)
     course = Course(
         category_id=cat.id,
         title=payload.title.strip(),
@@ -512,6 +516,8 @@ def create_course(
         difficulty_level=payload.difficultyLevel,
         estimated_hours=payload.estimatedHours,
         default_doc_reading_seconds=payload.defaultDocReadingSeconds,
+        access_ends_at=payload.accessEndsAt,
+        access_days=payload.accessDays,
         course_type=payload.courseType.strip().lower(),
         price=0 if payload.isFree else payload.price,
         is_free=payload.isFree,
@@ -594,6 +600,11 @@ def update_course(
         course.difficulty_level = payload.difficultyLevel
     if payload.estimatedHours is not None:
         course.estimated_hours = payload.estimatedHours
+    if {"accessEndsAt", "accessDays"} & payload.model_fields_set:
+        ends_at = payload.accessEndsAt if "accessEndsAt" in payload.model_fields_set else course.access_ends_at
+        days = payload.accessDays if "accessDays" in payload.model_fields_set else course.access_days
+        validate_access_period(ends_at, days)
+        course.access_ends_at, course.access_days = ends_at, days
     if payload.clearDefaultDocReadingSeconds:
         course.default_doc_reading_seconds = None
     elif payload.defaultDocReadingSeconds is not None:
@@ -1624,6 +1635,9 @@ def get_learner_course_detail(
     )
 
     is_enrolled = enrol is not None
+    deadline = access_deadline(db, course, current_user.id)
+    expired = access_expired(deadline)
+    can_access = is_enrolled and not expired
     modules_out: list[LearnerModuleResponse] = []
     for mod in sorted(course.modules, key=lambda x: x.sequence_order):
         if not mod.is_published:
@@ -1638,7 +1652,7 @@ def get_learner_course_detail(
                     for m in sorted(les.materials, key=lambda x: (x.sort_order, x.created_at))
                     if m.deleted_at is None and m.is_published
                 ]
-                if is_enrolled
+                if can_access
                 else []
             )
             lessons_out.append(
@@ -1650,13 +1664,13 @@ def get_learner_course_detail(
                     lessonType=les.lesson_type,  # type: ignore[arg-type]
                     sequenceOrder=les.sequence_order,
                     durationSeconds=les.duration_seconds,
-                    videoProvider=les.video_provider if is_enrolled else None,
-                    bunnyVideoId=les.bunny_video_id if is_enrolled else None,
-                    videoResolution=les.video_resolution if is_enrolled else None,
-                    isTranscoded=les.is_transcoded if is_enrolled else False,
-                    resourceUrl=les.resource_url if is_enrolled else None,
-                    contentText=les.content_text if is_enrolled else None,
-                    keyTakeaways=list(les.key_takeaways or []),
+                    videoProvider=les.video_provider if can_access else None,
+                    bunnyVideoId=les.bunny_video_id if can_access else None,
+                    videoResolution=les.video_resolution if can_access else None,
+                    isTranscoded=les.is_transcoded if can_access else False,
+                    resourceUrl=les.resource_url if can_access else None,
+                    contentText=les.content_text if can_access else None,
+                    keyTakeaways=list(les.key_takeaways or []) if can_access else [],
                     materials=mats,
                 )
             )
@@ -1675,6 +1689,8 @@ def get_learner_course_detail(
     return LearnerCourseDetailResponse(
         course=to_course_response(db, course),
         isEnrolled=is_enrolled,
+        accessDeadline=deadline,
+        accessExpired=expired,
         enrolmentStatus=enrol.status if enrol else None,  # type: ignore[arg-type]
         modules=modules_out,
     )
@@ -1685,12 +1701,14 @@ def enrol_learner_in_course(
 ) -> CourseEnrolmentResponse:
     course = _get_published_eligible_course(db, course_id=course_id, current_user=current_user)
 
+    require_course_access(db, course, current_user.id)
+
     existing_active = (
         db.query(CourseEnrolment)
         .filter(
             CourseEnrolment.user_id == current_user.id,
             CourseEnrolment.course_id == course.id,
-            CourseEnrolment.status == "active",
+            CourseEnrolment.status.in_(("active", "completed")),
         )
         .first()
     )
@@ -1729,6 +1747,7 @@ def enrol_learner_in_course(
         courseSlug=course.slug,
         status=enrol.status,  # type: ignore[arg-type]
         enrolledAt=enrol.enrolled_at,
+        accessDeadline=access_deadline(db, course, current_user.id),
         completedAt=enrol.completed_at,
         cancelledAt=enrol.cancelled_at,
     )
@@ -1756,6 +1775,7 @@ def list_learner_enrolments(db: Session, *, current_user: User) -> list[CourseEn
             prog_pct = prog.progressPercentage
             comp_act = prog.completedActivities
             tot_act = prog.totalActivities
+        deadline = access_deadline(db, c, current_user.id)
         results.append(
             CourseEnrolmentResponse(
                 id=str(enr.id),
@@ -1767,6 +1787,8 @@ def list_learner_enrolments(db: Session, *, current_user: User) -> list[CourseEn
                 courseSlug=c.slug,
                 status=enr.status,  # type: ignore[arg-type]
                 enrolledAt=enr.enrolled_at,
+                accessDeadline=deadline,
+                accessExpired=access_expired(deadline),
                 completedAt=enr.completed_at,
                 cancelledAt=enr.cancelled_at,
                 progressPercentage=prog_pct,
@@ -1827,6 +1849,7 @@ def get_learner_lesson_detail(
     db: Session, *, course_id: uuid.UUID, lesson_id: uuid.UUID, current_user: User
 ) -> LearnerLessonSummaryResponse:
     course = _get_published_eligible_course(db, course_id=course_id, current_user=current_user)
+    require_course_access(db, course, current_user.id)
     enrol = (
         db.query(CourseEnrolment)
         .filter(
@@ -1912,6 +1935,7 @@ def get_learner_lesson_material_download(
     current_user: User,
 ) -> tuple[LearningMaterial, Path]:
     course = _get_published_eligible_course(db, course_id=course_id, current_user=current_user)
+    require_course_access(db, course, current_user.id)
     enrol = (
         db.query(CourseEnrolment)
         .filter(
@@ -2082,6 +2106,7 @@ def _get_enrolled_published_lesson(
     db: Session, *, course_id: uuid.UUID, lesson_id: uuid.UUID, current_user: User
 ) -> CourseLesson:
     course = _get_published_eligible_course(db, course_id=course_id, current_user=current_user)
+    require_course_access(db, course, current_user.id)
     enrol = (
         db.query(CourseEnrolment)
         .filter(

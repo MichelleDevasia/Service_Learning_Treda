@@ -8,7 +8,7 @@ const control = 'rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-
 const isFuture = (value: string | null) => Boolean(value && Date.parse(value) > Date.now());
 const field = 'mt-1 w-full rounded-lg border border-slate-600 bg-slate-950 p-2 text-sm text-white';
 
-export function CourseBookings({ courseId }: { courseId: string }) {
+export function CourseBookings({ courseId, accessExpired }: { courseId: string; accessExpired?: boolean }) {
   const path = '/api/v1/courses/' + courseId + '/bookings';
   const [page, setPage] = useState<BookingPage | null>(null);
   const [offset, setOffset] = useState(0);
@@ -66,6 +66,7 @@ export function CourseBookings({ courseId }: { courseId: string }) {
       <p className="text-sm text-slate-400">Request a 30-minute consultation. An administrator will confirm your time or propose another one. Times are shown in {bookingZone}.</p>
       {error && <p role="alert" className="text-rose-300">{error}</p>}
       {notice && <p role="status" className="text-emerald-300">{notice}</p>}
+      {accessExpired ? <p className="text-sm text-amber-300">Course access has ended. You can still manage existing consultations.</p> : (
       <form className="space-y-3 rounded-xl border border-slate-700 p-4" onSubmit={event => {
         event.preventDefault();
         const time = new Date(requestedStart);
@@ -78,7 +79,7 @@ export function CourseBookings({ courseId }: { courseId: string }) {
         <label className="block text-sm">What would you like help with? (optional)<textarea className={field} rows={3}
           maxLength={2000} value={details} onChange={event => setDetails(event.target.value)} /></label>
         <button type="submit" className={control} disabled={busy || !topic.trim()}>Request consultation</button>
-      </form>
+      </form>)}
       <div className="flex flex-wrap justify-between gap-2">
         <h3 className="font-semibold text-white">Your consultations</h3>
         <button type="button" className={control} disabled={busy} onClick={refresh}>Refresh bookings</button>

@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { adminAuthService } from '../../services/adminAuthService';
+import { initialCMSConfig } from '../../data/initialAdminData';
+import type { LoginPageContent } from '../../../../src/types/loginPage';
 import {
   Paintbrush,
   Eye,
@@ -14,39 +17,131 @@ import type { CMSLoginPageConfig } from '../../types/admin';
 import tredaLogo from '../../assets/treda-logo.jpg';
 import tredaSeminarHero from '../../assets/treda-seminar-hero.jpg';
 
+interface CMSState {
+  content: LoginPageContent | null;
+  revision: number;
+  hasDraft: boolean;
+  publishedAt: string | null;
+}
+
+const endpoint = '/api/v1/admin/login-page';
+const defaults = { ...initialCMSConfig, logoUrl: '', heroImageUrl: '' };
+const textError = (err: unknown) => {
+  const message = err instanceof Error ? err.message : 'The login page update failed.';
+  try {
+    const errors = JSON.parse(message);
+    if (Array.isArray(errors)) {
+      return errors.map(item => item.loc?.at(-1) + ': ' + item.msg).join(' ');
+    }
+  } catch { /* Use the API error message. */ }
+  return message;
+};
+
 export const LoginPageCMS: React.FC = () => {
-  const [config, setConfig] = useState<CMSLoginPageConfig>(adminDataService.getCMSConfig());
+  const connected = adminAuthService.isBackendConfigured();
+  const [config, setConfig] = useState<CMSLoginPageConfig>(() => connected ? defaults : adminDataService.getCMSConfig());
+  const [revision, setRevision] = useState(0);
+  const [publishedAt, setPublishedAt] = useState<string | null>(null);
+  const [hasDraft, setHasDraft] = useState(false);
+  const [officialDefaults, setOfficialDefaults] = useState(true);
+  const [dirty, setDirty] = useState(false);
+  const [ready, setReady] = useState(!connected);
+  const [reload, setReload] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const [previewMode, setPreviewMode] = useState<'editor' | 'split'>('split');
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
   const portalBaseUrl = (import.meta.env.VITE_PORTAL_URL || 'http://localhost:5173').replace(/\/$/, '');
   const portalLoginUrl = `${portalBaseUrl}/login`;
 
-  const handleChange = (field: keyof CMSLoginPageConfig, value: string) => {
-    setConfig((prev) => ({ ...prev, [field]: value }));
+  useEffect(() => {
+    if (!connected) return;
+    const controller = new AbortController();
+    adminAuthService.request<CMSState>(endpoint, { signal: controller.signal })
+      .then(state => {
+        if (controller.signal.aborted) return;
+        setConfig({ ...defaults, ...state.content });
+        setOfficialDefaults(!state.content);
+        setRevision(state.revision);
+        setPublishedAt(state.publishedAt);
+        setHasDraft(state.hasDraft);
+        setDirty(false);
+        setReady(true);
+      })
+      .catch(err => { if (!controller.signal.aborted) setError(textError(err)); });
+    return () => controller.abort();
+  }, [connected, reload]);
+
+  const handleChange = (field: keyof LoginPageContent, value: string) => {
+    if (busy || !ready) return;
+    setConfig(prev => ({ ...prev, [field]: value }));
+    setOfficialDefaults(false);
+    setDirty(true);
   };
 
-  const handleSaveDraft = () => {
-    adminDataService.updateCMSConfig(config, false);
-    setSaveStatus('Draft configuration saved in local cache.');
-    setTimeout(() => setSaveStatus(null), 3000);
-  };
-
-  const handlePublish = () => {
-    const updated = adminDataService.updateCMSConfig(config, true);
-    setConfig(updated);
-    setSaveStatus('Changes published successfully! Public portal configuration is live.');
-    setTimeout(() => setSaveStatus(null), 3500);
+  const persist = async (publish: boolean) => {
+    if (!ready || busy) return;
+    setError('');
+    setSaveStatus(null);
+    if (!connected) {
+      setConfig(adminDataService.updateCMSConfig(config, publish));
+      setSaveStatus('Saved in this browser for demo mode.');
+      setDirty(false);
+      return;
+    }
+    const content: LoginPageContent = {
+      siteTitle: config.siteTitle, organizationName: config.organizationName,
+      accreditationBadge: config.accreditationBadge, heroTagline: config.heroTagline,
+      heroDescription: config.heroDescription, quote: config.quote, quoteAuthor: config.quoteAuthor,
+      logoUrl: config.logoUrl, heroImageUrl: config.heroImageUrl, contactEmail: config.contactEmail,
+      contactPhone: config.contactPhone, footerNotice: config.footerNotice, studentHint: config.studentHint, userHint: config.userHint,
+    };
+    setBusy(true);
+    try {
+      const state = await adminAuthService.request<CMSState>(endpoint + (publish ? '/publish' : '/draft'), {
+        method: publish ? 'POST' : 'PUT',
+        body: JSON.stringify({ revision, content: officialDefaults ? null : content }),
+      });
+      setConfig({ ...defaults, ...state.content });
+      setRevision(state.revision);
+      setHasDraft(state.hasDraft);
+      setPublishedAt(state.publishedAt);
+      setDirty(false);
+      setSaveStatus(publish ? 'Published to the public login page.' : 'Draft saved.');
+    } catch (err) { setError(textError(err)); }
+    finally { setBusy(false); }
   };
 
   const handleResetDefaults = () => {
-    if (window.confirm('Reset all portal customizations to official TREDA defaults?')) {
-      const def = adminDataService.resetCMSConfig();
-      setConfig(def);
-      setSaveStatus('Restored official TREDA brand defaults.');
-      setTimeout(() => setSaveStatus(null), 3000);
-    }
+    setConfig(defaults);
+    setOfficialDefaults(true);
+    setDirty(true);
+    setError('');
+    setSaveStatus('Official TREDA defaults loaded in the editor. Publish to apply them publicly.');
   };
+
+  function changeImage(field: 'logoUrl' | 'heroImageUrl', file?: File) {
+    if (!file || busy || !ready) return;
+    setError('');
+    if (file.size > 2 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('Choose a PNG, JPEG, or WebP image of up to 2 MiB.');
+      return;
+    }
+    setBusy(true);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const value = reader.result;
+        setConfig(old => ({ ...old, [field]: value }));
+        setOfficialDefaults(false);
+        setDirty(true);
+      }
+    };
+    reader.onerror = () => setError('The selected image could not be read.');
+    reader.onloadend = () => setBusy(false);
+    reader.readAsDataURL(file);
+  }
 
   return (
     <div className="space-y-6 text-left animate-in fade-in duration-200">
@@ -58,7 +153,8 @@ export const LoginPageCMS: React.FC = () => {
               CMS Module
             </span>
             <span className="text-xs text-slate-400">
-              Published: {config.publishedAt} {config.isDraft ? '(Draft pending)' : '(Live)'}
+              {connected ? (publishedAt ? 'Published ' + new Date(publishedAt).toLocaleString() : 'Public page uses official defaults') : 'Demo mode'}
+              {dirty ? ' ? Unsaved edits' : hasDraft ? ' ? Saved draft pending publication' : ''}
             </span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
@@ -74,6 +170,7 @@ export const LoginPageCMS: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            disabled={busy || !ready}
             onClick={handleResetDefaults}
             className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer"
             title="Restore official defaults"
@@ -84,7 +181,8 @@ export const LoginPageCMS: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleSaveDraft}
+            disabled={busy || !ready}
+            onClick={() => void persist(false)}
             className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-amber-950/40 text-amber-400 hover:text-amber-300 text-xs font-bold border border-slate-700 hover:border-amber-700 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <FileCheck className="w-3.5 h-3.5" />
@@ -93,7 +191,8 @@ export const LoginPageCMS: React.FC = () => {
 
           <button
             type="button"
-            onClick={handlePublish}
+            disabled={busy || !ready}
+            onClick={() => void persist(true)}
             className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4 text-slate-950" />
@@ -101,6 +200,18 @@ export const LoginPageCMS: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {connected && !ready && !error && <p role="status" className="text-sm text-slate-300">Loading login page content...</p>}
+      {error && <div className="rounded-xl border border-rose-700 p-3 text-sm text-rose-300">
+        <p role="alert">{error}</p>
+        {connected && <button type="button" disabled={busy} className="mt-2 underline" onClick={() => {
+          if (dirty && !window.confirm('Reload the saved login page and discard unsaved changes?')) return;
+          setReady(false);
+          setError('');
+          setSaveStatus(null);
+          setReload(value => value + 1);
+        }}>Reload saved content</button>}
+      </div>}
 
       {/* Save Notification */}
       {saveStatus && (
@@ -159,7 +270,7 @@ export const LoginPageCMS: React.FC = () => {
       {/* Main CMS Layout (Split View or Editor) */}
       <div className={`grid gap-6 ${previewMode === 'split' ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1'}`}>
         {/* Editor Form Columns (5 or 12 cols) */}
-        <div className={`space-y-6 ${previewMode === 'split' ? 'lg:col-span-6' : 'max-w-4xl'}`}>
+        <fieldset disabled={busy || !ready} className={`min-w-0 space-y-6 ${previewMode === 'split' ? 'lg:col-span-6' : 'max-w-4xl'}`}>
           {/* Section 1: Institutional Identity */}
           <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
             <h2 className="text-xs font-bold uppercase tracking-wider text-amber-400">
@@ -168,10 +279,10 @@ export const LoginPageCMS: React.FC = () => {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label htmlFor="cms-siteTitle" className="block text-xs font-semibold text-slate-300 mb-1">
                   Website Page Title
                 </label>
-                <input
+                <input id="cms-siteTitle"
                   type="text"
                   value={config.siteTitle}
                   onChange={(e) => handleChange('siteTitle', e.target.value)}
@@ -213,10 +324,10 @@ export const LoginPageCMS: React.FC = () => {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label htmlFor="cms-heroTagline" className="block text-xs font-semibold text-slate-300 mb-1">
                   Primary Headline Tagline
                 </label>
-                <input
+                <input id="cms-heroTagline"
                   type="text"
                   value={config.heroTagline}
                   onChange={(e) => handleChange('heroTagline', e.target.value)}
@@ -272,35 +383,41 @@ export const LoginPageCMS: React.FC = () => {
               <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-center">
                 <span className="block text-xs font-semibold text-slate-300 mb-2">Portal Logo</span>
                 <img
-                  src={tredaLogo}
+                  src={(config.logoUrl.startsWith("data:") && config.logoUrl) || tredaLogo}
                   alt="Logo"
                   className="w-16 h-16 rounded-xl object-contain mx-auto bg-white p-1 mb-2 border border-slate-700"
                 />
-                <button
-                  type="button"
-                  onClick={() => alert('Logo file selector active (stored in asset pipeline).')}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 flex items-center gap-1 mx-auto cursor-pointer"
-                >
-                  <UploadCloud className="w-3.5 h-3.5" />
-                  <span>Replace Logo</span>
-                </button>
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-slate-800 px-2 py-1.5 text-xs text-slate-200">
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  Replace Logo
+                  <input type="file" aria-label="Replace Logo" className="sr-only" accept="image/png,image/jpeg,image/webp"
+                    disabled={busy || !ready} onChange={event => {
+                      changeImage('logoUrl', event.target.files?.[0]);
+                      event.target.value = '';
+                    }} />
+                </label>
+                {config.logoUrl.startsWith('data:') && <button type="button" className="ml-2 text-xs underline"
+                  disabled={busy || !ready} onClick={() => handleChange('logoUrl', '')}>Use default</button>}
               </div>
 
               <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-center">
                 <span className="block text-xs font-semibold text-slate-300 mb-2">Seminar Hero Banner</span>
                 <img
-                  src={tredaSeminarHero}
+                  src={(config.heroImageUrl.startsWith("data:") && config.heroImageUrl) || tredaSeminarHero}
                   alt="Seminar Hero"
                   className="w-full h-16 rounded-xl object-cover mb-2 border border-slate-700"
                 />
-                <button
-                  type="button"
-                  onClick={() => alert('Hero banner image uploader ready.')}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 flex items-center gap-1 mx-auto cursor-pointer"
-                >
-                  <UploadCloud className="w-3.5 h-3.5" />
-                  <span>Replace Photo</span>
-                </button>
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-slate-800 px-2 py-1.5 text-xs text-slate-200">
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  Replace Photo
+                  <input type="file" aria-label="Replace Photo" className="sr-only" accept="image/png,image/jpeg,image/webp"
+                    disabled={busy || !ready} onChange={event => {
+                      changeImage('heroImageUrl', event.target.files?.[0]);
+                      event.target.value = '';
+                    }} />
+                </label>
+                {config.heroImageUrl.startsWith('data:') && <button type="button" className="ml-2 text-xs underline"
+                  disabled={busy || !ready} onClick={() => handleChange('heroImageUrl', '')}>Use default</button>}
               </div>
             </div>
           </div>
@@ -360,9 +477,14 @@ export const LoginPageCMS: React.FC = () => {
                   />
                 </div>
               </div>
+              <label className="block text-xs font-semibold text-slate-300">
+                Footer notice
+                <textarea className="mt-1 block w-full rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-100"
+                  rows={2} value={config.footerNotice} onChange={event => handleChange('footerNotice', event.target.value)} />
+              </label>
             </div>
           </div>
-        </div>
+        </fieldset>
 
         {/* Live Interactive Preview Column (6 cols) */}
         {previewMode === 'split' && (
@@ -377,16 +499,21 @@ export const LoginPageCMS: React.FC = () => {
 
             {/* Mock Portal Preview Card */}
             <div className="rounded-3xl border border-slate-800 bg-[#0b1219] p-5 shadow-2xl overflow-hidden space-y-4">
+              <img src={(config.heroImageUrl.startsWith('data:') && config.heroImageUrl) || tredaSeminarHero}
+                alt="Hero preview" className="h-28 w-full rounded-xl object-cover" />
               {/* Header Badges in Preview */}
               <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800">
                 <div className="flex items-center gap-2 mb-2">
                   <img
-                    src={tredaLogo}
+                    src={(config.logoUrl.startsWith("data:") && config.logoUrl) || tredaLogo}
                     alt="Logo"
                     className="w-7 h-7 rounded-lg object-contain bg-white p-0.5"
                   />
                   <div>
                     <div className="text-[11px] font-bold text-white uppercase">
+                      {config.siteTitle}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
                       {config.organizationName}
                     </div>
                     <div className="text-[10px] text-emerald-400">
@@ -429,6 +556,7 @@ export const LoginPageCMS: React.FC = () => {
                   <div className="p-2 rounded-lg bg-emerald-950/30 border border-emerald-800/40 text-emerald-300">
                     {config.userHint}
                   </div>
+                  <p className="text-slate-300">{config.studentHint}</p>
                   <div className="h-8 rounded-lg bg-slate-950 border border-slate-800 flex items-center px-2.5 text-slate-500 text-[10px]">
                     Email or Registered Username
                   </div>

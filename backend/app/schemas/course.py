@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 
 # ==================== CATEGORIES ====================
@@ -237,6 +237,8 @@ class CourseCreate(BaseModel):
     difficultyLevel: Literal["Beginner", "Intermediate", "Advanced"] = "Beginner"
     estimatedHours: int = Field(default=10, ge=0, le=2000)
     defaultDocReadingSeconds: Optional[int] = Field(default=None, ge=1, le=14400)
+    accessEndsAt: AwareDatetime | None = None
+    accessDays: int | None = Field(default=None, ge=1, le=3650)
     courseType: str = Field(default="certification", min_length=2, max_length=40)
     price: int = Field(default=0, ge=0)
     isFree: bool = True
@@ -260,6 +262,8 @@ class CourseUpdate(BaseModel):
     difficultyLevel: Optional[Literal["Beginner", "Intermediate", "Advanced"]] = None
     estimatedHours: Optional[int] = Field(default=None, ge=0, le=2000)
     defaultDocReadingSeconds: Optional[int] = Field(default=None, ge=1, le=14400)
+    accessEndsAt: AwareDatetime | None = None
+    accessDays: int | None = Field(default=None, ge=1, le=3650)
     clearDefaultDocReadingSeconds: bool = False
     courseType: Optional[str] = Field(default=None, min_length=2, max_length=40)
     price: Optional[int] = Field(default=None, ge=0)
@@ -286,6 +290,8 @@ class CourseResponse(BaseModel):
     difficultyLevel: Literal["Beginner", "Intermediate", "Advanced"]
     estimatedHours: int
     defaultDocReadingSeconds: Optional[int] = None
+    accessEndsAt: datetime | None = None
+    accessDays: int | None = None
     courseType: str
     price: int
     isFree: bool
@@ -333,6 +339,8 @@ class CourseEnrolmentResponse(BaseModel):
     completedActivities: int = 0
     totalActivities: int = 0
     isCompleted: bool = False
+    accessDeadline: datetime | None = None
+    accessExpired: bool = False
 
 
 class LearnerLessonSummaryResponse(BaseModel):
@@ -403,5 +411,7 @@ class LearnerModuleResponse(BaseModel):
 class LearnerCourseDetailResponse(BaseModel):
     course: CourseResponse
     isEnrolled: bool
+    accessDeadline: datetime | None = None
+    accessExpired: bool = False
     enrolmentStatus: Optional[Literal["active", "completed", "cancelled", "suspended"]] = None
     modules: list[LearnerModuleResponse] = []

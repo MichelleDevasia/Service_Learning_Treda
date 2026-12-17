@@ -1,3 +1,5 @@
+import { authService } from '../services/authService';
+import type { LoginPageContent } from '../types/loginPage';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { RoleSelector } from '../components/auth/RoleSelector';
@@ -9,6 +11,23 @@ import type { UserRole } from '../types/auth';
 import tredaLogo from '../assets/treda-logo.jpg';
 
 export const LoginPage: React.FC = () => {
+  const [content, setContent] = useState<LoginPageContent | null>(null);
+  useEffect(() => {
+    if (!authService.isBackendConfigured()) return;
+    const controller = new AbortController();
+    authService.request<{ content: LoginPageContent | null }>('/api/v1/public/login-page', { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setContent(result.content); })
+      .catch(() => {}); // Bundled branding stays available if the CMS cannot be reached.
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!content?.siteTitle) return;
+    const title = document.title;
+    document.title = content.siteTitle;
+    return () => { document.title = title; };
+  }, [content?.siteTitle]);
+
   const [searchParams, setSearchParams] = useSearchParams();
   const initialRoleParam = searchParams.get('role') as UserRole;
   
@@ -38,7 +57,7 @@ export const LoginPage: React.FC = () => {
           aria-label="TREDA Educational Introduction"
           className="w-full lg:w-[54%] xl:w-[56%] flex shrink-0"
         >
-          <AuthLeftPanel />
+          <AuthLeftPanel content={content} />
         </section>
 
         {/* Right Section: Authentication Card */}
@@ -50,16 +69,16 @@ export const LoginPage: React.FC = () => {
             {/* Mobile Header Branding (visible only on small screens when left panel scrolls off) */}
             <div className="lg:hidden flex items-center justify-center gap-3 mb-6 pt-2">
               <img
-                src={tredaLogo}
+                src={content?.logoUrl || tredaLogo}
                 alt="TREDA Logo"
                 className="w-10 h-10 rounded-xl object-contain bg-white p-1 border border-slate-700 shadow"
               />
               <div className="text-left">
                 <span className="block text-sm font-bold tracking-tight text-white uppercase">
-                  TREDA BANGALORE
+                  {content?.siteTitle || "TREDA BANGALORE"}
                 </span>
                 <span className="block text-[11px] text-emerald-400 font-medium">
-                  Educational & Training Portal
+                  {content?.organizationName || "Educational & Training Portal"}
                 </span>
               </div>
             </div>
@@ -75,7 +94,8 @@ export const LoginPage: React.FC = () => {
                   Welcome to Portal Sign In
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-400 mt-1">
-                  Select your role to access training materials and resources
+                  {(currentRole === "student" ? content?.studentHint : content?.userHint) ||
+                    "Select your role to access training materials and resources"}
                 </p>
               </div>
 
@@ -122,7 +142,7 @@ export const LoginPage: React.FC = () => {
       </main>
 
       {/* Global Professional Footer */}
-      <Footer />
+      <Footer loginContent={content} />
     </div>
   );
 };

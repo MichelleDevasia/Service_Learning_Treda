@@ -15,6 +15,7 @@ from app.models.course import Course
 from app.models.final_exam import CourseCertificate, FinalAttempt, FinalExam, FinalQuestionBank
 from app.models.user import User, utc_now
 from app.services.academic_service import log_lms_audit
+from app.services.course_access import access_deadline, access_expired
 from app.services.final_exam_service import (
     certificate_info, course_exams, exam_status, get_certificate, get_exam, issue_if_eligible,
     lock_course, passed_exams, pending_coursework,
@@ -209,8 +210,21 @@ def final_attempts(course_id: UUID, exam_id: UUID, offset: Annotated[int, Query(
 @router.get(path)
 def final_status(course_id: UUID, session=Depends(learner), db=Depends(get_db)):
     user = session[1]
-    require_enrolment(db, user, course_id)
-    return exam_status(db, course_id, user.id)
+    course = require_enrolment(db, user, course_id, allow_expired=True)
+    deadline = access_deadline(db, course, user.id)
+    result = exam_status(db, course_id, user.id)
+    now = utc_now()
+    active = db.scalars(select(FinalAttempt).join(FinalExam).where(
+        FinalExam.course_id == course_id, FinalAttempt.user_id == user.id,
+        FinalAttempt.status == "in_progress", FinalAttempt.expires_at > now,
+    )).all()
+    resumable = {attempt.exam_id for attempt in active if deadline is None or utc(attempt.created_at) < deadline}
+    expired = access_expired(deadline)
+    for exam in result["finals"]:
+        exam["canResume"] = exam["id"] in resumable
+    if expired and not result["certificate"] and result["pending"]:
+        result["pending"].append("Course access has expired. Only a final started before expiry may be resumed within its timer.")
+    return {**result, "accessExpired": expired, "accessDeadline": deadline}
 
 
 def attempt_status(attempt):
@@ -228,29 +242,35 @@ def present(attempt, exam):
 @router.post(path + "/{exam_id}/start")
 def start_final(course_id: UUID, exam_id: UUID, session=Depends(writer), db=Depends(get_db)):
     user = session[1]
-    require_enrolment(db, user, course_id, lock=True)
-    lock_course(db, course_id)
+    require_enrolment(db, user, course_id, lock=True, allow_expired=True)
+    course = lock_course(db, course_id)
+    deadline = access_deadline(db, course, user.id)
     exam = get_exam(db, course_id, exam_id, published=True)
     if exam.id in passed_exams(db, course_id, user.id):
         raise HTTPException(409, "You have already passed this final assessment.")
-    if pending_coursework(db, course_id, user.id):
-        raise HTTPException(403, "Complete the pending coursework before starting this final.")
     active = db.scalar(select(FinalAttempt).where(
         FinalAttempt.exam_id == exam.id, FinalAttempt.user_id == user.id,
         FinalAttempt.status == "in_progress", FinalAttempt.expires_at > utc_now(),
     ))
-    if active:
+    if active and (deadline is None or utc(active.created_at) < deadline):
         response = present(active, exam)
         db.commit()
         return response
+    if access_expired(deadline):
+        raise HTTPException(403, "Your course access has expired. You cannot start a new final assessment.")
+    if pending_coursework(db, course_id, user.id):
+        raise HTTPException(403, "Complete the pending coursework before starting this final.")
     bank = db.get(FinalQuestionBank, exam.id)
     selected = []
     for question in rng.sample(bank.questions, exam.question_count):
         order = rng.sample(range(len(question["options"])), k=len(question["options"]))
         selected.append({"prompt": question["prompt"], "options": [question["options"][i] for i in order],
                          "correctIndex": order.index(question["correctIndex"])})
-    attempt = FinalAttempt(exam_id=exam.id, user_id=user.id, questions=selected,
-                           expires_at=utc_now() + timedelta(minutes=exam.minutes))
+    started_at = utc_now()
+    if deadline is not None and started_at >= deadline:
+        raise HTTPException(403, "Your course access has expired. You cannot start a new final assessment.")
+    attempt = FinalAttempt(exam_id=exam.id, user_id=user.id, questions=selected, created_at=started_at,
+                           expires_at=started_at + timedelta(minutes=exam.minutes))
     db.add(attempt)
     db.flush()
     response = present(attempt, exam)
@@ -267,11 +287,18 @@ def own_attempt(db, user, course_id, attempt_id):
     return attempt
 
 
+def require_attempt_access(db, course, user, attempt):
+    deadline = access_deadline(db, course, user.id)
+    if access_expired(deadline) and utc(attempt.created_at) >= deadline:
+        raise HTTPException(403, "This attempt did not start before your course access expired.")
+
+
 @router.post(path + "/attempts/{attempt_id}/incidents")
 def record_incident(course_id: UUID, attempt_id: UUID, payload: Incident, session=Depends(writer), db=Depends(get_db)):
     user = session[1]
-    require_enrolment(db, user, course_id, lock=True)
+    course = require_enrolment(db, user, course_id, lock=True, allow_expired=True)
     attempt = own_attempt(db, user, course_id, attempt_id)
+    require_attempt_access(db, course, user, attempt)
     key = str(payload.eventId)
     if key not in attempt.incidents and attempt_status(attempt) == "in_progress":
         attempt.incidents = {**attempt.incidents, key: {"kind": payload.kind, "at": utc_now().isoformat()}}
@@ -284,9 +311,10 @@ def record_incident(course_id: UUID, attempt_id: UUID, payload: Incident, sessio
 @router.post(path + "/attempts/{attempt_id}/submit")
 def submit_final(course_id: UUID, attempt_id: UUID, payload: Answers, session=Depends(writer), db=Depends(get_db)):
     user = session[1]
-    require_enrolment(db, user, course_id, lock=True)
+    require_enrolment(db, user, course_id, lock=True, allow_expired=True)
     course = lock_course(db, course_id)
     attempt = own_attempt(db, user, course_id, attempt_id)
+    require_attempt_access(db, course, user, attempt)
     if attempt_status(attempt) != "in_progress":
         raise HTTPException(409, "This attempt has ended. Return to the final assessment to retake it if needed.")
     exam = get_exam(db, course_id, attempt.exam_id, published=True)
@@ -306,7 +334,7 @@ def submit_final(course_id: UUID, attempt_id: UUID, payload: Answers, session=De
 @router.post("/courses/{course_id}/certificate")
 def issue_certificate(course_id: UUID, session=Depends(writer), db=Depends(get_db)):
     user = session[1]
-    require_enrolment(db, user, course_id, lock=True)
+    require_enrolment(db, user, course_id, lock=True, allow_expired=True)
     cert = issue_if_eligible(db, lock_course(db, course_id), user)
     if not cert:
         raise HTTPException(409, "Complete every pending requirement to receive a certificate.")

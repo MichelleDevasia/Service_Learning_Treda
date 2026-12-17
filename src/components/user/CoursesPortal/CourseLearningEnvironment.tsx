@@ -1,3 +1,4 @@
+import { courseAccessLabel, useCourseAccessExpired } from '../../../services/courseAccess';
 import { CourseBookings } from './CourseBookings';
 import { CourseFinals } from './CourseFinals';
 import { CourseDiscussionForum } from '../../common/CourseDiscussionForum';
@@ -62,6 +63,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   } = useCourseLearning();
 
   const useBackend = authService.isBackendConfigured();
+  const expired = useCourseAccessExpired(course);
 
   const progress = getProgress(course.id);
   const overallPct = calculateCourseProgressPercentage(course.id);
@@ -84,7 +86,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   const [activeModuleIndex, setActiveModuleIndex] = useState(0);
   const currentModule: CourseModule | undefined = course.modules[activeModuleIndex] || course.modules[0];
 
-  const activities = useModuleActivities(course.id, useBackend ? currentModule?.id : undefined);
+  const activities = useModuleActivities(course.id, useBackend && !expired ? currentModule?.id : undefined);
   const reloadActivities = () => {
     activities.reload();
     void refreshProgress();
@@ -93,7 +95,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   // Learning mode tabs
   const [learningTab, setLearningTab] = useState<
     'learn' | 'discussions' | 'book-session' | 'final-assessment' | 'feedback' | 'certificate'
-  >('learn');
+  >(expired ? 'final-assessment' : 'learn');
 
   // Active activity inside module
   const [activeActivityType, setActiveActivityType] = useState<'video' | 'assignment' | 'quiz'>('video');
@@ -104,7 +106,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   const activeAssignmentIndex = 0;
   const activeQuizIndex = 0;
 
-  const activeLessonSummary = currentModule?.videos?.[activeVideoIndex] || null;
+  const activeLessonSummary = expired ? null : currentModule?.videos?.[activeVideoIndex] || null;
   const lessonStatuses = backendProgress?.modules.find((m) => m.moduleId === currentModule?.id)?.lessons;
   const activeStatus = lessonStatuses?.find((lesson) => lesson.lessonId === activeLessonSummary?.id);
   const selectModule = (index: number) => {
@@ -1124,6 +1126,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
         </div>
       </div>
 
+      {useBackend && <p className={expired ? 'text-sm text-amber-300' : 'text-sm text-slate-400'}>
+        {courseAccessLabel(course, expired)}
+      </p>}
       {/* Mode Sub-navigation Tabs */}
       <div className="flex flex-wrap items-center gap-2 pb-1 border-b border-slate-800 text-xs">
         {[
@@ -1136,8 +1141,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
         ].map((tab) => (
           <button
             key={tab.id}
+            disabled={expired && (tab.id === 'learn' || tab.id === 'discussions')}
             onClick={() => setLearningTab(tab.id as typeof learningTab)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-semibold transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-semibold transition-all cursor-pointer disabled:opacity-50 ${
               learningTab === tab.id
                 ? 'bg-teal-600 text-white shadow-sm'
                 : 'text-slate-400 hover:text-white hover:bg-slate-850'
@@ -1150,7 +1156,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       </div>
 
       {/* TAB 1: MODULAR LEARNING ENVIRONMENT */}
-      {learningTab === 'learn' && !currentModule && (
+      {expired && (learningTab === 'learn' || learningTab === 'discussions') &&
+        <p className="rounded-xl bg-slate-900 p-4 text-slate-200">Access has ended. You can still view your progress, finals and certificates.</p>}
+      {!expired && learningTab === 'learn' && !currentModule && (
         <div className="p-10 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4">
           <BookOpen className="w-10 h-10 text-slate-500 mx-auto" />
           <h3 className="text-base font-bold text-white">Course Content Not Available Yet</h3>
@@ -1167,7 +1175,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           </button>
         </div>
       )}
-      {learningTab === 'learn' && currentModule && (
+      {!expired && learningTab === 'learn' && currentModule && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Main Learning Canvas (8 cols) */}
           <div className="lg:col-span-8 space-y-5">
@@ -1977,7 +1985,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       )}
 
       {/* TAB 2: DISCUSSION FORUM */}
-      {learningTab === 'discussions' && useBackend && (
+      {!expired && learningTab === 'discussions' && useBackend && (
         <CourseDiscussionForum key={course.id} courseId={course.id} request={requestDiscussions} />
       )}
       {learningTab === 'discussions' && !useBackend && (
@@ -2192,7 +2200,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       )}
 
       {/* TAB 3: BOOK A SESSION WITH TREDA */}
-      {learningTab === 'book-session' && useBackend && <CourseBookings key={course.id} courseId={course.id} />}
+      {learningTab === 'book-session' && useBackend && <CourseBookings key={course.id} courseId={course.id} accessExpired={expired} />}
       {learningTab === 'book-session' && !useBackend && (
         <div className="space-y-6">
           <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
@@ -2853,7 +2861,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
         </div>
       )}
       {/* In-Platform Document Viewer Modal (Stage 3A) */}
-      {docViewer && (
+      {!expired && docViewer && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-4xl max-h-[90vh] rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl flex flex-col overflow-hidden text-left">
             <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-3">

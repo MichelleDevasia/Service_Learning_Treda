@@ -265,6 +265,8 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
       id: string;
       title: string;
       slug: string;
+      accessEndsAt?: string | null;
+      accessDays?: number | null;
       categoryName: string;
       shortDescription?: string | null;
       description?: string | null;
@@ -304,6 +306,8 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
       id: c.id,
       title: c.title,
       slug: c.slug,
+      accessEndsAt: c.accessEndsAt,
+      accessDays: c.accessDays,
       category: c.categoryName || 'General',
       shortDescription: c.shortDescription || c.description || '',
       fullDescription: c.description || c.shortDescription || '',
@@ -373,6 +377,8 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
           status: string;
           enrolledAt: string;
           completedAt?: string | null;
+          accessDeadline?: string | null;
+          accessExpired?: boolean;
           progressPercentage?: number;
           completedActivities?: number;
           totalActivities?: number;
@@ -382,10 +388,13 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     ])
       .then(([coursesRaw, enrolmentsRaw]) => {
         if (!mounted) return;
-        setBackendCourses(coursesRaw.map((c) => mapBackendCourse(c)));
         const activeEnrols = enrolmentsRaw.filter(
           (e) => e.status === 'active' || e.status === 'completed'
         );
+        setBackendCourses(coursesRaw.map(c => {
+          const enrolment = activeEnrols.find(item => item.courseId === c.id);
+          return { ...mapBackendCourse(c), accessDeadline: enrolment?.accessDeadline, accessExpired: enrolment?.accessExpired };
+        }));
         setEnrolledCourseIds(activeEnrols.map((e) => e.courseId));
         const idMap: Record<string, string> = {};
         for (const e of activeEnrols) {
@@ -504,9 +513,12 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
       const detail = await authService.request<{
         course: Parameters<typeof mapBackendCourse>[0];
         isEnrolled: boolean;
+        accessDeadline?: string | null;
+        accessExpired?: boolean;
         modules: Parameters<typeof mapBackendCourse>[1];
       }>(`/api/v1/courses/${courseId}`);
-      const mapped = mapBackendCourse(detail.course, detail.modules);
+      const mapped = { ...mapBackendCourse(detail.course, detail.modules),
+        accessDeadline: detail.accessDeadline, accessExpired: detail.accessExpired };
       setBackendCourses((prev) => prev.map((c) => (c.id === mapped.id ? mapped : c)));
       if (detail.isEnrolled && !enrolledCourseIds.includes(mapped.id)) {
         setEnrolledCourseIds((prev) => [...prev, mapped.id]);
@@ -571,9 +583,12 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     if (useBackend) {
       try {
         setCourseError(null);
-        const created = await authService.request<{ id: string }>(`/api/v1/courses/${courseId}/enrol`, {
+        const created = await authService.request<{ id: string; accessDeadline?: string | null; accessExpired?: boolean }>(`/api/v1/courses/${courseId}/enrol`, {
           method: 'POST',
         });
+        setBackendCourses(items => items.map(item => item.id === courseId ? {
+          ...item, accessDeadline: created.accessDeadline, accessExpired: created.accessExpired,
+        } : item));
         setEnrolledCourseIds((prev) => [...prev, courseId]);
         setEnrolmentIdsByCourse((prev) => ({ ...prev, [courseId]: created.id }));
         setCourseProgress((prev) => ({

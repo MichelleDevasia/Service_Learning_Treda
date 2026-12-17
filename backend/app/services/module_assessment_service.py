@@ -11,6 +11,7 @@ from app.models.assessment import (
 )
 from app.models.course import Course, CourseEnrolment, CourseModule
 from app.schemas.assessment import StudentGeneratedQuizResponse
+from app.services.course_access import require_course_access
 from app.services.course_service import _get_published_eligible_course
 
 
@@ -100,14 +101,17 @@ def validate_target(db, row):
             raise HTTPException(400, "Insufficient approved MCQs. Three-question mode needs three distinct options per question and one correct answer.")
 
 
-def require_enrolment(db, user, course_id, *, lock=False):
-    _get_published_eligible_course(db, course_id=course_id, current_user=user)
+def require_enrolment(db, user, course_id, *, lock=False, allow_expired=False):
+    course = _get_published_eligible_course(db, course_id=course_id, current_user=user)
     stmt = select(CourseEnrolment).where(
         CourseEnrolment.course_id == course_id, CourseEnrolment.user_id == user.id,
         CourseEnrolment.status.in_(("active", "completed")),
     ).order_by(CourseEnrolment.enrolled_at.desc())
     if not db.scalar(stmt.with_for_update() if lock else stmt):
         raise HTTPException(403, "Enrol in this course first.")
+    if not allow_expired:
+        require_course_access(db, course, user.id)
+    return course
 
 
 def require_activity(db, user, course_id, row, *, writing=True):

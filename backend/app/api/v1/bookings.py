@@ -12,6 +12,7 @@ from app.models.booking import CourseBooking
 from app.models.course import Course
 from app.models.user import User, utc_now
 from app.services.academic_service import log_lms_audit
+from app.services.course_access import access_deadline
 from app.services.module_assessment_service import require_enrolment, utc
 
 router = APIRouter(tags=["Course consultations"])
@@ -149,7 +150,7 @@ def clear_reservation(row):
 @router.get(path)
 def my_bookings(course_id: UUID, offset: Offset = 0, session=Depends(learner), db=Depends(get_db)):
     user = session[1]
-    require_enrolment(db, user, course_id)
+    require_enrolment(db, user, course_id, allow_expired=True)
     stmt = select(CourseBooking, Course.title).join(Course, Course.id == CourseBooking.course_id).where(
         CourseBooking.course_id == course_id, CourseBooking.learner_id == user.id,
     )
@@ -159,8 +160,11 @@ def my_bookings(course_id: UUID, offset: Offset = 0, session=Depends(learner), d
 @router.post(path, status_code=201)
 def request_booking(course_id: UUID, payload: BookingRequest, session=Depends(learner_write), db=Depends(get_db)):
     user = session[1]
-    require_enrolment(db, user, course_id, lock=True)
+    course = require_enrolment(db, user, course_id, lock=True)
     start = future_start(payload.requestedStart)
+    deadline = access_deadline(db, course, user.id)
+    if deadline and start >= deadline:
+        raise HTTPException(422, "Choose a consultation time before your course access ends.")
     duplicate = db.scalar(select(CourseBooking.id).where(
         CourseBooking.course_id == course_id, CourseBooking.learner_id == user.id,
         CourseBooking.requested_start == start, CourseBooking.status.in_(("pending", "proposed", "confirmed")),
@@ -178,7 +182,7 @@ def request_booking(course_id: UUID, payload: BookingRequest, session=Depends(le
 def learner_decision(course_id: UUID, booking_id: UUID, payload: LearnerDecision,
                      session=Depends(learner_write), db=Depends(get_db)):
     user = session[1]
-    require_enrolment(db, user, course_id, lock=True)
+    require_enrolment(db, user, course_id, lock=True, allow_expired=True)
     lock_schedule(db)
     row = get_booking(db, booking_id, course_id=course_id, user_id=user.id)
     if payload.action == "cancel":
@@ -226,8 +230,11 @@ def admin_schedule(booking_id: UUID, payload: Schedule, session=Depends(require_
     learner_user = db.get(User, row.learner_id)
     if learner_user.status != "active":
         raise HTTPException(409, "This learner cannot currently access the course.")
-    require_enrolment(db, learner_user, row.course_id)
+    course = require_enrolment(db, learner_user, row.course_id)
     start = future_start(payload.start)
+    deadline = access_deadline(db, course, learner_user.id)
+    if deadline and start >= deadline:
+        raise HTTPException(422, "Choose a consultation time before the learner's course access ends.")
     if payload.action == "confirm" and (row.status != "pending" or start != utc(row.requested_start)):
         raise HTTPException(409, "Propose a different time for the learner to accept.")
     if payload.action == "propose" and row.status == "confirmed" and start == utc(row.scheduled_start):

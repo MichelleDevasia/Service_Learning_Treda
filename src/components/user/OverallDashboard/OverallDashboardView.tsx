@@ -1,3 +1,4 @@
+import { courseAccessLabel } from '../../../services/courseAccess';
 import { LiveCertificateGallery } from './LiveCertificateGallery';
 import React, { useState } from 'react';
 import {
@@ -184,6 +185,9 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
                       <h4 className="text-sm font-bold text-white line-clamp-2 mt-1">
                         {c.title}
                       </h4>
+                        {useBackend && <p className="text-xs text-slate-400">
+                          {courseAccessLabel(c, Boolean(c.accessExpired))}
+                        </p>}
                       <div className="mt-3 space-y-1">
                         <div className="flex justify-between text-xs">
                           <span className="text-slate-400">Progress</span>

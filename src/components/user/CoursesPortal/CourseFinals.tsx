@@ -1,3 +1,4 @@
+import { useCourseAccessExpired } from '../../../services/courseAccess';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { authService } from '../../../services/authService';
 import { CERTIFICATES_UPDATED, downloadCourseCertificate } from '../../../services/certificateService';
@@ -16,10 +17,13 @@ interface Final {
   passingPercentage: number;
   questionCount: number;
   passed: boolean;
+  canResume?: boolean;
 }
 
 interface Status {
   finals: Final[];
+  accessExpired?: boolean;
+  accessDeadline?: string | null;
   courseworkPending: string[];
   pending: string[];
   certificate: Certificate | null;
@@ -46,6 +50,7 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
   const base = '/api/v1/courses/' + courseId;
   const path = base + '/final-assessments';
   const [status, setStatus] = useState<Status | null>(null);
+  const expired = useCourseAccessExpired(status || {});
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -314,6 +319,7 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
           )}
           {!showCertificate && status && (
             <>
+              {expired && <p className="text-sm text-amber-300">Course access has ended. A final started before expiry can still be resumed within its original timer.</p>}
               {!status.finals.length && <p>No final assessment is published for this course.</p>}
               {!!status.finals.length && <p className="text-sm text-slate-400">
                 The exam opens in fullscreen. Turn on Do Not Disturb on your device before starting. Leaving fullscreen, switching tabs, or using restricted shortcuts may trigger an incident warning.
@@ -325,8 +331,8 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
                     <p className="text-sm">{exam.questionCount} questions ? {exam.minutes} min ? Pass at {exam.passingPercentage}%</p>
                   </div>
                   {exam.passed ? <span className="text-emerald-300">Passed</span> :
-                    <button type="button" className={control} disabled={busy || !!status.courseworkPending.length}
-                      onClick={() => void start(exam)}>Start or resume final</button>}
+                    <button type="button" className={control} disabled={busy || (!exam.canResume && (expired || !!status.courseworkPending.length))}
+                      onClick={() => void start(exam)}>{exam.canResume ? 'Resume final' : 'Start or resume final'}</button>}
                 </article>
               ))}
             </>

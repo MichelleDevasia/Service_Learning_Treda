@@ -49,6 +49,10 @@ export interface CourseModule {
 }
 
 export interface Course {
+  accessEndsAt?: string | null;
+  accessDays?: number | null;
+  accessDeadline?: string | null;
+  accessExpired?: boolean;
   id: string;
   title: string;
   slug: string;

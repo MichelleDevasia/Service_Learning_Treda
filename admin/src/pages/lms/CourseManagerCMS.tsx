@@ -1,3 +1,4 @@
+import { CourseAccessSettings, type AccessPolicy } from '../../components/lms/CourseAccessSettings';
 import { CourseFinalsAdmin } from '../../components/lms/CourseFinalsAdmin';
 import { CourseDiscussionForum } from '../../../../src/components/common/CourseDiscussionForum';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -35,7 +36,7 @@ interface BackendCategory {
   slug: string;
 }
 
-interface BackendCourseListItem {
+interface BackendCourseListItem extends AccessPolicy {
   id: string;
   categoryId: string;
   categoryName: string;
@@ -210,6 +211,7 @@ export const CourseManagerCMS: React.FC = () => {
   const [hours, setHours] = useState(20);
   const [defaultDocReadingMinutes, setDefaultDocReadingMinutes] = useState('');
   const [courseDefaultReadingMinutes, setCourseDefaultReadingMinutes] = useState('');
+  const [accessPolicy, setAccessPolicy] = useState<(AccessPolicy & { id: string }) | null>(null);
   const [level, setLevel] = useState<Course['level']>('Intermediate');
   const [isFree, setIsFree] = useState(false);
   const [price, setPrice] = useState(2999);
@@ -442,6 +444,7 @@ export const CourseManagerCMS: React.FC = () => {
           .catch(() => null),
       ]);
       setCourseAnalytics(analytics);
+      setAccessPolicy({ id: courseId, accessEndsAt: detail.accessEndsAt, accessDays: detail.accessDays });
       setCourseDefaultReadingMinutes(
         detail.defaultDocReadingSeconds ? String(Math.round(detail.defaultDocReadingSeconds / 60)) : ''
       );
@@ -1728,6 +1731,18 @@ export const CourseManagerCMS: React.FC = () => {
                 <details className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
                   <summary className="cursor-pointer font-semibold text-white">Final assessments and certificates</summary>
                   <div className="mt-3"><CourseFinalsAdmin key={selectedCourse.id} courseId={selectedCourse.id} /></div>
+                </details>
+              )}
+
+              {useBackend && (
+                <details className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+                  <summary className="cursor-pointer font-semibold text-white">Course access period</summary>
+                  <div className="mt-3">
+                    {accessPolicy?.id === selectedCourse.id ? <CourseAccessSettings key={selectedCourse.id}
+                      courseId={selectedCourse.id} policy={accessPolicy} onSaved={saved => setAccessPolicy({
+                        id: selectedCourse.id, accessEndsAt: saved.accessEndsAt, accessDays: saved.accessDays,
+                      })} /> : <p className="text-sm text-slate-400">Waiting for course settings...</p>}
+                  </div>
                 </details>
               )}
 

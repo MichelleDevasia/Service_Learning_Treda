@@ -65,6 +65,8 @@ class Course(Base):
             "default_doc_reading_seconds IS NULL OR (default_doc_reading_seconds >= 1 AND default_doc_reading_seconds <= 14400)",
             name="ck_courses_default_doc_reading_seconds_range",
         ),
+        CheckConstraint("access_days IS NULL OR access_days BETWEEN 1 AND 3650", name="ck_courses_access_days"),
+        CheckConstraint("access_days IS NULL OR access_ends_at IS NULL", name="ck_courses_access_policy"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -85,6 +87,8 @@ class Course(Base):
     supported_languages: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
     difficulty_level: Mapped[str] = mapped_column(String(30), nullable=False, default="Beginner")
     estimated_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    access_ends_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    access_days: Mapped[Optional[int]] = mapped_column(Integer)
     default_doc_reading_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     course_type: Mapped[str] = mapped_column(String(40), nullable=False, default="certification", index=True)
     price: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
