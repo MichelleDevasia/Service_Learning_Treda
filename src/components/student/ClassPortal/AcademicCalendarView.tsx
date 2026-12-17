@@ -22,7 +22,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   extraEvents = [],
   title = 'Academic Calendar',
 }) => {
-  const { calendarEvents } = useStudentPortal();
+  const { calendarEvents, calendarError, classSessionsError, classSessionsLoading, reloadClassSessions } = useStudentPortal();
 
   const [currentView, setCurrentView] = useState<'month' | 'week' | 'day'>('month');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -74,11 +74,17 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
     assignment: { label: 'Assignment Due', bg: 'bg-amber-950/40', text: 'text-amber-300', border: 'border-amber-800/60', dot: 'bg-amber-400' },
     exam: { label: 'Examination', bg: 'bg-rose-950/40', text: 'text-rose-300', border: 'border-rose-800/60', dot: 'bg-rose-400' },
     holiday: { label: 'Holiday', bg: 'bg-purple-950/40', text: 'text-purple-300', border: 'border-purple-800/60', dot: 'bg-purple-400' },
+    term: { label: 'Semester Dates', bg: 'bg-cyan-950/40', text: 'text-cyan-300', border: 'border-cyan-800/60', dot: 'bg-cyan-400' },
     announcement: { label: 'Announcement', bg: 'bg-blue-950/40', text: 'text-blue-300', border: 'border-blue-800/60', dot: 'bg-blue-400' },
   };
 
   return (
     <div className="space-y-6 text-left">
+      {classSessionsLoading && <p role="status" className="mb-2 text-sm text-slate-400">Loading academic sessions...</p>}
+      {(classSessionsError || calendarError) && <div className="mb-2 text-sm text-rose-300">
+        <p role="alert">{classSessionsError || calendarError}</p>
+        <button type="button" className="underline" onClick={reloadClassSessions}>Retry loading academic sessions</button>
+      </div>}
       {/* Header with View Controls & Category Chips */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900 border border-slate-800">
         <div>
