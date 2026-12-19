@@ -2,7 +2,8 @@ from datetime import timedelta, timezone
 from io import BytesIO
 from uuid import UUID
 
-from PIL import Image
+from PIL import Image, ImageDraw
+from app.services.certificate_design import png, raster
 from pypdf import PdfReader
 
 from app.models.certificate import IssuedDesign
@@ -14,6 +15,26 @@ from test_stage3d_course_completion_and_analytics import _make_pdf_bytes, _seed_
 from test_stage4_module_assessments import stage4
 
 library = "/api/v1/admin/certificate-templates"
+
+
+def test_remove_and_restore_institution(stage4, client):
+    headers = stage4[0]
+    template = client.post(library, headers=headers, data={"name": "Optional fields"},
+                           files={"file": ("design.pdf", _make_pdf_bytes())}).json()
+    original = template["fields"]
+    reduced = [field for field in original if field["kind"] != "institution"]
+    for fields in (reduced, original):
+        path = library + "/versions/" + template["versionId"]
+        sample = client.post(path + "/preview?pdf=true", headers=headers, json={"fields": fields})
+        lines = PdfReader(BytesIO(sample.content)).pages[0].extract_text().splitlines()
+        assert ("TREDA" in lines) == (fields == original)
+        saved = client.post(path + "/layout", headers=headers, json={"fields": fields})
+        assert saved.is_success, saved.text
+        template = client.get(library).json()[0]
+        assert template["fields"] == fields
+    for invalid in ([], original + [original[0]]):
+        path = library + "/versions/" + template["versionId"] + "/layout"
+        assert client.post(path, headers=headers, json={"fields": invalid}).status_code == 422
 
 
 def test_template_issuance(stage4, client, db_session):
@@ -52,9 +73,14 @@ def test_template_issuance(stage4, client, db_session):
     logo = BytesIO()
     Image.new("RGB", (180,100), "green").save(logo, "PNG")
     asset = upload("logo.png", logo.getvalue(), library+"/images").json()["id"]
+    signature = Image.new("RGBA",(100,40),(0,0,0,0))
+    ImageDraw.Draw(signature).rectangle((10,15,90,25),fill=(0,0,0,255))
+    sign_id = upload("sign.png", png(signature), library+"/images").json()["id"]
     layout = item["fields"]
+    next(box for box in layout if box["kind"]=="date")["dateFormat"]="iso"
     layout[0].update(x=.1, w=.8, color="#FF0000", font="Times")
     layout.extend([dict(kind="logo",asset=asset,x=0,y=0,w=.1,h=.1),
+                   dict(kind="signature",asset=sign_id,x=.05,y=.55,w=.2,h=.08,ink="auto",background="auto"),
                    dict(kind="qr",x=.7,y=.7,w=.25,h=.25),
                    dict(kind="text",text="First layout",x=.1,y=.2,w=.8,h=.08)])
     assert client.post(version+"/preview", json={"fields":layout}, headers=admin).content.startswith(b"\x89PNG")
@@ -103,13 +129,14 @@ def test_template_issuance(stage4, client, db_session):
         data = client.get(url+"/certificate/download").content
         text = PdfReader(BytesIO(data)).pages[0].extract_text()
         completed = db_session.query(CourseEnrolment).filter_by(course_id=UUID(course)).one().completed_at
-        date = utc(completed).astimezone(timezone(timedelta(hours=5,minutes=30))).strftime("%d %B %Y")
+        date = utc(completed).astimezone(timezone(timedelta(hours=5,minutes=30))).strftime("%Y-%m-%d" if course==first else "%d %B %Y")
         for name in [cert["id"], "Student CERT101", "TREDA College", date, cert["courseTitle"]]:
             assert name in text, text
         assert "Anita Sharma" not in text
         return cert["id"], data, text
 
     code, original, text = finish(first,assignment)
+    assert max(raster(original,800)[0].convert("RGB").getpixel((120,472))) < 30
     assert "Dr Patel" in text and "First layout" in text
     client.cookies.update(admin_cookies)
     updated = client.post(version+"/layout",headers=admin,json={"fields":layout}).json()
