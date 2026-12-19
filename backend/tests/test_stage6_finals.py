@@ -11,6 +11,7 @@ from test_stage4_module_assessments import stage4
 @pytest.mark.parametrize("role", ["student", "user"])
 def test_final_to_certificate(stage4, client, db_session, role):
     admin, base, listing, assignment_id, quiz_id, quiz_spec = stage4
+    admin_cookies = dict(client.cookies)
     optional = client.post("/api/v1/admin/assessments/quizzes", headers=admin,
                            json={**quiz_spec, "title": "Optional practice", "isRequired": False})
     assert optional.is_success, optional.text
@@ -105,10 +106,38 @@ def test_final_to_certificate(stage4, client, db_session, role):
     assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
     assert cert["id"] in PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
 
+    # A template assigned after completion should provide a second presentation
+    # of the same award, with the earlier default still available.
+    from test_stage3d_course_completion_and_analytics import _make_pdf_bytes
+    learner_cookies = dict(client.cookies)
+    client.cookies.clear()
+    client.cookies.update(admin_cookies)
+    template = client.post("/api/v1/admin/certificate-templates", headers=admin, data={"name":"Late design"},
+                           files={"file":("new.pdf",_make_pdf_bytes())}).json()
+    settings = admin_path.removesuffix("/final-assessments") + "/certificate-settings"
+    layout = template["fields"] + [dict(kind="text",text="Custom award",x=.1,y=.25,w=.8,h=.05)]
+    saved = client.put(settings, headers=admin, json=dict(versionId=template["versionId"],revision=None,
+                                                        override={"fields":layout}))
+    assert saved.is_success, saved.text
+    client.cookies.clear()
+    client.cookies.update(learner_cookies)
+    assert client.get("/api/v1/certificates").json()[0]["hasOriginal"]
+    updated = client.get(certificate_path + "/download")
+    assert updated.is_success
+    page = PdfReader(BytesIO(updated.content)).pages[0]
+    assert "Custom award" in page.extract_text() and cert["id"] in page.extract_text()
+    assert cert["learnerName"] in page.extract_text() and cert["courseTitle"] in page.extract_text()
+    assert client.get(certificate_path + "/download").content == updated.content
+    original = client.get(certificate_path + "/download?original=true")
+    assert PdfReader(BytesIO(original.content)).pages[0].extract_text() == PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+    gallery = client.get("/api/v1/certificates").json()
+    assert len(gallery)==1 and gallery[0]["hasOriginal"] and gallery[0]["id"]==cert["id"]
+
     token, _ = _seed_community_login(client, db_session, "other_final_learner")
     other = {"X-CSRF-Token": token}
     assert client.post(base + "/enrol", headers=other).is_success
     assert client.get(certificate_path + "/download").status_code == 404
+    assert client.get(certificate_path + "/download?original=true").status_code == 404
     assert client.post(incident_url, headers=other, json=incident).status_code == 404
     assert client.get("/api/v1/certificates").json() == []
     client.cookies.clear()

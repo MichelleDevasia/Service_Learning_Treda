@@ -1,4 +1,8 @@
 from datetime import timezone
+from PIL import Image
+from app.services.certificate_styles import catalog, suggestions, process_image, region
+from app.services.storage_service import get_storage_provider
+from app.core.config import get_settings
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
@@ -11,7 +15,7 @@ from app.db.session import get_db
 from app.models.certificate import Artwork, Assignment, Template, Version
 from app.models.user import User
 from app.services.academic_service import log_lms_audit
-from app.services.certificate_design import Design, defaults, ingest, png, raster, render
+from app.services.certificate_design import Design, Element, defaults, ingest, png, raster, render
 from app.services.final_exam_service import lock_course
 
 router = APIRouter(prefix="/admin", tags=["Certificate templates"])
@@ -19,6 +23,9 @@ library = "/certificate-templates"
 settings = "/courses/{course_id}/certificate-settings"
 admin = require_role("admin")
 private = {"Cache-Control": "private, no-store"}
+sample = dict(student="Anita Sharma", course="Certificate in Clinical Addiction Counselling",
+              date="17 December 2026", id="CERT-TREDA-2026-001", institution="TREDA",
+              instructor="Sample instructor", link="https://example.invalid/sample")
 
 
 def required(db, model, key, lock=False):
@@ -73,7 +80,41 @@ def create(file: UploadFile, name: str = Form(), session=Depends(require_admin_c
 def image(file: UploadFile, session=Depends(require_admin_csrf), db=Depends(get_db)):
     art = ingest(db, file, session[1], image_only=True)
     commit(db, session, "CERTIFICATE_IMAGE_ADDED", art.id)
-    return {"id": art.id}
+    return {"id": art.id, "aspect": art.width / art.height}
+
+
+@router.get(library + "/versions/{vid}/styles")
+def styles(vid: UUID, session=Depends(admin), db=Depends(get_db)):
+    version = required(db, Version, vid)
+    art = db.get(Artwork, version.artwork_id)
+    with Image.open(get_storage_provider().resolve_local_path(storage_key=art.background)) as image:
+        config = get_settings()
+        return dict(groups=catalog(), suggestions=suggestions(image), portal=config.PORTAL_URL,
+                    api=config.CERTIFICATE_API_ORIGIN, prefix=config.API_V1_PREFIX)
+
+
+@router.post(library + "/versions/{vid}/signature-preview")
+def signature_preview(vid: UUID, field: Element, session=Depends(require_admin_csrf), db=Depends(get_db)):
+    if field.kind != "signature" or not field.asset:
+        raise HTTPException(422, "Choose a signature image.")
+    version = required(db, Version, vid)
+    art = required(db, Artwork, version.artwork_id)
+    asset = required(db, Artwork, field.asset)
+    if asset.extension == "pdf":
+        raise HTTPException(422, "Choose a signature image.")
+    store = get_storage_provider()
+    with Image.open(store.resolve_local_path(storage_key=art.background)) as page:
+        crop = region(page.convert("RGBA"), field)
+        background = Image.new("RGB", crop.size, "white")
+        background.paste(crop, mask=crop.getchannel("A"))
+    with Image.open(store.resolve_local_path(storage_key=asset.background)) as source:
+        original = source.convert("RGBA")
+        processed = process_image(original, field, background)
+    pair = Image.new("RGBA", (800, 200))
+    for i, image in enumerate((original, processed)):
+        image.thumbnail((392, 192), Image.Resampling.LANCZOS)
+        pair.paste(image, (400*i + (400-image.width)//2, (200-image.height)//2))
+    return Response(png(pair), media_type="image/png", headers=private)
 
 
 class Metadata(BaseModel):
@@ -111,23 +152,24 @@ def publish(db, session, template, artwork_id, layout):
 @router.post(library + "/versions/{vid}/layout")
 def shared(vid: UUID, body: Design, session=Depends(require_admin_csrf), db=Depends(get_db)):
     template, previous = latest(db, vid)
-    return publish(db, session, template, previous.artwork_id, body.validated(db))
+    layout = body.validated(db)
+    render(db, previous, layout, sample)
+    return publish(db, session, template, previous.artwork_id, layout)
 
 
 @router.post(library + "/versions/{vid}/replace")
 def replace(vid: UUID, file: UploadFile, session=Depends(require_admin_csrf), db=Depends(get_db)):
     template, previous = latest(db, vid)
     art = ingest(db, file, session[1])
+    render(db, Version(artwork_id=art.id), previous.layout, sample)
     return publish(db, session, template, art.id, previous.layout)
 
 
 @router.post(library + "/versions/{vid}/preview")
 def preview(vid: UUID, body: Design, pdf: bool = False, session=Depends(require_admin_csrf), db=Depends(get_db)):
     version = required(db, Version, vid)
-    sample = dict(student="Anita Sharma", course="Certificate in Clinical Addiction Counselling",
-                  date="17 December 2026", id="CERT-TREDA-2026-001", institution="TREDA",
-                  instructor="Sample instructor", link="https://example.invalid/sample")
-    data = render(db, version, body.validated(db), sample)
+
+    data = render(db, version, body.validated(db, preview=not pdf), sample)
     if pdf:
         return Response(data, media_type="application/pdf", headers=private)
     return Response(png(raster(data, 1400)[0]), media_type="image/png", headers=private)
@@ -159,6 +201,8 @@ def assign(course_id: UUID, body: Selection, session=Depends(require_admin_csrf)
         row = row or Assignment(course_id=course_id)
         row.version_id = body.versionId
         row.layout = body.override.validated(db) if body.override else None
+        version = required(db, Version, body.versionId)
+        render(db, version, row.layout or version.layout, sample)
         row.revision = uuid4()
         db.add(row)
     elif row:

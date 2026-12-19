@@ -11,8 +11,8 @@ from sqlalchemy import delete, select
 
 from app.api.deps import require_admin_csrf, require_role, require_role_csrf
 from app.db.session import get_db
-from app.models.certificate import IssuedDesign
-from app.services.certificate_design import save_pdf
+from app.models.certificate import Assignment, IssuedDesign
+from app.services.certificate_design import personalize, save_pdf
 from app.services.storage_service import get_storage_provider
 from app.models.course import Course
 from app.models.final_exam import CourseCertificate, FinalAttempt, FinalExam, FinalQuestionBank
@@ -20,7 +20,7 @@ from app.models.user import User, utc_now
 from app.services.academic_service import log_lms_audit
 from app.services.course_access import access_deadline, access_expired
 from app.services.final_exam_service import (
-    certificate_info, course_exams, exam_status, get_certificate, get_exam, issue_if_eligible,
+    certificate_info, course_exams, exam_status, get_exam, issue_if_eligible,
     lock_course, passed_exams, pending_coursework,
 )
 from app.services.module_assessment_service import require_enrolment, utc
@@ -348,10 +348,14 @@ def issue_certificate(course_id: UUID, session=Depends(writer), db=Depends(get_d
 
 @router.get("/certificates")
 def learner_certificates(session=Depends(learner), db=Depends(get_db)):
-    rows = db.scalars(select(CourseCertificate).where(
-        CourseCertificate.user_id == session[1].id,
-    ).order_by(CourseCertificate.issued_at.desc()))
-    return [{**certificate_info(cert), "courseId": cert.course_id} for cert in rows]
+    rows = db.execute(select(CourseCertificate, IssuedDesign.values, Assignment.version_id)
+                      .outerjoin(IssuedDesign, IssuedDesign.certificate_id == CourseCertificate.id)
+                      .outerjoin(Assignment, Assignment.course_id == CourseCertificate.course_id)
+                      .where(CourseCertificate.user_id == session[1].id)
+                      .order_by(CourseCertificate.issued_at.desc()))
+    return [{**certificate_info(cert), "courseId": cert.course_id,
+             "hasOriginal": bool(values.get("originalDefault") if values else assigned)}
+            for cert, values, assigned in rows]
 
 
 @router.get("/certificates/{code}/verify")
@@ -363,7 +367,7 @@ def verify_certificate(code: UUID, db=Depends(get_db)):
 
 
 @router.get("/courses/{course_id}/certificate/download")
-def download_certificate(course_id: UUID, session=Depends(learner), db=Depends(get_db)):
+def download_certificate(course_id: UUID, session=Depends(learner), db=Depends(get_db), original: bool = False):
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER
     from reportlab.lib.pagesizes import A4, landscape
@@ -371,19 +375,29 @@ def download_certificate(course_id: UUID, session=Depends(learner), db=Depends(g
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
     from xml.sax.saxutils import escape
 
-    cert = get_certificate(db, course_id, session[1].id)
+    # Lock the award itself, since a default award has no design row to lock.
+    cert = db.scalar(select(CourseCertificate).where(
+        CourseCertificate.course_id == course_id, CourseCertificate.user_id == session[1].id
+    ).with_for_update())
     if not cert:
         raise HTTPException(404, "No certificate has been issued for this course.")
-    design = db.get(IssuedDesign, cert.id, with_for_update=True)
-    if design:
-        try:
+    design = db.get(IssuedDesign, cert.id)
+    data = None
+    try:
+        if design is None and not original:
+            # First preview/download after an admin assigned a template.
+            data = personalize(db, cert, original_default=True)
+            if data is not None:
+                db.commit()
+        elif design and not (original and design.values.get("originalDefault")):
             if design.pdf:
                 data = get_storage_provider().resolve_local_path(storage_key=design.pdf).read_bytes()
             else:
                 data = save_pdf(db, design)
                 db.commit()
-        except OSError as exc:
-            raise HTTPException(503, "Certificate storage unavailable. Please retry.") from exc
+    except OSError as exc:
+        raise HTTPException(503, "Certificate storage unavailable. Please retry.") from exc
+    if data is not None:
         return Response(data, media_type="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="TREDA-{cert.id}.pdf"',
             "Cache-Control": "private, no-store",

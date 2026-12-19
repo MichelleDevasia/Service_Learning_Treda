@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/treda_lms"
 
     # Frontend URLs & CORS
+    CERTIFICATE_API_ORIGIN: str = ""
     PORTAL_URL: str = "http://localhost:5173"
     ADMIN_URL: str = "http://localhost:5174"
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174"
