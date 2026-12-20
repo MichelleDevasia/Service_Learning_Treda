@@ -58,6 +58,7 @@ from app.models.document_assessment import (
 from app.models.booking import CourseBooking
 from app.models.final_exam import CourseCertificate, FinalAttempt, FinalExam, FinalQuestionBank
 from app.models.discussion import DiscussionPost, DiscussionVote
+from app.models.live import LiveClass, Participation, Delivery
 from app.models.user import (
     AdminProfile,
     AuthAuditLog,

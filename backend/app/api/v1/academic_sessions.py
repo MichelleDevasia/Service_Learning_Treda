@@ -56,6 +56,10 @@ def get_session(db, session_id, *, lock=False):
     row = db.scalar(stmt.with_for_update() if lock else stmt)
     if row is None:
         raise HTTPException(404, "Class session not found.")
+    if lock:
+        from app.models.live import LiveClass
+        if db.scalar(select(LiveClass.id).where(LiveClass.session_id == row.id)):
+            raise HTTPException(409, "Manage this session in Live Classes. Attendance is join-based.")
     return row
 
 

@@ -1,3 +1,5 @@
+import {Join} from '../../common/LiveClasses';
+import {LiveContext,ist,timeRange} from '../../../services/live';
 import React, { useMemo, useState } from 'react';
 import {
   Calendar as CalendarIcon,
@@ -26,15 +28,23 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
 
   const [currentView, setCurrentView] = useState<'month' | 'week' | 'day'>('month');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [selectedEvent, setSelectedEvent] = useState<AcademicEvent | null>(null);
+  const [selection, setSelectedEvent] = useState<AcademicEvent | null>(null);
   const [activeMonthDate, setActiveMonthDate] = useState<Date>(() => new Date());
 
+  const live = React.useContext(LiveContext);
   const combinedEvents = useMemo(() => {
     const map = new Map<string, AcademicEvent>();
     [...calendarEvents, ...extraEvents].forEach((e) => map.set(e.id, e));
+    for (const row of live) {
+      const id=row.sessionId || row.id;
+      map.set(id,{id,title:row.title+' - '+row.state,category:'class',date:ist(row.startsAt).slice(0,10),
+        time:timeRange(row),subjectCode:row.subject,description:[row.teacher,row.course,row.description].join(' | ')});
+    }
     return Array.from(map.values());
-  }, [calendarEvents, extraEvents]);
+  }, [calendarEvents, extraEvents, live]);
 
+  const selectedEvent = combinedEvents.find(e=>e.id===selection?.id);
+  const selectedLive=live.find(r=>(r.sessionId||r.id)===selectedEvent?.id);
   const filteredEvents = combinedEvents.filter((evt) => {
     if (selectedCategory === 'all') return true;
     return evt.category === selectedCategory;
@@ -292,7 +302,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
       {/* Event Details Modal */}
       {selectedEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-6 text-left relative">
+          <div className="w-full max-w-md max-h-[90vh] overflow-auto break-words rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-6 text-left relative">
             <button
               onClick={() => setSelectedEvent(null)}
               className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
@@ -313,6 +323,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                 <Clock className="w-4 h-4 text-emerald-400" />
                 <span>{selectedEvent.date} ({selectedEvent.time})</span>
               </div>
+              {selectedLive && <Join row={selectedLive}/>}
               {selectedEvent.location && (
                 <div className="flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-amber-400" />

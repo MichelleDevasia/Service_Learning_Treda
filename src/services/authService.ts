@@ -54,6 +54,8 @@ const mockRegisteredUsers: Map<string, { user: UserProfile; passwordHash: string
 ]);
 
 class AuthService {
+  liveCsrf() { return inMemoryCsrfToken || readCookie(CSRF_COOKIE_NAME) || ''; }
+
   isBackendConfigured(): boolean {
     return Boolean(API_BASE_URL);
   }
@@ -407,16 +409,18 @@ class AuthService {
     if (!API_BASE_URL) {
       return this.getCurrentUser();
     }
+    const signal = AbortSignal.timeout(15000);
     try {
       const result = await this.request<AuthResponse & { csrfToken?: string }>('/api/v1/auth/me', {
-        method: 'GET',
+        method: 'GET', signal,
       });
       if (result.success && result.user) {
         this.applyBackendSession(result);
         return result.user;
       }
       return null;
-    } catch {
+    } catch (error) {
+      if (signal.aborted || error instanceof TypeError) throw error;
       inMemoryUser = null;
       inMemoryCsrfToken = null;
       return null;

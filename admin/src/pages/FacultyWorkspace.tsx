@@ -1,5 +1,6 @@
 import { NotificationInbox } from '../../../src/components/common/NotificationInbox';
 import { useEffect, useState } from 'react';
+import {LiveClasses} from './LiveClasses';
 import { adminAuthService as api } from '../services/adminAuthService';
 import type { Grant } from '../components/users/FacultyPermissions';
 
@@ -181,13 +182,14 @@ export function FacultyWorkspace({logout}:{logout:()=>Promise<void>}) {
         <NotificationInbox api={api} />
         <button className={button} onClick={logout}>Sign out</button>
       </header>{status}
+      <LiveClasses page="live-all" faculty/>
       <div className="flex items-end gap-3">
         <label className="min-w-0 grow">Assigned class<select className={field} value={current?.id || ''} onChange={e=>setId(e.target.value)}>
           {data?.map(g => <option key={g.id} value={g.id}>{g.label}</option>)}
         </select></label>
         <button className={button} onClick={refresh}>Refresh</button>
       </div>
-      {data?.length === 0 && <p>No active classes assigned. Contact the Super Administrator.</p>}
+      {data?.length === 0 && <p>No academic permissions assigned. Contact the Super Administrator.</p>}
       {current && <ClassWork key={current.id} grant={current}/>}
     </div>
   </main>;

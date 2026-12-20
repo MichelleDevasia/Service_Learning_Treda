@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { Mail, ShieldAlert, ArrowRight, UserPlus } from 'lucide-react';
 import { Input } from '../common/Input';
 import { PasswordField } from './PasswordField';
@@ -10,6 +10,7 @@ import { authService } from '../../services/authService';
 
 export const UserLoginForm: React.FC = () => {
   const navigate = useNavigate();
+  const fromLiveClasses = useLocation().state?.from?.hash === "#live-classes";
 
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -52,7 +53,7 @@ export const UserLoginForm: React.FC = () => {
       });
 
       if (response.success && response.user?.role === 'user') {
-        navigate('/user/dashboard', { replace: true });
+        navigate('/user/dashboard' + (fromLiveClasses ? '#live-classes' : ''), { replace: true });
       } else {
         throw new Error('Authentication succeeded but user role mismatch.');
       }

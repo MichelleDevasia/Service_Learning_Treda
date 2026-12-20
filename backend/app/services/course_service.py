@@ -1697,7 +1697,8 @@ def get_learner_course_detail(
 
 
 def enrol_learner_in_course(
-    db: Session, *, course_id: uuid.UUID, current_user: User, ip_address: Optional[str]
+    db: Session, *, course_id: uuid.UUID, current_user: User, ip_address: Optional[str],
+    actor: Optional[User] = None,
 ) -> CourseEnrolmentResponse:
     course = _get_published_eligible_course(db, course_id=course_id, current_user=current_user)
 
@@ -1728,7 +1729,7 @@ def enrol_learner_in_course(
     db.flush()
     log_lms_audit(
         db,
-        actor=current_user,
+        actor=actor or current_user,
         action="COURSE_ENROLLED",
         entity_type="course_enrolment",
         entity_id=enrol.id,

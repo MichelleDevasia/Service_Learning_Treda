@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     # Frontend URLs & CORS
     CERTIFICATE_API_ORIGIN: str = ""
+    LIVE_API_URL: str = "http://localhost:8000"
     PORTAL_URL: str = "http://localhost:5173"
     ADMIN_URL: str = "http://localhost:5174"
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174"

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 
 export type AdminSection =
+  | 'live-overview' | 'live-schedule' | 'live-all' | 'live-now'
   | 'dashboard'
   | 'cms-login'
   | 'publications'
@@ -23,6 +24,7 @@ export type AdminSection =
   | 'course-feedback'
   | 'assessments'
   | 'bookings'
+  | 'enrolled-students'
   | 'users'
   | 'audit';
 
@@ -38,7 +40,7 @@ interface AdminSidebarProps {
 interface NavItem {
   id: AdminSection;
   label: string;
-  category: 'Overview' | 'CMS Engine' | 'LMS Administration' | 'Operations' | 'Governance';
+  category: 'Live Classes' | 'Overview' | 'CMS Engine' | 'LMS Administration' | 'Operations' | 'Governance';
   icon: React.ReactNode;
   badge?: number;
 }
@@ -99,11 +101,23 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       badge: pendingBadges.evaluations,
     },
     {
+      id: 'live-overview', label:'Overview', category:'Live Classes', icon:<LayoutDashboard size={16}/>,
+    },
+    { id:'live-schedule',label:'Schedule Class',category:'Live Classes',icon:<CalendarCheck2 size={16}/> },
+    { id:'live-all',label:'All Classes',category:'Live Classes',icon:<BookOpen size={16}/> },
+    { id:'live-now',label:'Live Now',category:'Live Classes',icon:<MessageSquare size={16}/> },
+    {
       id: 'bookings',
       label: 'Sessions & Doubt Clearing',
       category: 'Operations',
       icon: <CalendarCheck2 className="w-4 h-4" />,
       badge: pendingBadges.bookings,
+    },
+    {
+      id: 'enrolled-students',
+      label: 'Enrolled Students',
+      category: 'Operations',
+      icon: <GraduationCap className="w-4 h-4" />,
     },
     {
       id: 'users',
@@ -139,8 +153,10 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         {items.map((item) => {
           const isActive = currentSection === item.id;
           return (
+            <React.Fragment key={item.id}>
+            {item.id==='live-overview'&&<h3 className="px-3 pt-4 text-xs font-bold tracking-widest text-amber-400">LIVE CLASSES</h3>}
+            {item.id==='bookings'&&<h3 className="px-3 pt-4 text-xs font-bold tracking-widest text-slate-400">OPERATIONS</h3>}
             <button
-              key={item.id}
               onClick={() => onSelectSection(item.id)}
               className={`
                 w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold
@@ -164,7 +180,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                   {item.badge}
                 </span>
               )}
-            </button>
+            </button></React.Fragment>
           );
         })}
       </nav>

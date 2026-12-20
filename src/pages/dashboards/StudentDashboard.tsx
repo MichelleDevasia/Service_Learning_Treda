@@ -1,3 +1,5 @@
+import {LivePanel} from '../../components/common/LiveClasses';
+import {LiveContext,useClasses} from '../../services/live';
 import { ProfileEditor } from '../../components/common/ProfileEditor';
 import { authService } from '../../services/authService';
 import React, { useState } from 'react';
@@ -28,6 +30,7 @@ import { Calendar, Layers } from 'lucide-react';
 import type { Course } from '../../types/course';
 
 const VALID_SECTIONS: StudentNavSection[] = [
+  'live-classes',
   'personal-dashboard',
   'class-portal',
   'exam-portal',
@@ -56,15 +59,18 @@ const StudentDashboardContent: React.FC = () => {
     selectSubject,
     calendarEvents,
     calendarEntries,
+    reloadClassSessions,
   } = useStudentPortal();
 
   const [examQuizId, setExamQuizId] = useState<string>();
+  const live = useClasses(authService);
   const [currentSection, setCurrentSection] = useState<StudentNavSection>(
     getInitialStudentSection,
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const navigateSection = (sec: StudentNavSection) => {
+    if (sec==='attendance' && authService.isBackendConfigured()) reloadClassSessions();
     setCurrentSection(sec);
     if (window.location.hash !== `#${sec}`) {
       window.history.replaceState(null, '', `#${sec}`);
@@ -115,7 +121,9 @@ const StudentDashboardContent: React.FC = () => {
         />
 
         {/* Main Content Area */}
+        <LiveContext.Provider value={live.rows}>
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <LivePanel rows={live.rows} error={live.error} show={currentSection==='live-classes'}/>
           {currentSection === 'personal-dashboard' && authService.isBackendConfigured() && (
             <div className="mb-4 flex justify-end">
               <button className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-teal-300"
@@ -270,6 +278,7 @@ const StudentDashboardContent: React.FC = () => {
           {/* SECTION 6: ATTENDANCE */}
           {currentSection === 'attendance' && <AttendanceView />}
         </main>
+        </LiveContext.Provider>
       </div>
     </div>
   );

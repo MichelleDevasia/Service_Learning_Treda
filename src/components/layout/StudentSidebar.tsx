@@ -16,6 +16,7 @@ import {
 import { useStudentPortal } from '../../context/StudentPortalContext';
 
 export type StudentNavSection =
+  | 'live-classes'
   | 'personal-dashboard'
   | 'class-portal'
   | 'exam-portal'
@@ -46,6 +47,9 @@ const NAV_ITEMS: NavItem[] = [
     badge: 'Home',
     icon: <LayoutDashboard className="w-4 h-4" />,
     description: 'Timetable, Calendar, Deadlines, Holidays & To-do',
+  },
+  {
+    id: 'live-classes', label:'Live Classes', icon:<CalendarCheck2 size={16}/>, description:'Upcoming and live sessions',
   },
   {
     id: 'class-portal',
