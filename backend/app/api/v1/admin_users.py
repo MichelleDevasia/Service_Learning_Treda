@@ -56,6 +56,15 @@ def admin_get_user(
     return _to_admin_user_item(user)
 
 
+def _student_details(student: User) -> dict[str, str | None]:
+    profile = student.student_profile
+    if not profile:
+        return {}
+    programmes = sorted({entry.programme.name for entry in profile.academic_enrolments
+                         if entry.status == "active" and entry.programme})
+    return {"student_id": profile.student_id, "course_name": ", ".join(programmes) or profile.programme}
+
+
 @router.post("/students", response_model=AdminUserListItem, status_code=status.HTTP_201_CREATED)
 async def admin_create_student(
     payload: CreateStudentRequest,
@@ -78,13 +87,14 @@ async def admin_create_student(
         full_name=student.full_name,
         role="student",
         token=raw_token,
+        **_student_details(student),
     )
     item = _to_admin_user_item(student)
     item.emailDelivered = dispatch.delivered
     if not dispatch.delivered:
         item.emailWarning = (
-            f"Student account was created, but activation email could not be delivered ({dispatch.detail}). "
-            "Use Resend Activation once email delivery is available."
+            f"Student account created. No activation email was sent. {dispatch.detail} "
+            "Use Resend Invite after email delivery is configured."
         )
         log_audit(
             db,
@@ -126,6 +136,7 @@ async def admin_bulk_import_students(
                 full_name=student.full_name,
                 role="student",
                 token=token,
+                **_student_details(student),
             )
             if dispatch.delivered:
                 sent_count += 1
@@ -136,7 +147,7 @@ async def admin_bulk_import_students(
         if failed_count > 0:
             summary.emailWarning = (
                 f"{failed_count} of {len(created_pairs)} activation email(s) failed to send. "
-                "Accounts were created; use Resend Activation in the User Directory."
+                "Accounts were created. Check the email provider configuration, then use Resend Invite."
             )
             log_audit(
                 db,
@@ -282,9 +293,19 @@ async def admin_resend_activation(
         token_type=token_type,
         expires_delta=expires,
     )
+    db.flush()
+    dispatch = await EmailService(settings).send_account_activation_email(
+        to_email=target.email, full_name=target.full_name, role=target.role, token=raw_token,
+        **(_student_details(target) if target.role == "student" else {}),
+    )
+    if not dispatch.delivered and not dispatch.saved_locally:
+        # Token replacement invalidates the previous link in this same transaction.
+        db.rollback()
+        return MessageResponse(success=False, emailDelivered=False,
+                               message=f"No invitation sent. {dispatch.detail} The previous link was not replaced.")
     log_audit(
         db,
-        action="ADMIN_RESENT_ACTIVATION",
+        action="ADMIN_RESENT_ACTIVATION" if dispatch.delivered else "ADMIN_SAVED_LOCAL_ACTIVATION",
         category="Security",
         details=f"Admin {actor.username} re-issued {token_type} link for {target.email}.",
         actor_user_id=actor.id,
@@ -293,19 +314,9 @@ async def admin_resend_activation(
     )
     db.commit()
 
-    email_service = EmailService(settings)
-    dispatch = await email_service.send_account_activation_email(
-        to_email=target.email,
-        full_name=target.full_name,
-        role=target.role,
-        token=raw_token,
-    )
-    if not dispatch.delivered:
-        return MessageResponse(
-            success=False,
-            emailDelivered=False,
-            message=f"Activation token regenerated, but email delivery failed ({dispatch.detail}).",
-        )
+    if dispatch.saved_locally:
+        return MessageResponse(success=False, emailDelivered=False,
+                               message=f"No invitation sent. {dispatch.detail} Use the latest local link for testing.")
     return MessageResponse(
         success=True,
         emailDelivered=True,

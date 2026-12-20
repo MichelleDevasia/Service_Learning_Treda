@@ -1,6 +1,8 @@
+from base64 import b64encode
 import json
 import logging
 import smtplib
+import ssl
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -11,6 +13,7 @@ from typing import Optional
 import httpx
 
 from app.core.config import Settings
+from app.services.student_welcome import InlineImage, student_welcome
 
 logger = logging.getLogger("treda.email")
 
@@ -20,12 +23,14 @@ class EmailDispatchResult:
     delivered: bool
     provider: str
     detail: str
+    saved_locally: bool = False
 
 
 class EmailProvider(ABC):
     @abstractmethod
     async def send_email(
-        self, *, to_email: str, subject: str, html_body: str, text_body: str
+        self, *, to_email: str, subject: str, html_body: str, text_body: str,
+        images: tuple[InlineImage, ...] = (),
     ) -> EmailDispatchResult:
         raise NotImplementedError
 
@@ -42,11 +47,15 @@ class ConsoleFileEmailProvider(EmailProvider):
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
     async def send_email(
-        self, *, to_email: str, subject: str, html_body: str, text_body: str
+        self, *, to_email: str, subject: str, html_body: str, text_body: str,
+        images: tuple[InlineImage, ...] = (),
     ) -> EmailDispatchResult:
-        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         safe_email = to_email.replace("@", "_at_").replace(".", "_")
         file_path = self.output_dir / f"{ts}_{safe_email}.json"
+        for image in images:
+            data = b64encode(image.data).decode("ascii")
+            html_body = html_body.replace(f'src="cid:{image.cid}"', f'src="data:image/{image.subtype};base64,{data}"')
         payload = {
             "from": self.from_email,
             "to": to_email,
@@ -58,9 +67,10 @@ class ConsoleFileEmailProvider(EmailProvider):
         file_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         logger.info("[DEV EMAIL SAVED] to=%s subject=%r path=%s", to_email, subject, file_path)
         return EmailDispatchResult(
-            delivered=True,
+            delivered=False,
             provider="console_file",
-            detail=f"Development email logged to {file_path.name}",
+            saved_locally=True,
+            detail="Development mode saved the message in backend/dev_emails only. Configure SMTP or Resend to send email.",
         )
 
 
@@ -74,7 +84,8 @@ class ResendEmailProvider(EmailProvider):
         self.from_email = from_email
 
     async def send_email(
-        self, *, to_email: str, subject: str, html_body: str, text_body: str
+        self, *, to_email: str, subject: str, html_body: str, text_body: str,
+        images: tuple[InlineImage, ...] = (),
     ) -> EmailDispatchResult:
         if not self.api_key:
             return EmailDispatchResult(
@@ -93,6 +104,11 @@ class ResendEmailProvider(EmailProvider):
                     "subject": subject,
                     "html": html_body,
                     "text": text_body,
+                    **({"attachments": [
+                        {"filename": image.filename, "content_id": image.cid,
+                         "content": b64encode(image.data).decode("ascii"), "content_type": f"image/{image.subtype}"}
+                        for image in images
+                    ]} if images else {}),
                 },
             )
         if resp.status_code in (200, 201):
@@ -115,7 +131,8 @@ class SMTPEmailProvider(EmailProvider):
         self.from_email = from_email
 
     async def send_email(
-        self, *, to_email: str, subject: str, html_body: str, text_body: str
+        self, *, to_email: str, subject: str, html_body: str, text_body: str,
+        images: tuple[InlineImage, ...] = (),
     ) -> EmailDispatchResult:
         if not self.host:
             return EmailDispatchResult(
@@ -129,9 +146,19 @@ class SMTPEmailProvider(EmailProvider):
         msg["To"] = to_email
         msg.set_content(text_body)
         msg.add_alternative(html_body, subtype="html")
+        html_part = msg.get_payload()[-1]
+        for image in images:
+            html_part.add_related(image.data, maintype="image", subtype=image.subtype,
+                                  cid=f"<{image.cid}>", disposition="inline", filename=image.filename)
 
-        with smtplib.SMTP(self.host, self.port, timeout=10) as server:
-            server.starttls()
+        if bool(self.user) != bool(self.password):
+            return EmailDispatchResult(False, "smtp", "Check SMTP_USER and SMTP_PASSWORD.")
+        context = ssl.create_default_context()
+        connection = (smtplib.SMTP_SSL(self.host, self.port, timeout=10, context=context)
+                      if self.port == 465 else smtplib.SMTP(self.host, self.port, timeout=10))
+        with connection as server:
+            if self.port != 465:
+                server.starttls(context=context)
             if self.user and self.password:
                 server.login(self.user, self.password)
             server.send_message(msg)
@@ -182,22 +209,40 @@ class EmailService:
         return await self.provider.send_email(to_email=to_email, subject=subject, html_body=html, text_body=text)
 
     async def send_account_activation_email(
-        self, *, to_email: str, full_name: str, role: str, token: str
+        self, *, to_email: str, full_name: str, role: str, token: str,
+        student_id: str | None = None, course_name: str | None = None,
     ) -> EmailDispatchResult:
         base_url = self.settings.ADMIN_URL if role == "admin" else self.settings.PORTAL_URL
         activate_url = f"{base_url.rstrip('/')}/activate-account?token={token}"
-        subject = "Activate your TREDA account"
-        text = (
-            f"Hello {full_name},\n\n"
-            f"An administrator has provisioned your TREDA {role} account.\n"
-            f"Complete email verification and set your password here:\n{activate_url}\n"
-        )
-        html = (
-            f"<p>Hello {full_name},</p>"
-            f"<p>An administrator has provisioned your TREDA <strong>{role}</strong> account.</p>"
-            f"<p><a href='{activate_url}'>Verify Email &amp; Activate Account</a></p>"
-        )
-        return await self.provider.send_email(to_email=to_email, subject=subject, html_body=html, text_body=text)
+        images = ()
+        if role == "student":
+            subject = "Welcome to Service Learning! Verify your email"
+            text, html, images = student_welcome(
+                student_name=full_name, student_id=student_id, course_name=course_name,
+                email=to_email, verification_link=activate_url, portal_link=base_url.rstrip("/") + "/login",
+            )
+        else:
+            subject = "Activate your TREDA account"
+            text = (
+                f"Hello {full_name},\n\n"
+                f"An administrator has provisioned your TREDA {role} account.\n"
+                f"Complete email verification and set your password here:\n{activate_url}\n"
+            )
+            html = (
+                f"<p>Hello {full_name},</p>"
+                f"<p>An administrator has provisioned your TREDA <strong>{role}</strong> account.</p>"
+                f"<p><a href='{activate_url}'>Verify Email &amp; Activate Account</a></p>"
+            )
+        try:
+            return await self.provider.send_email(to_email=to_email, subject=subject, html_body=html,
+                                                  text_body=text, images=images)
+        except smtplib.SMTPAuthenticationError:
+            return EmailDispatchResult(False, "smtp", "The mail server rejected the sender credentials.")
+        except smtplib.SMTPRecipientsRefused:
+            return EmailDispatchResult(False, "smtp", "The mail server rejected the recipient address.")
+        except (OSError, httpx.RequestError) as exc:
+            logger.warning("Activation email failed via %s (%s)", self.settings.EMAIL_PROVIDER, type(exc).__name__)
+            return EmailDispatchResult(False, self.settings.EMAIL_PROVIDER, "Check the email service connection and configuration.")
 
     async def send_password_reset_email(
         self, *, to_email: str, full_name: str, role: str, token: str

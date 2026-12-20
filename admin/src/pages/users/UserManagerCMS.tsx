@@ -144,6 +144,7 @@ export const UserManagerCMS: React.FC = () => {
   };
 
   const handleResendActivation = async (u: UserAccount) => {
+    setActionSuccess(null);
     setActionError(null);
     setActionWarning(null);
     try {
@@ -153,7 +154,7 @@ export const UserManagerCMS: React.FC = () => {
         emailDelivered?: boolean | null;
       }>(`/api/v1/admin/users/${u.id}/resend-activation`, { method: 'POST' });
 
-      if (res.emailDelivered === false) {
+      if (!res.success || res.emailDelivered !== true) {
         setActionWarning(res.message);
       } else {
         setActionSuccess(res.message);
@@ -167,6 +168,7 @@ export const UserManagerCMS: React.FC = () => {
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !email || !identifier) return;
+    setActionSuccess(null);
     setActionError(null);
     setActionWarning(null);
 
@@ -195,8 +197,8 @@ export const UserManagerCMS: React.FC = () => {
         setEmail('');
         setIdentifier('');
         setDetails('');
-        if (created.emailDelivered === false && created.emailWarning) {
-          setActionWarning(created.emailWarning);
+        if (created.emailDelivered !== true) {
+          setActionWarning(created.emailWarning || 'Account created. Email delivery was not confirmed.');
         } else {
           setActionSuccess(`Provisioned student account for ${name}. Activation email sent.`);
           setTimeout(() => setActionSuccess(null), 3500);
@@ -298,7 +300,7 @@ export const UserManagerCMS: React.FC = () => {
       {actionWarning && (
         <div className="p-3.5 rounded-2xl bg-amber-950/40 border border-amber-700/80 text-amber-200 text-xs flex items-start gap-2 animate-in fade-in">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <span>{actionWarning}</span>
+          <span role="alert">{actionWarning}</span>
         </div>
       )}
 
