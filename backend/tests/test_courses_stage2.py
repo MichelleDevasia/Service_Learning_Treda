@@ -267,7 +267,16 @@ def test_stage2_module_lesson_material_crud_reorder_publication_and_learner_acce
         client.post(f"/api/v1/courses/{course_id}/enrol", headers={"X-CSRF-Token": comm_csrf}).status_code
         == 201
     )
-    txt_detail = client.get(f"/api/v1/courses/{course_id}/lessons/{text_id}").json()
+    from app.models.portal_settings import PortalSettings
+
+    text_url = f"/api/v1/courses/{course_id}/lessons/{text_id}"
+    assert client.get(text_url).status_code == 403
+    outline = client.get(f"/api/v1/courses/{course_id}").json()
+    locked = next(item for item in outline["modules"][0]["lessons"] if item["id"] == text_id)
+    assert locked["videoLocked"] and locked["contentText"] is None
+    db_session.merge(PortalSettings(id=1, mandatory_full_video_watch=False))
+    db_session.commit()
+    txt_detail = client.get(text_url).json()
     assert txt_detail["contentText"] == "Updated notes."
 
 

@@ -205,7 +205,7 @@ def test_stage3c_video_completion_rules_and_multi_session_resume(client: TestCli
     u2 = client.post(
         f"/api/v1/courses/{ids['course_id']}/lessons/{ids['lesson_id']}/video/session/{s2_id}/progress",
         headers={"X-CSRF-Token": stu_csrf},
-        json={"sequence": 1, "currentPositionSeconds": 50.0, "isPlaying": True, "playbackRate": 1.0, "isTabVisible": True},
+        json={"event": "ended", "mediaDuration": 50, "sequence": 1, "currentPositionSeconds": 50.0, "isPlaying": True, "playbackRate": 1.0, "isTabVisible": True},
     )
     assert u2.status_code == 200
     assert u2.json()["isCompleted"] is True
@@ -273,7 +273,7 @@ def test_stage3c_missing_duration_and_community_user_and_video_replacement(
     uv1 = client.post(
         f"/api/v1/courses/{valid_dur['course_id']}/lessons/{valid_dur['lesson_id']}/video/session/{sv1}/progress",
         headers={"X-CSRF-Token": cu_csrf},
-        json={"sequence": 1, "currentPositionSeconds": 20.0, "isPlaying": True, "playbackRate": 1.0, "isTabVisible": True},
+        json={"event": "ended", "mediaDuration": 20, "sequence": 1, "currentPositionSeconds": 20.0, "isPlaying": True, "playbackRate": 1.0, "isTabVisible": True},
     )
     assert uv1.status_code == 200
     assert uv1.json()["isCompleted"] is True
@@ -332,7 +332,7 @@ def test_stage3c_missing_duration_and_community_user_and_video_replacement(
     uv2 = client.post(
         f"/api/v1/courses/{valid_dur['course_id']}/lessons/{valid_dur['lesson_id']}/video/session/{sv2}/progress",
         headers={"X-CSRF-Token": cu_csrf2},
-        json={"sequence": 1, "currentPositionSeconds": 25.0, "isPlaying": True, "playbackRate": 1.0, "isTabVisible": True},
+        json={"event": "ended", "mediaDuration": 25, "sequence": 1, "currentPositionSeconds": 25.0, "isPlaying": True, "playbackRate": 1.0, "isTabVisible": True},
     )
     assert uv2.status_code == 200
     assert uv2.json()["isCompleted"] is True
@@ -377,9 +377,9 @@ def test_correct_uploaded_duration_rechecks_saved_progress(client, db_session, m
     assert edited.is_success, edited.text
     assert edited.json()["durationSeconds"] == 51
     records = db_session.query(VideoLessonCompletion).filter_by(lesson_id=lesson_id).all()
-    assert [record.user_id for record in records] == [candidates["full_watch"]]
+    assert not records  # Duration correction cannot supply a missing ended event.
 
-    for name, complete in (("full_watch", True), ("part_watch", False)):
+    for name, complete in (("full_watch", False), ("part_watch", False)):
         response = client.post("/api/v1/auth/login/student", json={
             "studentIdOrUsername": name.upper(), "password": "StudentPass123",
             "captchaToken": "treda_verified_token_test",

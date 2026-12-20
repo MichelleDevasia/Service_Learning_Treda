@@ -344,6 +344,9 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
             id: string;
             chapterId?: string | null;
             materialType: string;
+            videoCompleted?: boolean;
+            contentVersion?: number;
+            videoProvider?: string;
             folder?: string | null;
             title: string;
             description?: string | null;
@@ -369,6 +372,9 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
               chapterName: (m.chapterId && chMap.get(m.chapterId)) || 'General',
               duration: m.durationSeconds ? `${Math.floor(m.durationSeconds / 60)}m ${m.durationSeconds % 60}s` : '',
               videoUrl: m.fileUrl || '',
+              videoCompleted: m.videoCompleted,
+              contentVersion: m.contentVersion,
+              videoProvider: m.videoProvider,
               description: m.description || '',
               uploadedDate: m.createdAt.slice(0, 10),
               keyTakeaways: m.keyTakeaways || [],

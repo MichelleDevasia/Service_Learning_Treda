@@ -1,3 +1,5 @@
+import { ProtectedVideoPlayer } from '../../student/ClassPortal/ProtectedVideoPlayer';
+import { useVideoWatchPolicy } from '../../../hooks/useVideoWatchPolicy';
 import { courseAccessLabel, useCourseAccessExpired } from '../../../services/courseAccess';
 import { CourseBookings } from './CourseBookings';
 import { CourseFinals } from './CourseFinals';
@@ -109,44 +111,32 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   const activeLessonSummary = expired ? null : currentModule?.videos?.[activeVideoIndex] || null;
   const lessonStatuses = backendProgress?.modules.find((m) => m.moduleId === currentModule?.id)?.lessons;
   const activeStatus = lessonStatuses?.find((lesson) => lesson.lessonId === activeLessonSummary?.id);
+  const policy = useVideoWatchPolicy(course.id + ':' + activeLessonSummary?.id);
+  const blocked = (moduleIndex: number, lessonIndex = 0) => {
+    if (!policy.mandatoryWatchEnabled) return false;
+    return course.modules.slice(0, moduleIndex + 1).some((mod, index) =>
+      mod.videos.slice(0, index === moduleIndex ? lessonIndex : undefined).some(lesson => {
+        if (lesson.lessonType && lesson.lessonType !== 'video') return false;
+        if (!useBackend) return !progress?.completedVideoIds.includes(lesson.id);
+        return !backendProgress?.modules.find(m => m.moduleId === mod.id)
+          ?.lessons.some(item => item.lessonId === lesson.id && item.isCompleted);
+      })
+    );
+  };
   const selectModule = (index: number) => {
+    if (blocked(index)) return;
     if (index !== activeModuleIndex) setActiveVideoIndex(0);
     setActiveModuleIndex(index);
     setActiveActivityType('video');
   };
   const [videoPlayback, setVideoPlayback] = useState<{
+    videoVersion: number;
     provider: string;
     playbackUrl: string | null;
     mimeType: string | null;
     processingStatus: string;
     isActive: boolean;
   } | null>(null);
-  const [videoProgress, setVideoProgress] = useState<{
-    sessionId: string | null;
-    lastPositionSeconds: number;
-    maxWatchedSeconds: number;
-    accumulatedWatchedSeconds: number;
-    watchedPercentage: number;
-    isCompleted: boolean;
-    completedAt: string | null;
-    seekWarning: string | null;
-  }>({
-    sessionId: null,
-    lastPositionSeconds: 0,
-    maxWatchedSeconds: 0,
-    accumulatedWatchedSeconds: 0,
-    watchedPercentage: 0,
-    isCompleted: false,
-    completedAt: null,
-    seekWarning: null,
-  });
-  const videoElRef = React.useRef<HTMLVideoElement | null>(null);
-  const videoSeqRef = React.useRef<number>(0);
-  const videoQueue = React.useRef(Promise.resolve());
-  const lastVideoTick = React.useRef(0);
-  const maxWatchedRef = React.useRef<number>(0);
-  const videoSessionIdRef = React.useRef<string | null>(null);
-
   const [docViewer, setDocViewer] = useState<{
     materialId: string;
     lessonId: string;
@@ -236,69 +226,6 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   const docLastActivityRef = React.useRef<number>(Date.now());
   const docViewerRef = React.useRef(docViewer);
   docViewerRef.current = docViewer;
-
-  const sendVideoProgressHeartbeat = async (
-    lessonId: string,
-    sessionId: string,
-    isPlaying: boolean,
-  ) => {
-    const el = videoElRef.current;
-    if (!el || videoSessionIdRef.current !== sessionId) return;
-    // Snapshot the interval now. Queue writes so a pause or end cannot overtake it.
-    const payload = {
-      sequence: ++videoSeqRef.current,
-      currentPositionSeconds: el.currentTime || 0,
-      isPlaying,
-      playbackRate: el.playbackRate || 1,
-      isTabVisible: document.visibilityState === 'visible',
-    };
-    videoQueue.current = videoQueue.current.then(async () => {
-      try {
-        const res = await authService.request<{
-          lastPositionSeconds: number;
-          maxWatchedSeconds: number;
-          accumulatedWatchedSeconds: number;
-          watchedPercentage: number;
-          isCompleted: boolean;
-          completedAt: string | null;
-          seekRejected: boolean;
-          allowedMaxPositionSeconds: number;
-        }>(
-          `/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/${sessionId}/progress`,
-          {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          },
-        );
-        if (res.isCompleted) void refreshProgress();
-        if (videoSessionIdRef.current !== sessionId) return;
-        setSaveError(null);
-        maxWatchedRef.current = res.seekRejected
-          ? res.maxWatchedSeconds
-          : Math.max(maxWatchedRef.current, res.maxWatchedSeconds);
-        if (res.seekRejected && el) {
-          el.currentTime = res.allowedMaxPositionSeconds;
-        }
-
-        setVideoProgress((prev) => ({
-          ...prev,
-          lastPositionSeconds: res.lastPositionSeconds,
-          maxWatchedSeconds: res.maxWatchedSeconds,
-          accumulatedWatchedSeconds: res.accumulatedWatchedSeconds,
-          watchedPercentage: res.watchedPercentage ?? prev.watchedPercentage,
-          isCompleted: res.isCompleted ?? prev.isCompleted,
-          completedAt: res.completedAt ?? prev.completedAt,
-          seekWarning: res.seekRejected
-            ? 'Forward skipping into unwatched sections is disabled.'
-            : null,
-        }));
-      } catch {
-        if (videoSessionIdRef.current === sessionId) {
-          setSaveError('Could not save video progress. Check your connection and replay the last section.');
-        }
-      }
-    });
-  };
 
   const sendDocProgressHeartbeat = async (overridePage?: number, overrideEnd?: boolean) => {
     const cur = docViewerRef.current;
@@ -777,7 +704,6 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       setLessonDetail(null);
       setLessonError(null);
       setVideoPlayback(null);
-      videoSessionIdRef.current = null;
       return;
     }
     let mounted = true;
@@ -786,9 +712,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
     setLessonError(null);
     setVideoPlayback(null);
     setSaveError(null);
-    lastVideoTick.current = 0;
-    videoSeqRef.current = 0;
-    videoSessionIdRef.current = null;
+    setLessonDetail(null);
     loadLessonDetail(course.id, lessonId)
       .then(async (res) => {
         if (!mounted) return;
@@ -796,6 +720,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
         if ((res?.lessonType || 'video') === 'video') {
           try {
             const pb = await authService.request<{
+              videoVersion: number;
               provider: string;
               playbackUrl: string | null;
               mimeType: string | null;
@@ -804,34 +729,6 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             }>(`/api/v1/courses/${course.id}/lessons/${lessonId}/video/playback`);
             if (!mounted) return;
             setVideoPlayback(pb);
-            if (pb.provider === 'local' && pb.playbackUrl) {
-              const startRes = await authService.request<{
-                sessionId: string;
-                progress: {
-                  lastPositionSeconds: number;
-                  maxWatchedSeconds: number;
-                  accumulatedWatchedSeconds: number;
-                  watchedPercentage: number;
-                  isCompleted: boolean;
-                  completedAt: string | null;
-                };
-              }>(`/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/start`, {
-                method: 'POST',
-              });
-              if (!mounted) return;
-              videoSessionIdRef.current = startRes.sessionId;
-              maxWatchedRef.current = startRes.progress.maxWatchedSeconds;
-              setVideoProgress({
-                sessionId: startRes.sessionId,
-                lastPositionSeconds: startRes.progress.lastPositionSeconds,
-                maxWatchedSeconds: startRes.progress.maxWatchedSeconds,
-                accumulatedWatchedSeconds: startRes.progress.accumulatedWatchedSeconds,
-                watchedPercentage: startRes.progress.watchedPercentage ?? 0,
-                isCompleted: Boolean(startRes.progress.isCompleted),
-                completedAt: startRes.progress.completedAt ?? null,
-                seekWarning: null,
-              });
-            }
           } catch {
             if (mounted) {
               setVideoPlayback(null);
@@ -850,15 +747,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       });
     return () => {
       mounted = false;
-      if (videoSessionIdRef.current && useBackend) {
-        const sessionId = videoSessionIdRef.current;
-        videoSessionIdRef.current = null;
-        void videoQueue.current.then(() => authService.request(
-          `/api/v1/courses/${course.id}/lessons/${lessonId}/video/session/${sessionId}/end`,
-          { method: 'POST' },
-        )).catch(() => undefined);
-      }
     };
+    // The context loader is recreated with every progress update. Only reload on identity changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [useBackend, course.id, activeLessonSummary?.id]);
 
   // Assignment submission form
@@ -1245,6 +1136,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                 data={activities.data} error={activities.error} />
             )}
 
+            {policy.error && <p role="alert">Policy unavailable. Full watching is required. <button onClick={policy.refresh}>Retry</button></p>}
             {/* A. VIDEO PLAYER ACTIVITY */}
             {activeActivityType === 'video' && !activeVideo && (
               <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400 space-y-2">
@@ -1260,7 +1152,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     {currentModule.videos.map((vid, vIdx) => (
                       <button
                         key={vid.id}
-                        onClick={() => setActiveVideoIndex(vIdx)}
+                        disabled={blocked(activeModuleIndex, vIdx)}
+                        aria-current={activeVideoIndex === vIdx ? 'step' : undefined}
+                        title={blocked(activeModuleIndex, vIdx) ? 'Finish the preceding video first' : vid.title}
+                        onClick={() => { if (!blocked(activeModuleIndex, vIdx)) setActiveVideoIndex(vIdx); }}
                         className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                           activeVideoIndex === vIdx
                             ? 'bg-teal-600 text-white shadow'
@@ -1284,120 +1179,26 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     {lessonError}
                   </div>
                 )}
-                {!lessonLoading && !lessonError && (
+                {blocked(activeModuleIndex, activeVideoIndex) && <p role="status">Finish the preceding learning video first.</p>}
+                {!blocked(activeModuleIndex, activeVideoIndex) && !lessonLoading && !lessonError && (
                   <>
                     {(!useBackend || (lessonDetail?.lessonType || 'video') === 'video') && (
-                      lessonDetail?.videoProvider === 'local' && videoPlayback?.playbackUrl ? (
-                        <div className="space-y-2">
-                          <div className="relative aspect-video rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl">
-                            <video
-                              ref={videoElRef}
-                              controls
-                              controlsList="nodownload"
-                              preload="metadata"
-                              crossOrigin="use-credentials"
-                              src={`${(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')}${videoPlayback.playbackUrl}`}
-                              onLoadedMetadata={(e) => {
-                                const el = e.currentTarget;
-                                if (videoProgress.lastPositionSeconds > 0 && el.duration > videoProgress.lastPositionSeconds) {
-                                  el.currentTime = videoProgress.lastPositionSeconds;
-                                }
-                              }}
-                              onSeeking={(e) => {
-                                const el = e.currentTarget;
-                                if (el.currentTime > maxWatchedRef.current + 1.5) {
-                                  el.currentTime = maxWatchedRef.current;
-                                  setVideoProgress((prev) => ({
-                                    ...prev,
-                                    seekWarning: 'Forward skipping into unwatched sections is disabled.',
-                                  }));
-                                }
-                              }}
-                              onTimeUpdate={(e) => {
-                                const el = e.currentTarget;
-                                if (!el.paused && el.currentTime > maxWatchedRef.current) {
-                                  maxWatchedRef.current = el.currentTime;
-                                }
-                                if (
-                                  videoProgress.sessionId &&
-                                  !el.paused &&
-                                  Math.abs(el.currentTime - lastVideoTick.current) >= 5
-                                ) {
-                                  lastVideoTick.current = el.currentTime;
-                                  void sendVideoProgressHeartbeat(
-                                    activeLessonSummary!.id,
-                                    videoProgress.sessionId,
-                                    true,
-                                  );
-                                }
-                              }}
-                              onPause={(event) => {
-                                // Pause precedes ended. Send the watched interval exactly once.
-                                if (!event.currentTarget.ended && videoProgress.sessionId && activeLessonSummary) {
-                                  lastVideoTick.current = event.currentTarget.currentTime;
-                                  void sendVideoProgressHeartbeat(activeLessonSummary.id, videoProgress.sessionId, true);
-                                }
-                              }}
-                              onEnded={() => {
-                                if (videoProgress.sessionId && activeLessonSummary) {
-                                  void sendVideoProgressHeartbeat(
-                                    activeLessonSummary.id,
-                                    videoProgress.sessionId,
-                                    true,
-                                  );
-                                }
-                              }}
-                              className="w-full h-full"
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-300">
-                            <span className="flex flex-wrap items-center gap-2">
-                              <span>
-                                Watched: <strong className="text-white">{Math.round(videoProgress.watchedPercentage)}%</strong> · Resume:{' '}
-                                <strong className="text-teal-400">{Math.round(videoProgress.lastPositionSeconds)}s</strong> · Max Watched:{' '}
-                                <strong className="text-white">{Math.round(videoProgress.maxWatchedSeconds)}s</strong>
-                              </span>
-                              {videoProgress.isCompleted && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">
-                                  Completed{videoProgress.completedAt ? ` · ${new Date(videoProgress.completedAt).toLocaleDateString()}` : ''}
-                                </span>
-                              )}
-                            </span>
-                            {videoProgress.seekWarning && (
-                              <span className="text-amber-300 font-semibold">{videoProgress.seekWarning}</span>
-                            )}
-                          </div>
-                        </div>
-                      ) : lessonDetail?.videoProvider === 'bunny' && !lessonDetail.resourceUrl ? (
-                        <div className="p-6 rounded-2xl bg-slate-950 border border-indigo-500/30 space-y-2 text-left">
-                          <div className="flex items-center gap-2 text-indigo-300 text-xs font-bold uppercase tracking-wider">
-                            <Video className="w-4 h-4" />
-                            <span>Bunny Stream Video Lesson</span>
-                          </div>
-                          <p className="text-xs text-slate-300">
-                            Video ID: <span className="font-mono text-indigo-300">{lessonDetail.bunnyVideoId || 'Pending'}</span> •{' '}
-                            {lessonDetail.videoResolution || 'HD'} •{' '}
-                            {lessonDetail.isTranscoded ? 'Transcoded' : 'Processing'}
-                          </p>
-                          <p className="text-[11px] text-slate-400">
-                            Playback will activate once Bunny Stream CDN credentials are configured for this environment.
-                          </p>
-                        </div>
-                      ) : (lessonDetail?.resourceUrl || activeVideo.videoUrl) ? (
-                        <div className="relative aspect-video rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl">
-                          <iframe
-                            src={lessonDetail?.resourceUrl || activeVideo.videoUrl}
-                            title={lessonDetail?.title || activeVideo.title}
-                            className="w-full h-full"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                            allowFullScreen
-                          />
-                        </div>
-                      ) : (
-                        <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-400">
-                          No video stream URL is configured for this lesson yet.
-                        </div>
-                      )
+                      useBackend && (lessonDetail?.id !== activeVideo.id || !videoPlayback) ? (
+                        <p role="status">Loading video…</p>
+                      ) : (videoPlayback?.playbackUrl || lessonDetail?.resourceUrl || activeVideo.videoUrl) ? (
+                        <ProtectedVideoPlayer
+                          key={course.id + ':' + activeVideo.id + ':' + videoPlayback?.videoVersion}
+                          version={videoPlayback?.videoVersion}
+                          videoId={activeVideo.id}
+                          title={activeVideo.title}
+                          videoUrl={videoPlayback?.playbackUrl || lessonDetail?.resourceUrl || activeVideo.videoUrl}
+                          endpoint={useBackend ? '/api/v1/courses/' + course.id + '/lessons/' + activeVideo.id + '/video' : undefined}
+                          native={['local', 'html5', 'bunny'].includes(videoPlayback?.provider || '')}
+                          mandatoryWatchEnabled={policy.mandatoryWatchEnabled}
+                          isCompleted={useBackend ? !!activeStatus?.isCompleted : isVideoDone(activeVideo.id)}
+                          onCompleted={() => useBackend ? void refreshProgress() : handleCompleteActiveVideo()}
+                        />
+                      ) : <p role="status">No playable video is configured for this lesson.</p>
                     )}
 
                     {useBackend && lessonDetail?.lessonType === 'document' && (
@@ -1632,6 +1433,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                       </span>
                     ) : (
                       <button
+                        disabled={policy.mandatoryWatchEnabled || isVideoDone(activeVideo.id)}
                         onClick={handleCompleteActiveVideo}
                         className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer self-start sm:self-auto ${
                           isVideoDone(activeVideo.id)
@@ -1930,6 +1732,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   return (
                     <button
                       key={mod.id}
+                      disabled={blocked(idx)}
+                      title={blocked(idx) ? 'Finish the preceding video first' : mod.title}
                       onClick={() => selectModule(idx)}
                       className={`w-full p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
                         isCurrent
@@ -1972,7 +1776,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   Previous Module
                 </button>
                 <button
-                  disabled={activeModuleIndex === course.modules.length - 1}
+                  disabled={activeModuleIndex === course.modules.length - 1 || blocked(activeModuleIndex + 1)}
+                  title={blocked(activeModuleIndex + 1) ? 'Finish the preceding video first' : undefined}
                   onClick={() => selectModule(activeModuleIndex + 1)}
                   className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed"
                 >

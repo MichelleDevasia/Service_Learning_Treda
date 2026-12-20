@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import utc_now
 from app.services.storage_service import ValidatedUpload, get_storage_provider
+from app.services.course_access import locked_lessons, require_lesson_access
 from app.services.course_access import access_deadline, access_expired, require_course_access, validate_access_period
 from app.services.video_provider_service import ValidatedVideoUpload, get_video_provider, probe_local_video_duration
 from app.models.academic import LearningMaterial
@@ -1057,6 +1058,7 @@ def update_lesson(
     video_source_changed = (
         (payload.resourceUrl is not None and payload.resourceUrl != lesson.resource_url)
         or (payload.bunnyVideoId is not None and payload.bunnyVideoId != lesson.bunny_video_id)
+        or (payload.videoProvider is not None and payload.videoProvider != lesson.video_provider)
     )
     if payload.title is not None:
         lesson.title = payload.title.strip()
@@ -1637,15 +1639,17 @@ def get_learner_course_detail(
     is_enrolled = enrol is not None
     deadline = access_deadline(db, course, current_user.id)
     expired = access_expired(deadline)
-    can_access = is_enrolled and not expired
+    enrolled_access = is_enrolled and not expired
+    locked = locked_lessons(db, course.id, current_user.id) if enrolled_access else set()
     modules_out: list[LearnerModuleResponse] = []
-    for mod in sorted(course.modules, key=lambda x: x.sequence_order):
+    for mod in sorted(course.modules, key=lambda x: (x.sequence_order, x.id)):
         if not mod.is_published:
             continue
         lessons_out: list[LearnerLessonSummaryResponse] = []
-        for les in sorted(mod.lessons, key=lambda x: x.sequence_order):
+        for les in sorted(mod.lessons, key=lambda x: (x.sequence_order, x.id)):
             if not les.is_published:
                 continue
+            can_access = enrolled_access and les.id not in locked
             mats = (
                 [
                     to_lesson_material_response(m)
@@ -1657,6 +1661,7 @@ def get_learner_course_detail(
             )
             lessons_out.append(
                 LearnerLessonSummaryResponse(
+                    videoLocked=les.id in locked,
                     id=str(les.id),
                     moduleId=str(les.module_id),
                     title=les.title,
@@ -1881,6 +1886,7 @@ def get_learner_lesson_detail(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson not found.")
 
     les, _ = row
+    require_lesson_access(db, course_id, lesson_id, current_user.id)
     mats = [
         to_lesson_material_response(m)
         for m in sorted(les.materials, key=lambda x: (x.sort_order, x.created_at))
@@ -1951,6 +1957,7 @@ def get_learner_lesson_material_download(
             detail="You must enrol in this course to download lesson materials.",
         )
 
+    require_lesson_access(db, course_id, lesson_id, current_user.id)
     lesson_row = (
         db.query(CourseLesson)
         .join(CourseModule, CourseLesson.module_id == CourseModule.id)
@@ -2135,6 +2142,7 @@ def _get_enrolled_published_lesson(
     )
     if not lesson:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson not found.")
+    require_lesson_access(db, course_id, lesson_id, current_user.id)
     return lesson
 
 
@@ -2148,6 +2156,7 @@ def get_learner_video_playback(
     if provider_name in ("youtube", "html5"):
         return VideoPlaybackResponse(
             lessonId=str(lesson.id),
+            videoVersion=lesson.video_version or 1,
             provider=provider_name,
             playbackUrl=lesson.resource_url if lesson.video_active else None,
             mimeType=lesson.video_mime_type,
@@ -2171,6 +2180,7 @@ def get_learner_video_playback(
     )
     return VideoPlaybackResponse(
         lessonId=str(lesson.id),
+        videoVersion=lesson.video_version or 1,
         provider=info.provider,
         playbackUrl=info.playback_url,
         mimeType=info.mime_type,

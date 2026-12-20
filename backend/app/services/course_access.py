@@ -5,6 +5,40 @@ from sqlalchemy import func, select
 
 from app.models.course import Course, CourseEnrolment
 from app.models.user import utc_now
+from app.models.course import CourseLesson, CourseModule
+from app.models.progress import VideoLessonCompletion
+from app.services.video_policy_service import mandatory_watch
+
+
+def locked_lessons(db, course_id, user_id):
+    """Use the same published order as the course outline, including later non-video lessons."""
+    if not mandatory_watch(db):
+        return set()
+    completed = select(VideoLessonCompletion.id).where(
+        VideoLessonCompletion.user_id == user_id,
+        VideoLessonCompletion.lesson_id == CourseLesson.id,
+        VideoLessonCompletion.video_version == CourseLesson.video_version,
+    ).exists()
+    rows = db.execute(
+        select(CourseLesson.id, CourseLesson.lesson_type, completed)
+        .join(CourseModule, CourseModule.id == CourseLesson.module_id)
+        .where(CourseModule.course_id == course_id, CourseModule.is_published, CourseLesson.is_published)
+        .order_by(CourseModule.sequence_order, CourseModule.id, CourseLesson.sequence_order, CourseLesson.id)
+    )
+    blocked = False
+    locked = set()
+    for lesson_id, kind, done in rows:
+        if blocked:
+            locked.add(lesson_id)
+        if kind == "video" and not done:
+            blocked = True
+    return locked
+
+
+def require_lesson_access(db, course_id, lesson_id, user_id):
+    if lesson_id in locked_lessons(db, course_id, user_id):
+        raise HTTPException(403, "Finish the preceding learning video first.")
+
 
 
 def access_deadline(db, course: Course, user_id=None):

@@ -344,6 +344,7 @@ class CourseEnrolmentResponse(BaseModel):
 
 
 class LearnerLessonSummaryResponse(BaseModel):
+    videoLocked: bool = False
     id: str
     moduleId: str
     title: str
@@ -367,6 +368,7 @@ class LearnerLessonSummaryResponse(BaseModel):
 
 
 class VideoPlaybackResponse(BaseModel):
+    videoVersion: int = 1
     lessonId: str
     provider: str
     playbackUrl: Optional[str] = None

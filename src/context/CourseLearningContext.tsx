@@ -345,6 +345,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
         description: m.description || '',
         estimatedMinutes: m.estimatedMinutes || 30,
         videos: m.lessons.map((l) => ({
+          lessonType: l.lessonType,
           id: l.id,
           title: l.title,
           durationMinutes: l.durationSeconds ? Math.max(1, Math.round(l.durationSeconds / 60)) : 15,

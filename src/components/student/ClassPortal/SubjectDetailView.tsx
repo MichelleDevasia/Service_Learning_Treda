@@ -1,3 +1,5 @@
+import { ProtectedVideoPlayer } from './ProtectedVideoPlayer';
+import { useVideoWatchPolicy } from '../../../hooks/useVideoWatchPolicy';
 import React, { useState } from 'react';
 import {
   ArrowLeft,
@@ -53,6 +55,12 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   // Video Player state
   const [videoId, setVideoId] = useState<string>();
   const activeVideo = subject.videos.find((video) => video.id === videoId) || subject.videos[0];
+  const policy = useVideoWatchPolicy(subject.id + ':' + activeVideo?.id);
+  const [finished, setFinished] = useState<string[]>([]);
+  const videoKey = (item: typeof activeVideo) => subject.id + ':' + item.id + ':' + item.contentVersion;
+  const completed = (item: typeof activeVideo) => !!item.videoCompleted || finished.includes(videoKey(item));
+  const locked = (item: typeof activeVideo) => policy.mandatoryWatchEnabled &&
+    subject.videos.slice(0, subject.videos.indexOf(item)).some(previous => !completed(previous));
   const [fileError, setFileError] = useState('');
 
   async function openMaterial(url: string, filename: string) {
@@ -209,14 +217,20 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Main Video Player */}
               <div className="lg:col-span-8 space-y-4">
-                <div className="relative aspect-video rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl">
-                  {activeVideo ? (
-                    <iframe
-                      src={activeVideo.videoUrl}
+                <div>
+                  {policy.error && <p role="alert">Policy unavailable. Full watching is required. <button onClick={policy.refresh}>Retry</button></p>}
+                  {activeVideo && !locked(activeVideo) ? (
+                    <ProtectedVideoPlayer
+                      key={videoKey(activeVideo)}
+                      videoId={activeVideo.id}
+                      version={activeVideo.contentVersion}
                       title={activeVideo.title}
-                      className="w-full h-full"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
+                      videoUrl={activeVideo.videoUrl}
+                      native={activeVideo.videoProvider === 'html5'}
+                      endpoint={connected ? '/api/v1/student/academic/materials/' + activeVideo.id + '/video' : undefined}
+                      mandatoryWatchEnabled={policy.mandatoryWatchEnabled}
+                      isCompleted={completed(activeVideo)}
+                      onCompleted={() => setFinished(items => [...items, videoKey(activeVideo)])}
                     />
                   ) : (
                     <div className="flex items-center justify-center h-full text-slate-400 text-xs">
@@ -270,7 +284,9 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     return (
                       <button
                         key={vid.id}
-                        onClick={() => setVideoId(vid.id)}
+                        disabled={locked(vid)}
+                        title={locked(vid) ? 'Finish the preceding video first' : vid.title}
+                        onClick={() => { if (!locked(vid)) setVideoId(vid.id); }}
                         className={`w-full p-3 rounded-xl text-left border transition-all cursor-pointer flex items-start gap-3 ${
                           isPlaying
                             ? 'bg-emerald-950/40 border-emerald-500/80 shadow'

@@ -99,7 +99,7 @@ def _complete_video_lesson(client: TestClient, db: Session, csrf: str, course_id
     u = client.post(
         f"/api/v1/courses/{course_id}/lessons/{lesson_id}/video/session/{s}/progress",
         headers={"X-CSRF-Token": csrf},
-        json={"sequence": 1, "currentPositionSeconds": float(duration), "isPlaying": True, "playbackRate": 1.0, "isTabVisible": True},
+        json={"sequence": 1, "event": "ended", "mediaDuration": duration, "currentPositionSeconds": float(duration), "isPlaying": True, "playbackRate": 1.0, "isTabVisible": True},
     )
     assert u.status_code == 200 and u.json()["isCompleted"] is True
 
@@ -231,11 +231,14 @@ def test_stage3d_module_course_completion_and_analytics(
             f"/api/v1/courses/{course['id']}/lessons/{lesson['id']}/complete",
             headers={"X-CSRF-Token": stu_csrf},
         )
-        assert rejected.status_code == 400
+        assert rejected.status_code == (400 if lesson == v_les else 403)
+    locked_url = f"/api/v1/courses/{course['id']}/lessons/{t_les['id']}"
+    assert client.get(locked_url).status_code == 403
     assert client.get(f"/api/v1/courses/{course['id']}/progress").json()["completedActivities"] == 0
 
     # Complete Video (1/4 = 25%, Mod 1 = 50%)
     _complete_video_lesson(client, db_session, stu_csrf, course["id"], v_les["id"], 10)
+    assert client.get(locked_url).is_success
     p1 = client.get(f"/api/v1/courses/{course['id']}/progress").json()
     assert p1["completedActivities"] == 1
     assert p1["progressPercentage"] == 25.0

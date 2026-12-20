@@ -22,6 +22,23 @@ from app.db.session import Base
 JSON_LIST_TYPE = JSON().with_variant(JSONB(), "postgresql")
 
 
+class AcademicVideoProgress(Base):
+    """One active session per learner, material and content version."""
+    __tablename__ = "academic_video_progress"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    material_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("learning_materials.id", ondelete="CASCADE"), primary_key=True)
+    content_version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    active_session_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    last_heartbeat_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_sequence: Mapped[int] = mapped_column(Integer, default=0)
+    last_position_seconds: Mapped[float] = mapped_column(Float, default=0)
+    max_watched_seconds: Mapped[float] = mapped_column(Float, default=0)
+    playback_rate: Mapped[float] = mapped_column(Float, default=1)
+    time_credit: Mapped[float] = mapped_column(Float, default=0)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
 class VideoPlaybackProgress(Base):
     """Persistent per-learner video playback position and accumulated eligible seconds."""
 
@@ -73,6 +90,7 @@ class VideoPlaybackSession(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     last_heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    time_credit: Mapped[float] = mapped_column(Float, default=0, server_default="0")
     start_position_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     last_position_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     eligible_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)

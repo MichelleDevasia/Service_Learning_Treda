@@ -1,3 +1,4 @@
+import { VideoWatchPolicyCard } from '../../components/lms/VideoWatchPolicyCard';
 import { CourseAccessSettings, type AccessPolicy } from '../../components/lms/CourseAccessSettings';
 import { CertificateSettings } from './CertificateLibrary';
 import { CourseFinalsAdmin } from '../../components/lms/CourseFinalsAdmin';
@@ -1535,6 +1536,8 @@ export const CourseManagerCMS: React.FC = () => {
           <span>Create New Course</span>
         </button>
       </div>
+
+      <VideoWatchPolicyCard />
 
       {/* Main Two-Column View */}
       {apiError && (

@@ -9,6 +9,7 @@ export interface CourseInstructor {
 }
 
 export interface CourseVideo {
+  lessonType?: string;
   id: string;
   title: string;
   durationMinutes: number;

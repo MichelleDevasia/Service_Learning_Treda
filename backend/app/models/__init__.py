@@ -40,7 +40,9 @@ from app.models.course import (
     CourseLesson,
     CourseModule,
 )
+from app.models.portal_settings import PortalSettings
 from app.models.progress import (
+    AcademicVideoProgress,
     DocumentLessonCompletion,
     DocumentReadingProgress,
     DocumentReadingSession,
@@ -121,6 +123,8 @@ __all__ = [
     "CourseModule",
     "CourseLesson",
     "CourseEnrolment",
+    "PortalSettings",
+    "AcademicVideoProgress",
     "VideoPlaybackProgress",
     "VideoPlaybackSession",
     "VideoLessonCompletion",

@@ -160,6 +160,45 @@ def to_chapter_response(ch: SubjectChapter) -> SubjectChapterResponse:
     )
 
 
+def academic_videos(db, subject_id, user_id):
+    from app.models.progress import AcademicVideoProgress
+    from app.services.video_policy_service import mandatory_watch
+
+    done = db.query(AcademicVideoProgress).filter(
+        AcademicVideoProgress.user_id == user_id,
+        AcademicVideoProgress.material_id == LearningMaterial.id,
+        AcademicVideoProgress.content_version == LearningMaterial.content_version,
+        AcademicVideoProgress.completed_at.isnot(None),
+    ).exists()
+    rows = db.query(LearningMaterial, done).filter(
+        LearningMaterial.subject_id == subject_id,
+        LearningMaterial.lesson_id.is_(None),
+        LearningMaterial.is_published.is_(True),
+        LearningMaterial.deleted_at.is_(None),
+        LearningMaterial.material_type == "video",
+    ).order_by(LearningMaterial.sort_order, LearningMaterial.created_at, LearningMaterial.id).all()
+    mandatory = mandatory_watch(db)
+    locked = False
+    result = {}
+    for item, completed in rows:
+        result[item.id] = (item, completed, locked)
+        locked = locked or (mandatory and not completed)
+    return result
+
+
+def student_video(db, user_id, material_id):
+    mat = db.get(LearningMaterial, material_id)
+    if not mat or not mat.subject_id:
+        raise HTTPException(404, "Video not found.")
+    _verify_student_subject_access(db, student_user_id=user_id, subject_id=mat.subject_id)
+    video = academic_videos(db, mat.subject_id, user_id).get(material_id)
+    if not video:
+        raise HTTPException(404, "Video not found.")
+    if video[2]:
+        raise HTTPException(403, "Finish the preceding video first.")
+    return mat
+
+
 def to_material_response(m: LearningMaterial) -> LearningMaterialResponse:
     return LearningMaterialResponse(
         id=str(m.id),
@@ -168,6 +207,7 @@ def to_material_response(m: LearningMaterial) -> LearningMaterialResponse:
         materialType=m.material_type,  # type: ignore[arg-type]
         title=m.title,
         description=m.description,
+        contentVersion=m.content_version or 1,
         fileUrl=m.file_url,
         videoProvider=m.video_provider,
         bunnyVideoId=m.bunny_video_id,
@@ -1033,7 +1073,7 @@ def list_subject_materials(
     )
     if published_only:
         q = q.filter(LearningMaterial.is_published.is_(True))
-    rows = q.order_by(LearningMaterial.sort_order.asc(), LearningMaterial.created_at.asc()).all()
+    rows = q.order_by(LearningMaterial.sort_order.asc(), LearningMaterial.created_at.asc(), LearningMaterial.id).all()
     return [to_material_response(m) for m in rows]
 
 
@@ -1126,6 +1166,13 @@ def update_material(
         mat.title = payload.title.strip()
     if payload.description is not None:
         mat.description = payload.description
+    if mat.material_type == "video" and any(
+        new is not None and new != old for new, old in (
+            (payload.fileUrl, mat.file_url), (payload.videoProvider, mat.video_provider),
+            (payload.bunnyVideoId, mat.bunny_video_id),
+        )
+    ):
+        mat.content_version += 1
     if payload.fileUrl is not None:
         mat.file_url = payload.fileUrl
     if payload.videoProvider is not None:
@@ -1647,6 +1694,14 @@ def get_student_subject_detail(
     )
     chapters = list_subject_chapters(db, subject_id=subj.id)
     materials = list_subject_materials(db, subject_id=subj.id, published_only=True)
+    videos = academic_videos(db, subj.id, student_user_id)
+    for material in materials:
+        if material.materialType == "video":
+            info = videos.get(uuid.UUID(material.id))
+            material.videoCompleted = bool(info and info[1])
+            if not info or info[2]:
+                material.fileUrl = None
+                material.bunnyVideoId = None
 
     return StudentSubjectDetailResponse(
         subject=StudentSubjectSummaryResponse(
@@ -1707,6 +1762,8 @@ def get_student_material_download(
         )
 
     _verify_student_subject_access(db, student_user_id=student_user_id, subject_id=mat.subject_id)
+    if mat.material_type == "video":
+        student_video(db, student_user_id, material_id)
     file_path = _resolve_material_file(mat)
     return mat, file_path
 

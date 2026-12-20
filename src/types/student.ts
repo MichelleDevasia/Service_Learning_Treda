@@ -11,6 +11,9 @@ export type SubjectResourceCategory =
   | 'discussion';
 
 export interface VideoItem {
+  contentVersion?: number;
+  videoCompleted?: boolean;
+  videoProvider?: string;
   id: string;
   title: string;
   chapterId: string;

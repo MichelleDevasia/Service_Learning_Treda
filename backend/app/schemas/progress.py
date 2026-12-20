@@ -5,8 +5,10 @@ from pydantic import BaseModel, Field
 
 
 class VideoProgressUpdateRequest(BaseModel):
+    event: Literal["play", "tick", "pause", "seek", "rate", "ended"] = "tick"
+    mediaDuration: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     sequence: int = Field(ge=1)
-    currentPositionSeconds: float = Field(ge=0.0)
+    currentPositionSeconds: float = Field(ge=0.0, allow_inf_nan=False)
     isPlaying: bool = True
     playbackRate: float = Field(default=1.0, ge=0.25, le=4.0)
     isTabVisible: bool = True

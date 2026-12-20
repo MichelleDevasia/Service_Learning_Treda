@@ -10,6 +10,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import utc_now
+from app.services.video_policy_service import mandatory_watch, validate_interval, reached_end
 from app.models.academic import LearningMaterial
 from app.models.assessment import AssessmentAssignment, AssessmentQuiz, AssignmentSubmission, QuizAttempt
 from app.models.course import Course, CourseEnrolment, CourseLesson, CourseModule
@@ -52,9 +53,7 @@ from app.services.course_service import (
 # System rules for Stage 3B tracking (Stage 3C will evaluate completion thresholds)
 DOC_INACTIVITY_THRESHOLD_SECONDS = 300  # 5 consecutive minutes without activity
 MAX_HEARTBEAT_WINDOW_SECONDS = 30.0
-SEEK_TOLERANCE_SECONDS = 2.0
-VIDEO_COMPLETION_TOLERANCE_SECONDS = 1.5
-SEGMENT_MERGE_GAP_SECONDS = 0.5
+SEGMENT_MERGE_GAP_SECONDS = 0.005
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -115,6 +114,7 @@ def _evaluate_and_record_video_completion(
     lesson: CourseLesson,
     progress: VideoPlaybackProgress,
     now: datetime,
+    end_verified: bool = False,
 ) -> Optional[VideoLessonCompletion]:
     video_version = lesson.video_version or 1
     existing = _get_active_video_completion(
@@ -123,7 +123,7 @@ def _evaluate_and_record_video_completion(
     if existing:
         return existing
 
-    if not lesson.video_active:
+    if not end_verified or not lesson.video_active:
         return None
     if lesson.duration_seconds is None or lesson.duration_seconds <= 0:
         return None
@@ -131,7 +131,7 @@ def _evaluate_and_record_video_completion(
         return None
 
     target = float(lesson.duration_seconds)
-    tolerance = min(VIDEO_COMPLETION_TOLERANCE_SECONDS, target * 0.05)
+    tolerance = 1.05  # Whole-second metadata rounding, after exact end validation.
     covered = _covered_seconds(progress.watched_segments)
 
     if (
@@ -154,7 +154,7 @@ def _evaluate_and_record_video_completion(
 
 
 def reconcile_video_duration(db: Session, *, lesson: CourseLesson, duration_seconds: int) -> None:
-    """Recheck saved playback for the current file after correcting its measured duration."""
+    """Correct media metadata without manufacturing playback-end evidence."""
     lesson.duration_seconds = duration_seconds
     rows = db.scalars(
         select(VideoPlaybackProgress)
@@ -164,8 +164,6 @@ def reconcile_video_duration(db: Session, *, lesson: CourseLesson, duration_seco
     ).all()
     for progress in rows:
         progress.duration_seconds = duration_seconds
-        if _evaluate_and_record_video_completion(db, lesson=lesson, progress=progress, now=utc_now()):
-            evaluate_and_sync_course_progress(db, course_id=progress.course_id, user_id=progress.user_id, commit=False)
 
 
 def _to_video_progress_response(
@@ -248,6 +246,8 @@ def start_video_playback_session(
     lesson = _get_enrolled_published_lesson(
         db, course_id=course_id, lesson_id=lesson_id, current_user=current_user
     )
+    if lesson.lesson_type != "video" or not lesson.video_active:
+        raise HTTPException(400, "An active learning video is required.")
     now = utc_now()
     progress = (
         db.query(VideoPlaybackProgress)
@@ -283,6 +283,12 @@ def start_video_playback_session(
         progress.duration_seconds = lesson.duration_seconds
         progress.active_session_id = None
         progress.last_event_at = now
+
+    # Legacy high-water marks may include gaps. Resume from continuous evidence only.
+    segments = progress.watched_segments or []
+    progress.max_watched_seconds = segments[0][1] if segments and segments[0][0] == 0 else 0.0
+    if mandatory_watch(db):
+        progress.last_position_seconds = min(progress.last_position_seconds, progress.max_watched_seconds)
 
     # End any prior active sessions for this user+lesson to prevent concurrent tab inflation
     db.query(VideoPlaybackSession).filter(
@@ -336,7 +342,7 @@ def update_video_playback_progress(
         db, course_id=course_id, lesson_id=lesson_id, current_user=current_user
     )
     current_version = lesson.video_version or 1
-    session = db.get(VideoPlaybackSession, session_id)
+    session = db.get(VideoPlaybackSession, session_id, with_for_update=True)
     if not session or session.lesson_id != lesson_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playback session not found.")
     if session.user_id != current_user.id:
@@ -354,6 +360,10 @@ def update_video_playback_progress(
     if not progress:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playback progress record missing.")
 
+    if (not lesson.video_active or lesson.lesson_type != "video"
+            or progress.active_session_id != session.id or progress.video_version != current_version):
+        raise HTTPException(409, "Video or session changed. Reopen the lesson.")
+
     # Duplicate / out-of-order event guard
     if payload.sequence <= session.last_sequence:
         completion = _get_active_video_completion(
@@ -368,67 +378,32 @@ def update_video_playback_progress(
         )
 
     now = utc_now()
-    wall_delta = max(0.0, min((now - _as_utc(session.last_heartbeat_at)).total_seconds(), MAX_HEARTBEAT_WINDOW_SECONDS))
-    rate = max(0.5, min(float(payload.playbackRate), 2.0))
-
-    if payload.durationSeconds and payload.durationSeconds > 0 and not progress.duration_seconds:
-        progress.duration_seconds = payload.durationSeconds
-
-    eligible_delta = wall_delta * rate if (payload.isPlaying and payload.isTabVisible) else 0.0
-    max_allowed_pos = progress.max_watched_seconds + eligible_delta + SEEK_TOLERANCE_SECONDS
-
-    if payload.currentPositionSeconds > max_allowed_pos:
-        # Forward seek into unwatched section rejected; keep previous earned progress intact
-        session.last_heartbeat_at = now
-        session.last_sequence = payload.sequence
-        db.commit()
-        db.refresh(progress)
-        completion = _get_active_video_completion(
-            db, user_id=current_user.id, lesson_id=lesson.id, video_version=current_version
-        )
-        return _to_video_progress_response(
-            progress,
-            lesson=lesson,
-            completion=completion,
-            seek_rejected=True,
-            active_session_id=session.id,
-        )
-
-    clamped_pos = max(0.0, float(payload.currentPositionSeconds))
-    effective_duration = lesson.duration_seconds if (lesson.duration_seconds and lesson.duration_seconds > 0) else progress.duration_seconds
-    if effective_duration and effective_duration > 0:
-        clamped_pos = min(clamped_pos, float(effective_duration))
-
-    prev_session_pos = max(0.0, float(session.last_position_seconds or 0.0))
-    if payload.isPlaying and payload.isTabVisible and clamped_pos > prev_session_pos:
-        progress.watched_segments = _merge_watched_segments(
-            progress.watched_segments, prev_session_pos, clamped_pos
-        )
-
-    progress.last_position_seconds = clamped_pos
-    if clamped_pos > progress.max_watched_seconds:
-        progress.max_watched_seconds = clamped_pos
-
-    if eligible_delta > 0:
-        progress.accumulated_watched_seconds += eligible_delta
-        session.eligible_seconds += eligible_delta
-
-    progress.last_event_at = now
-    session.last_position_seconds = clamped_pos
-    session.playback_rate = rate
-    session.last_heartbeat_at = now
-    session.last_sequence = payload.sequence
-
-    completion = _evaluate_and_record_video_completion(
-        db, lesson=lesson, progress=progress, now=now
+    existing = _get_active_video_completion(
+        db, user_id=current_user.id, lesson_id=lesson.id, video_version=current_version
     )
-    if completion is not None:
+    before = progress.max_watched_seconds
+    frontier, rejected, watched = validate_interval(
+        session, payload, now, before, not existing and mandatory_watch(db)
+    )
+    if frontier > before:
+        progress.watched_segments = _merge_watched_segments(progress.watched_segments, before, frontier)
+        progress.max_watched_seconds = frontier
+    # Replays count for analytics but cannot extend coverage twice.
+    progress.accumulated_watched_seconds += watched
+    session.eligible_seconds += watched
+    progress.last_position_seconds = session.last_position_seconds
+    progress.last_event_at = now
+    completion = existing or _evaluate_and_record_video_completion(
+        db, lesson=lesson, progress=progress, now=now,
+        end_verified=not rejected and reached_end(payload, frontier, lesson.duration_seconds),
+    )
+    if completion is not None and not existing:
         evaluate_and_sync_course_progress(db, course_id=course_id, user_id=current_user.id, commit=False)
     db.commit()
     db.refresh(progress)
 
     return _to_video_progress_response(
-        progress, lesson=lesson, completion=completion, active_session_id=session.id
+        progress, lesson=lesson, completion=completion, active_session_id=session.id, seek_rejected=rejected
     )
 
 

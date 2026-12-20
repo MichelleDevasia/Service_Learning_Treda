@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from app.api.v1 import portal_settings
 from app.api.v1 import certificate_templates, personal, reports
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     def health_check():
         return {"status": "ok", "environment": settings.ENVIRONMENT}
 
+    app.include_router(portal_settings.router, prefix=settings.API_V1_PREFIX)
     app.include_router(certificate_templates.router, prefix=settings.API_V1_PREFIX)
     app.include_router(personal.router, prefix=settings.API_V1_PREFIX)
     app.include_router(reports.router, prefix=settings.API_V1_PREFIX)

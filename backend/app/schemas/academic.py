@@ -240,6 +240,8 @@ class LearningMaterialUpdate(BaseModel):
 
 
 class LearningMaterialResponse(BaseModel):
+    videoCompleted: bool = False
+    contentVersion: int = 1
     id: str
     subjectId: str
     chapterId: Optional[str] = None
