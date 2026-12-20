@@ -94,7 +94,7 @@ const StudentDashboardContent: React.FC = () => {
   for (const subject of subjects) creditsBySemester[subject.semester] = (creditsBySemester[subject.semester] ?? 0) + subject.credits;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0b1219] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[var(--sp-bg)] text-[var(--sp-ink)]">
       <DashboardHeader
         role="student"
         userName={profile.name}

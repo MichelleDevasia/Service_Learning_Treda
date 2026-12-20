@@ -1,0 +1,163 @@
+/* Scoped editorial theme for TREDA Student Portal
+ * Palette:
+ * - Warm Ivory: #F3EEE8
+ * - Deep Teal Green: #17645F
+ * - Coral Orange: #FF6845
+ */
+
+.student-portal-theme {
+  --sp-bg: #F3EEE8;
+  --sp-surface: #FFFFFF;
+  --sp-surface-soft: #FAF7F2;
+  --sp-border: #E3DBD0;
+  --sp-teal: #17645F;
+  --sp-teal-dark: #114C48;
+  --sp-teal-soft: #E9F3F2;
+  --sp-coral: #FF6845;
+  --sp-coral-dark: #9B351F;
+  --sp-coral-soft: #FFF1ED;
+  --sp-ink: #162927;
+  --sp-muted: #566B68;
+
+  background-color: var(--sp-bg);
+  color: var(--sp-ink);
+}
+
+.student-portal-theme button:focus-visible,
+.student-portal-theme input:focus-visible,
+.student-portal-theme select:focus-visible,
+.student-portal-theme textarea:focus-visible,
+.student-portal-theme a:focus-visible {
+  outline: 3px solid var(--sp-teal-dark);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px var(--sp-bg);
+}
+
+/* Tailwind utility tokens are local to the public entry point. */
+.student-portal-theme {
+  --color-slate-950: var(--sp-bg);
+  --color-slate-900: var(--sp-surface);
+  --color-slate-800: var(--sp-surface-soft);
+  --color-slate-700: var(--sp-border);
+  --color-slate-600: var(--sp-muted);
+  --color-slate-500: var(--sp-muted);
+  --color-slate-400: var(--sp-muted);
+  --color-slate-300: var(--sp-ink);
+  --color-slate-200: var(--sp-ink);
+  --color-slate-100: var(--sp-ink);
+  --color-emerald-950: var(--sp-teal-soft);
+  --color-teal-950: var(--sp-teal-soft);
+  --color-amber-950: var(--sp-coral-soft);
+  --color-rose-950: #fbe6e4;
+  --color-red-950: #fbe6e4;
+  --color-indigo-950: #eae9fa;
+  --color-blue-950: #e8f1fa;
+  --color-teal-300: var(--sp-teal);
+  --color-teal-400: var(--sp-teal);
+  --color-emerald-300: var(--sp-teal);
+  --color-emerald-400: var(--sp-teal);
+  --color-emerald-500: var(--sp-teal);
+  --color-teal-500: var(--sp-teal);
+  --color-emerald-600: var(--sp-teal);
+  --color-teal-600: var(--sp-teal);
+  --color-amber-300: var(--sp-coral-dark);
+  --color-amber-400: var(--sp-coral-dark);
+  --color-amber-500: var(--sp-coral);
+  --color-red-400: #ac2934;
+  --color-rose-400: #ac2934;
+  --color-indigo-400: #504698;
+  --color-indigo-300: #504698;
+  --color-blue-400: #265c89;
+  --color-sky-400: #205b76;
+  accent-color: var(--sp-teal);
+  scrollbar-color: var(--sp-teal) var(--sp-bg);
+}
+.student-portal-theme :is([class^="bg-[#0"], [class*=" bg-[#0"]) { background-color: var(--sp-bg); }
+.student-portal-theme :is(.border-slate-800,.border-slate-700,.divide-slate-800 > *) { border-color: var(--sp-border); }
+.student-portal-theme :is(.text-white, h1,h2,h3,h4,h5,h6) { color: var(--sp-teal); }
+.student-portal-theme :is(.text-slate-950,.text-slate-900,.text-slate-800) { color: var(--sp-ink); }
+.student-portal-theme :is(.bg-slate-900,.bg-slate-950,[class*="from-slate-9"],[class*="from-emerald-950"],[class*="from-teal-950"]) {
+  background-image: none;
+  background-color: var(--sp-surface);
+}
+.student-portal-theme :is(.bg-teal-950,.bg-emerald-950,.bg-teal-900,.bg-emerald-900) { background-color: var(--sp-teal-soft); }
+.student-portal-theme :is(input:not([type=range],[type=checkbox],[type=radio]),textarea,select) {
+  background-color: var(--sp-surface);
+  color: var(--sp-ink);
+  border-color: #788c88;
+}
+.student-portal-theme :is(button:enabled,a):hover { border-color: var(--sp-teal); }
+.student-portal-theme :is(button,a):is(.bg-teal-600,.bg-emerald-600,.bg-teal-500,.bg-emerald-500,[class*="from-teal-5"],[class*="from-emerald-5"]) {
+  background: var(--sp-teal);
+  color: white;
+}
+.student-portal-theme :is(button,a):is(.bg-teal-600,.bg-emerald-600,.bg-teal-500,.bg-emerald-500):hover { background: var(--sp-teal-dark); }
+.student-portal-theme :is(.bg-amber-500,.bg-amber-400) { background: var(--sp-coral); color: var(--sp-ink); }
+.student-portal-theme :is(.bg-black,.bg-teal-600,.bg-emerald-600,.bg-indigo-600,.bg-red-600,.bg-rose-600,[class*="from-black"]) .text-white,
+.student-portal-theme :is(.bg-indigo-600,.bg-red-600,.bg-rose-600,.bg-black).text-white { color: white; }
+.student-portal-theme :is(.sp-navigation, .sp-auth-panel) {
+  background: var(--sp-teal);
+  color: white;
+  --color-emerald-950: var(--sp-teal-dark);
+  --color-teal-950: var(--sp-teal-dark);
+  --color-slate-900: var(--sp-teal-dark);
+  --color-slate-800: var(--sp-teal-dark);
+  --color-slate-700: #397b76;
+  --color-slate-100: white;
+  --color-slate-200: white;
+  --color-slate-300: white;
+  --color-slate-400: #e5f2f0;
+  --color-slate-500: #d0e5e1;
+  --color-teal-300: white;
+  --color-emerald-300: white;
+  --color-teal-400: white;
+  --color-emerald-400: white;
+}
+.student-portal-theme :is(.sp-navigation,.sp-auth-panel) :is(h1,h2,h3,h4,.text-white,.text-amber-300,.text-amber-400) { color: white; }
+.student-portal-theme .sp-navigation :is(.bg-slate-900,.bg-slate-950) { background: var(--sp-teal-dark); }
+.student-portal-theme .sp-navigation button:hover { background: var(--sp-teal-dark); }
+.student-portal-theme .sp-navigation button[aria-current="page"] {
+  background: var(--sp-teal-dark);
+  box-shadow: inset 4px 0 var(--sp-coral);
+}
+.student-portal-theme .sp-navigation :focus-visible { outline-color: var(--sp-bg); }
+.student-portal-theme :is([role=progressbar] > div, div[style*="width:"]:is(.h-full,.rounded-full),button[aria-selected=true]) {
+  background: var(--sp-coral);
+  color: var(--sp-ink);
+}
+.student-portal-theme button:disabled {
+  background: var(--sp-border);
+  color: #4c605e;
+  opacity: 1;
+  cursor: not-allowed;
+}
+.student-portal-theme button:disabled * { color: inherit; }
+.student-portal-theme ::-webkit-scrollbar-track { background: var(--sp-bg); }
+.student-portal-theme ::-webkit-scrollbar-thumb { background: var(--sp-teal); }
+.student-portal-theme .sp-auth-panel { background: var(--sp-teal); }
+.student-portal-theme .sp-auth-panel :is(.text-emerald-200,.text-teal-200,.text-emerald-100,.text-emerald-50) { color: var(--sp-bg); }
+.student-portal-theme :is(.bg-black\/60,.bg-teal-500\/90,.bg-emerald-700,.bg-teal-700).text-white { color: white; }
+.student-portal-theme :is(.text-rose-300,.text-red-300,.text-rose-200,.text-red-200) { color: #982738; }
+.student-portal-theme :is(.text-amber-200,.text-orange-300,.text-yellow-300) { color: var(--sp-coral-dark); }
+.student-portal-theme :is(.text-teal-200,.text-emerald-200,.text-cyan-300,.text-sky-300,.text-blue-300) { color: var(--sp-teal); }
+.student-portal-theme :is(.bg-rose-950,.bg-red-950,.bg-amber-950) { background: var(--sp-coral-soft); }
+.student-portal-theme .sp-navigation :is(.text-emerald-200,.text-teal-200,.text-rose-300) { color: white; }
+.student-portal-theme :is(button,a).hover\:bg-teal-600:hover { background: var(--sp-teal-dark); color: white; }
+.student-portal-theme :is(.bg-teal-500,.bg-emerald-500,.bg-emerald-600,.bg-teal-600,.bg-teal-800,.bg-rose-700,.bg-blue-600).text-white,
+.student-portal-theme :is(.bg-teal-500,.bg-emerald-500,.bg-blue-600) .text-white {
+  color: white;
+}
+.student-portal-theme :is(.bg-teal-500,.bg-emerald-500,.bg-teal-600,.bg-emerald-600).text-white:disabled {
+  color: #4c605e;
+}
+.student-portal-theme :is(.bg-blue-500,.bg-amber-600).text-white { background: var(--sp-teal); color: white; }
+.student-portal-theme :is(.bg-slate-800,.bg-slate-900,.bg-slate-950).text-white { color: var(--sp-teal); }
+.student-portal-theme .sp-navigation button[aria-current="page"] :is(span, svg) { color: white; }
+.student-portal-theme button[aria-selected=true] span { color: var(--sp-ink); }
+.student-portal-theme button:not(:disabled):active { box-shadow: inset 0 0 0 2px var(--sp-coral); }
+.student-portal-theme ::selection { background: var(--sp-teal); color: white; }
+.student-portal-theme progress { accent-color: var(--sp-coral); }
+.student-portal-theme button[aria-current="step"] { box-shadow: inset 0 -3px var(--sp-coral); }
+.student-portal-theme :is(.bg-black\/70,.bg-black\/80,.bg-black\/90).text-white { color: white; }
+.student-portal-theme input[aria-invalid=true] { border-color: #982738; }
+.student-portal-theme :is(input,textarea,select):disabled { opacity: 0.75; cursor: not-allowed; }

@@ -169,10 +169,11 @@ export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) =
     if (!ctx) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#09131a';
+    const palette = getComputedStyle(document.body);
+    ctx.fillStyle = palette.getPropertyValue('--sp-teal-dark').trim();
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const lineColors = ['#1e293b', '#065f46', '#334155', '#047857'];
+    const lineColors = ['#275c58', '#276967', '#285b58', '#397975'];
     for (let i = 0; i < 5; i++) {
       ctx.strokeStyle = lineColors[i % lineColors.length];
       ctx.lineWidth = 1.5;
@@ -182,7 +183,7 @@ export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) =
       ctx.stroke();
     }
 
-    const letterColors = ['#10b981', '#34d399', '#6ee7b7', '#a7f3d0'];
+    const letterColors = ['#fff', '#ffe5dc', '#d9fcf5', palette.getPropertyValue('--sp-bg').trim()];
     ctx.font = 'bold 24px monospace';
     ctx.textBaseline = 'middle';
 

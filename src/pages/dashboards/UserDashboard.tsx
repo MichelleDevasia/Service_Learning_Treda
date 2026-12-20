@@ -30,7 +30,7 @@ const UserDashboardContent: React.FC = () => {
     : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0b1219] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[var(--sp-bg)] text-[var(--sp-ink)]">
       <DashboardHeader
         role="user"
         userName={userProfile.name}

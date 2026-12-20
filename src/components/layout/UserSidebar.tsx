@@ -49,7 +49,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 flex flex-col bg-[#0b141d] border-r border-slate-800 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
+        className={`sp-navigation fixed inset-y-0 left-0 z-50 w-72 flex flex-col bg-[#0b141d] border-r border-slate-800 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -107,7 +107,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
 
         <nav className="flex-1 px-3 py-2 space-y-1 overflow-y-auto">
           {/* 1. Courses Portal */}
-          <button
+          <button aria-current={currentSection === 'courses' ? 'page' : undefined}
             onClick={() => {
               onSelectSection('courses');
               onCloseMobile();
@@ -145,7 +145,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
           </button>
 
           {/* 2. Overall Dashboard */}
-          <button
+          <button aria-current={currentSection === 'overall' ? 'page' : undefined}
             onClick={() => {
               onSelectSection('overall');
               onCloseMobile();

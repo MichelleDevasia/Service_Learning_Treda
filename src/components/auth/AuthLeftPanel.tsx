@@ -52,7 +52,7 @@ export const AuthLeftPanel: React.FC<{ content?: LoginPageContent | null }> = ({
   const activePillar = PILLARS[activePillarIndex];
 
   return (
-    <div className="relative w-full h-full min-h-[640px] flex flex-col justify-between p-8 sm:p-12 lg:p-16 text-white overflow-hidden">
+    <div className="sp-auth-panel relative w-full h-full min-h-[640px] flex flex-col justify-between p-8 sm:p-12 lg:p-16 text-white overflow-hidden">
       {/* Background Photography with Controlled Multi-layer Dark Overlay */}
       <div className="absolute inset-0 z-0">
         <img
@@ -62,7 +62,7 @@ export const AuthLeftPanel: React.FC<{ content?: LoginPageContent | null }> = ({
         />
         {/* Controlled gradient overlays for optimal text contrast and rich forest-green tone */}
         <div className="absolute inset-0 bg-gradient-to-t from-[#08131a] via-[#091a1e]/90 to-[#0a191f]/80" />
-        <div className="absolute inset-0 bg-[#081816]/40 backdrop-blur-[1px]" />
+        <div className="absolute inset-0 bg-black/20 backdrop-blur-[1px]" />
       </div>
 
       {/* Top Header: Logo and Organization Identification */}
@@ -110,7 +110,7 @@ export const AuthLeftPanel: React.FC<{ content?: LoginPageContent | null }> = ({
       <div className="relative z-10 my-8 text-left max-w-xl">
         <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.15] text-white">
           {content ? content.heroTagline : <>Learning that empowers.{' '}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-teal-200 to-emerald-400">
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-200 via-orange-100 to-orange-200">
             Knowledge that transforms.
           </span></>}
         </h1>
