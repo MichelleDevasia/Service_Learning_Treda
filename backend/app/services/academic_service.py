@@ -92,6 +92,7 @@ def to_programme_response(p: AcademicProgramme) -> AcademicProgrammeResponse:
         code=p.code,
         name=p.name,
         department=p.department,
+        degreeType=p.degree_type,
         durationLabel=p.duration_label,
         totalSemesters=p.total_semesters,
         description=p.description,
@@ -225,6 +226,17 @@ def list_programmes(db: Session, *, include_inactive: bool = True) -> list[Acade
     return [to_programme_response(p) for p in q.order_by(AcademicProgramme.code.asc()).all()]
 
 
+def get_programme_detail(db: Session, *, programme_id: uuid.UUID) -> AcademicProgrammeResponse:
+    prog = (
+        db.query(AcademicProgramme)
+        .filter(AcademicProgramme.id == programme_id, AcademicProgramme.deleted_at.is_(None))
+        .first()
+    )
+    if not prog:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Academic programme not found.")
+    return to_programme_response(prog)
+
+
 def create_programme(
     db: Session, *, payload: AcademicProgrammeCreate, actor: User, ip_address: Optional[str]
 ) -> AcademicProgrammeResponse:
@@ -239,6 +251,7 @@ def create_programme(
         code=code,
         name=payload.name.strip(),
         department=payload.department.strip(),
+        degree_type=payload.degreeType.strip(),
         duration_label=payload.durationLabel.strip() if payload.durationLabel else None,
         total_semesters=payload.totalSemesters,
         description=payload.description,
@@ -246,13 +259,25 @@ def create_programme(
     )
     db.add(prog)
     db.flush()
+
+    if payload.autoCreateSemesters:
+        for sem_num in range(1, prog.total_semesters + 1):
+            db.add(
+                Semester(
+                    programme_id=prog.id,
+                    semester_number=sem_num,
+                    name=f"Semester {sem_num}",
+                    is_active=True,
+                )
+            )
+
     log_lms_audit(
         db,
         actor=actor,
         action="PROGRAMME_CREATED",
         entity_type="academic_programme",
         entity_id=prog.id,
-        details=f"Created academic programme {prog.code} ({prog.name}).",
+        details=f"Created academic programme {prog.code} ({prog.name}) with {prog.total_semesters} semesters.",
         ip_address=ip_address,
     )
     db.commit()
@@ -288,11 +313,27 @@ def update_programme(
                 detail=f"Cannot reduce totalSemesters below existing semester {max_sem}.",
             )
         prog.total_semesters = payload.totalSemesters
+        existing_nums = {
+            row[0]
+            for row in db.query(Semester.semester_number).filter(Semester.programme_id == prog.id).all()
+        }
+        for sem_num in range(1, payload.totalSemesters + 1):
+            if sem_num not in existing_nums:
+                db.add(
+                    Semester(
+                        programme_id=prog.id,
+                        semester_number=sem_num,
+                        name=f"Semester {sem_num}",
+                        is_active=True,
+                    )
+                )
 
     if payload.name is not None:
         prog.name = payload.name.strip()
     if payload.department is not None:
         prog.department = payload.department.strip()
+    if payload.degreeType is not None:
+        prog.degree_type = payload.degreeType.strip()
     if payload.durationLabel is not None:
         prog.duration_label = payload.durationLabel.strip() or None
     if payload.description is not None:
@@ -337,6 +378,18 @@ def soft_delete_programme(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot delete a programme that still has active student enrolments.",
+        )
+
+    mapped_subject = (
+        db.query(ProgrammeSemesterSubject.id)
+        .join(Semester, ProgrammeSemesterSubject.semester_id == Semester.id)
+        .filter(Semester.programme_id == prog.id)
+        .first()
+    )
+    if mapped_subject:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete a programme with mapped subjects. Deactivate the programme instead.",
         )
 
     prog.is_active = False
@@ -903,7 +956,7 @@ def update_chapter(
         ch.title = payload.title.strip()
     if payload.description is not None:
         ch.description = payload.description
-    if payload.recommendedHours is not None:
+    if "recommendedHours" in payload.model_fields_set:
         ch.recommended_hours = payload.recommendedHours
     if payload.topics is not None:
         ch.topics = payload.topics
@@ -1110,15 +1163,11 @@ def update_material(
     return to_material_response(mat)
 
 
-ALLOWED_ACADEMIC_FOLDERS = {"videos", "assignments", "resources", "syllabus", "submissions"}
+ALLOWED_ACADEMIC_FOLDERS = {"videos", "assignments", "resources", "syllabus", "submissions", "pyq"}
 
 
 def _folder_to_material_type(folder: str) -> str:
-    if folder == "videos":
-        return "video"
-    if folder == "syllabus":
-        return "syllabus"
-    return "document"
+    return {"videos": "video", "syllabus": "syllabus", "pyq": "pyq"}.get(folder, "document")
 
 
 def upload_subject_material(
@@ -1139,7 +1188,7 @@ def upload_subject_material(
     if normalized_folder not in ALLOWED_ACADEMIC_FOLDERS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid academic folder. Must be one of: videos, assignments, resources, syllabus, submissions.",
+            detail="Invalid academic folder. Must be one of: videos, assignments, resources, syllabus, submissions, pyq.",
         )
 
     clean_title = title.strip()

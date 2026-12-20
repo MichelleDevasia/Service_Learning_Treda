@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { GraduationCap, ShieldAlert, ArrowRight, BookOpen } from 'lucide-react';
 import { Input } from '../common/Input';
 import { PasswordField } from './PasswordField';
@@ -9,6 +9,7 @@ import { authService } from '../../services/authService';
 
 export const StudentLoginForm: React.FC = () => {
   const navigate = useNavigate();
+  const fromLiveClasses = useLocation().state?.from?.hash === "#live-classes";
 
   const [studentId, setStudentId] = useState('');
   const [password, setPassword] = useState('');
@@ -51,7 +52,7 @@ export const StudentLoginForm: React.FC = () => {
       });
 
       if (response.success && response.user?.role === 'student') {
-        navigate('/student/dashboard', { replace: true });
+        navigate('/student/dashboard' + (fromLiveClasses ? '#live-classes' : ''), { replace: true });
       } else {
         throw new Error('Authentication succeeded but student role verification failed.');
       }

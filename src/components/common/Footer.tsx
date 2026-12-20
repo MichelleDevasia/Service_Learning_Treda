@@ -1,7 +1,8 @@
+import type { LoginPageContent } from '../../types/loginPage';
 import React, { useState } from 'react';
 import { ExternalLink, X, Mail, Phone, MapPin, Shield, FileText } from 'lucide-react';
 
-export const Footer: React.FC = () => {
+export const Footer: React.FC<{ loginContent?: LoginPageContent | null }> = ({ loginContent }) => {
   const [activeModal, setActiveModal] = useState<'privacy' | 'terms' | 'contact' | null>(null);
 
   return (
@@ -14,7 +15,7 @@ export const Footer: React.FC = () => {
             </span>
             <span className="hidden sm:inline text-slate-700">|</span>
             <span className="text-[11px] text-slate-400">
-              Treatment, Rehabilitation and Education of Drug Abuse (Run by OCD Fathers)
+              {loginContent ? loginContent.footerNotice : "Treatment, Rehabilitation and Education of Drug Abuse (Run by OCD Fathers)"}
             </span>
           </div>
 
@@ -168,7 +169,7 @@ export const Footer: React.FC = () => {
                 <Phone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <div>
                   <span className="font-semibold text-white block">Department Helplines:</span>
-                  <p>• Training Institute & Courses: +91 9036370469</p>
+                  <p>• Training Institute & Courses: {loginContent?.contactPhone || "+91 9036370469"}</p>
                   <p>• Counselling Department: +91 9740628263 / +91 9611393454</p>
                   <p>• De-Addiction Center: +91 8123592753 / 080 28439505</p>
                 </div>
@@ -178,7 +179,9 @@ export const Footer: React.FC = () => {
                 <Mail className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <div>
                   <span className="font-semibold text-white block">Email:</span>
-                  <span>bangaloretreda@gmail.com</span>
+                  <a href={'mailto:' + (loginContent?.contactEmail || 'bangaloretreda@gmail.com')}>
+                    {loginContent?.contactEmail || 'bangaloretreda@gmail.com'}
+                  </a>
                 </div>
               </div>
             </div>

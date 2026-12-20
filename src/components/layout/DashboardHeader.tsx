@@ -1,4 +1,6 @@
-import React from 'react';
+import { NotificationInbox } from '../common/NotificationInbox';
+import React, { useState } from 'react';
+import type { AcademicEvent } from '../../types/student';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Bell, Shield, GraduationCap, User, Menu } from 'lucide-react';
 import { authService } from '../../services/authService';
@@ -10,6 +12,7 @@ interface DashboardHeaderProps {
   userSubtitle: string;
   avatarUrl?: string;
   onToggleMobileSidebar?: () => void;
+  announcements?: AcademicEvent[];
 }
 
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
@@ -18,8 +21,10 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   userSubtitle,
   avatarUrl,
   onToggleMobileSidebar,
+  announcements,
 }) => {
   const navigate = useNavigate();
+  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
 
   const handleLogout = async () => {
     await authService.logout();
@@ -84,10 +89,29 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
 
         {/* Right: Quick actions, Profile chip, Sign Out */}
         <div className="flex items-center gap-3 sm:gap-4">
-          <div className="hidden sm:flex items-center gap-2 text-slate-400 hover:text-slate-200 p-2 rounded-xl border border-slate-800 bg-slate-900/50">
-            <Bell className="w-4 h-4 text-emerald-400" />
-            <span className="text-[11px] font-medium text-slate-300">Announcements</span>
-          </div>
+          {authService.isBackendConfigured() && <NotificationInbox api={authService} />}
+          {!authService.isBackendConfigured() && !announcements && <div className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2 text-slate-400 sm:flex">
+            <Bell className="h-4 w-4 text-emerald-400" />
+            <span className="text-xs">Announcements</span>
+          </div>}
+          {announcements && <div className="relative">
+            <button type="button" aria-label="Announcements" aria-expanded={announcementsOpen}
+              className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-200"
+              onClick={() => setAnnouncementsOpen(value => !value)}>
+              <Bell className="h-4 w-4 text-emerald-400" />
+              <span className="hidden text-xs sm:inline">Announcements</span>
+            </button>
+            {announcementsOpen && <section aria-label="Academic announcements"
+              className="absolute right-0 top-full mt-2 max-h-96 w-60 overflow-auto rounded-xl border border-slate-700 bg-slate-950 p-3 text-left shadow-xl sm:w-80">
+              <h2 className="font-bold text-white">Academic announcements</h2>
+              {!announcements.length && <p className="mt-2 text-sm text-slate-400">No announcements for your semester.</p>}
+              {announcements.map(event => <article key={event.id} className="mt-2 border-t border-slate-800 pt-2">
+                <h3 className="break-words text-sm font-semibold text-white">{event.title}</h3>
+                <p className="text-xs text-slate-400">{event.date}</p>
+                <p className="whitespace-pre-wrap break-words text-xs text-slate-200">{event.description}</p>
+              </article>)}
+            </section>}
+          </div>}
 
           {/* User Profile Summary */}
           <div className="flex items-center gap-2.5 pl-2 sm:pl-3 border-l border-slate-800">

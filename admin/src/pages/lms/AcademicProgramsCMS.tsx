@@ -1,8 +1,12 @@
+import { SubjectChapterManager } from '../../components/lms/SubjectChapterManager';
+import { SubjectDiscussionManager } from '../../components/lms/SubjectDiscussionManager';
+import { AcademicSessionManager } from '../../components/lms/AcademicSessionManager';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   GraduationCap,
   PlusCircle,
   FolderOpen,
+  BookMarked,
   Trash2,
   BookOpen,
   Folder,
@@ -71,6 +75,7 @@ export const AcademicProgramsCMS: React.FC = () => {
   const [newFaculty, setNewFaculty] = useState('');
   const [newCredits, setNewCredits] = useState(4);
   const [newHours, setNewHours] = useState(60);
+  const [newTopics, setNewTopics] = useState('');
   const [subjectTargetSemId, setSubjectTargetSemId] = useState('');
 
   // Modal State for Create/Edit Semester
@@ -189,6 +194,7 @@ export const AcademicProgramsCMS: React.FC = () => {
         'resources',
         'syllabus',
         'submissions',
+        'pyq',
       ]);
 
       const toFolderType = (mt: string, folder?: string | null): SubjectResource['folderType'] => {
@@ -196,7 +202,7 @@ export const AcademicProgramsCMS: React.FC = () => {
           return folder as SubjectResource['folderType'];
         }
         if (mt === 'video') return 'videos';
-        if (mt === 'syllabus') return 'syllabus';
+        if (mt === 'syllabus' || mt === 'pyq') return mt;
         return 'resources';
       };
 
@@ -584,6 +590,7 @@ export const AcademicProgramsCMS: React.FC = () => {
     setNewFaculty('');
     setNewCredits(4);
     setNewHours(60);
+    setNewTopics('');
     setSubjectTargetSemId(selectedSemesterId);
     setShowAddSubjectModal(true);
   };
@@ -595,6 +602,7 @@ export const AcademicProgramsCMS: React.FC = () => {
     setNewFaculty(sub.faculty);
     setNewCredits(sub.credits);
     setNewHours(sub.hours);
+    setNewTopics(sub.mindMapTopics.join('\n'));
     setSubjectTargetSemId(selectedSemesterId);
     setShowAddSubjectModal(true);
   };
@@ -605,6 +613,7 @@ export const AcademicProgramsCMS: React.FC = () => {
     setApiError(null);
 
     if (useBackend) {
+      const mindMapTopics = newTopics.split('\n').map((topic) => topic.trim()).filter(Boolean);
       if (editingSubjectId) {
         try {
           await adminAuthService.request(`/api/v1/admin/academic/subjects/${editingSubjectId}`, {
@@ -615,6 +624,7 @@ export const AcademicProgramsCMS: React.FC = () => {
               facultyName: newFaculty,
               credits: newCredits,
               hours: newHours,
+              mindMapTopics,
             }),
           });
           if (selectedSemesterId && selectedProgrammeId) {
@@ -646,7 +656,7 @@ export const AcademicProgramsCMS: React.FC = () => {
             facultyName: newFaculty,
             credits: newCredits,
             hours: newHours,
-            mindMapTopics: ['Unit 1 Overview', 'Unit 2 Core Foundations', 'Practical Fieldwork Application'],
+            mindMapTopics,
           }),
         });
         await adminAuthService.request(`/api/v1/admin/academic/semesters/${targetSemId}/subjects`, {
@@ -830,7 +840,7 @@ export const AcademicProgramsCMS: React.FC = () => {
       }
 
       const materialType =
-        activeFolder === 'videos' ? 'video' : activeFolder === 'syllabus' ? 'syllabus' : 'document';
+        activeFolder === 'videos' ? 'video' : activeFolder === 'syllabus' || activeFolder === 'pyq' ? activeFolder : 'document';
       setIsUploading(true);
       try {
         await adminAuthService.request(`/api/v1/admin/academic/subjects/${activeSubject.id}/materials`, {
@@ -1162,6 +1172,13 @@ export const AcademicProgramsCMS: React.FC = () => {
         )}
       </div>
 
+      {useBackend && selectedSemesterId && (
+        <details className="min-w-0 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <summary className="cursor-pointer font-semibold text-white">Class timetable and attendance</summary>
+          <div className="mt-4"><AcademicSessionManager key={selectedSemesterId} semesterId={selectedSemesterId} /></div>
+        </details>
+      )}
+
       {/* Two-Column Subject List & Folder Content Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Subjects List (4 cols) */}
@@ -1233,7 +1250,7 @@ export const AcademicProgramsCMS: React.FC = () => {
                       <span>•</span>
                       <span>{sub.hours} Teaching Hours</span>
                       <span>•</span>
-                      <span className="text-amber-400">5 Folders</span>
+                      <span className="text-amber-400">{useBackend ? 6 : 5} Folders</span>
                     </div>
                   </div>
                 );
@@ -1287,6 +1304,7 @@ export const AcademicProgramsCMS: React.FC = () => {
                   { id: 'resources', label: '3. Resources', icon: <FileText className="w-3.5 h-3.5" /> },
                   { id: 'syllabus', label: '4. Syllabus', icon: <BookOpen className="w-3.5 h-3.5" /> },
                   { id: 'submissions', label: '5. Submissions', icon: <FolderOpen className="w-3.5 h-3.5" /> },
+                  ...(useBackend ? [{ id: 'pyq', label: '6. Past Papers', icon: <BookMarked className="w-3.5 h-3.5" /> }] : []),
                 ].map((folder) => {
                   const isCur = activeFolder === folder.id;
                   const count = resources.filter((r) => r.folderType === folder.id).length;
@@ -1372,6 +1390,13 @@ export const AcademicProgramsCMS: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {useBackend && selectedSemesterId && (
+                <SubjectDiscussionManager key={selectedSemesterId + ':' + activeSubject.id}
+                  semesterId={selectedSemesterId} subjectId={activeSubject.id} />
+              )}
+
+              {useBackend && <SubjectChapterManager key={activeSubject.id} subjectId={activeSubject.id} />}
 
               {/* Mind Map Topic Overview */}
               <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800">
@@ -1465,6 +1490,12 @@ export const AcademicProgramsCMS: React.FC = () => {
                   className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-amber-500"
                 />
               </div>
+
+              {useBackend && <label className="block">
+                <span className="block font-semibold text-slate-300 mb-1">Mind map topics (one per line)</span>
+                <textarea rows={3} value={newTopics} onChange={(e) => setNewTopics(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white" />
+              </label>}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

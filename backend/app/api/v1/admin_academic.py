@@ -45,6 +45,7 @@ from app.services.academic_service import (
     create_subject,
     delete_chapter,
     get_admin_material_download,
+    get_programme_detail,
     list_academic_years,
     list_enrolments,
     list_programme_semesters,
@@ -94,6 +95,15 @@ def admin_create_programme(
 ):
     _, actor = session_and_user
     return create_programme(db, payload=payload, actor=actor, ip_address=get_client_ip(request))
+
+
+@router.get("/programmes/{programme_id}", response_model=AcademicProgrammeResponse)
+def admin_get_programme(
+    programme_id: uuid.UUID,
+    _: Tuple[UserSession, User] = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    return get_programme_detail(db, programme_id=programme_id)
 
 
 @router.patch("/programmes/{programme_id}", response_model=AcademicProgrammeResponse)

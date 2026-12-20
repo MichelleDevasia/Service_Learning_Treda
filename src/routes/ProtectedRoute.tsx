@@ -15,6 +15,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   );
   const [currentUser, setCurrentUser] = useState(() => authService.getCurrentUser());
 
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
   useEffect(() => {
     if (!authService.isBackendConfigured() || authService.isAuthenticated()) {
       return;
@@ -24,11 +25,21 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
       if (!mounted) return;
       setCurrentUser(user);
       setChecking(false);
+    }).catch(() => {
+      if (mounted) setSessionUnavailable(true);
     });
     return () => {
       mounted = false;
     };
   }, []);
+
+  if (sessionUnavailable) {
+    return <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-950 p-6 text-center text-slate-200">
+      <p role="alert">Unable to reach the TREDA server to verify your session.</p>
+      <button className="rounded-lg bg-amber-400 px-4 py-2 font-semibold text-slate-950"
+        onClick={() => window.location.reload()}>Retry connection</button>
+    </main>;
+  }
 
   if (checking) {
     return (

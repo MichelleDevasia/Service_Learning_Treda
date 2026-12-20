@@ -8,9 +8,15 @@ import {
   X,
 } from 'lucide-react';
 import { TREDA_PUBLICATIONS } from '../../../data/studentData';
+import { authService } from '../../../services/authService';
+import { LivePublicationsView } from './LivePublicationsView';
 import type { JournalNewsletterItem } from '../../../types/student';
 
-export const JournalsView: React.FC = () => {
+export const JournalsView: React.FC = () => authService.isBackendConfigured()
+  ? <LivePublicationsView />
+  : <DemoPublicationsView />;
+
+const DemoPublicationsView: React.FC = () => {
   const [selectedType, setSelectedType] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewingPublication, setViewingPublication] = useState<JournalNewsletterItem | null>(null);

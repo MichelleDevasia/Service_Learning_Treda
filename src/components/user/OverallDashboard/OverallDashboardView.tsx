@@ -1,3 +1,6 @@
+import { ProfileEditor } from '../../common/ProfileEditor';
+import { courseAccessLabel } from '../../../services/courseAccess';
+import { LiveCertificateGallery } from './LiveCertificateGallery';
 import React, { useState } from 'react';
 import {
   Edit3,
@@ -24,7 +27,7 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
   const useBackend = authService.isBackendConfigured();
   const {
     userProfile,
-    updateUserProfile,
+    updateUserProfile, acceptSavedProfile,
     courses,
     enrolledCourseIds,
     cancelEnrolment,
@@ -160,7 +163,7 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
             {enrolledCourses.map((c) => {
               const pct = calculateCourseProgressPercentage(c.id);
               const prog = courseProgress[c.id];
-              const isDone = prog?.isCompleted || pct === 100;
+              const isDone = useBackend ? prog?.isCompleted === true : prog?.isCompleted || pct === 100;
               const hasCert = certificates.some((cert) => cert.courseId === c.id);
 
               return (
@@ -183,6 +186,9 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
                       <h4 className="text-sm font-bold text-white line-clamp-2 mt-1">
                         {c.title}
                       </h4>
+                        {useBackend && <p className="text-xs text-slate-400">
+                          {courseAccessLabel(c, Boolean(c.accessExpired))}
+                        </p>}
                       <div className="mt-3 space-y-1">
                         <div className="flex justify-between text-xs">
                           <span className="text-slate-400">Progress</span>
@@ -194,6 +200,11 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
                             style={{ width: `${pct}%` }}
                           />
                         </div>
+                        {isDone && prog?.completedAt && (
+                          <p className="text-[11px] text-emerald-300 pt-1">
+                            Completed on {new Date(prog.completedAt).toLocaleDateString()}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -311,6 +322,7 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
       </div>
 
       {/* 15.4 CERTIFICATES GALLERY COMPONENT */}
+      {useBackend ? <LiveCertificateGallery /> : (
       <div className="space-y-4">
         <div className="flex items-center justify-between pb-2 border-b border-slate-800">
           <div>
@@ -373,9 +385,13 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
           </div>
         )}
       </div>
+      )}
 
       {/* Edit Profile Modal */}
-      {isEditingProfile && (
+      {isEditingProfile && useBackend && (
+        <ProfileEditor client={authService} onSaved={acceptSavedProfile} onClose={() => setIsEditingProfile(false)} />
+      )}
+      {isEditingProfile && !useBackend && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
           <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-800 p-6 text-left shadow-2xl relative space-y-4">
             <button

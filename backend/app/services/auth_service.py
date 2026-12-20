@@ -2,7 +2,8 @@ from datetime import timedelta
 from typing import Optional, Tuple
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_
+from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -83,8 +84,9 @@ def build_user_profile(user: User) -> UserProfileResponse:
             if student_p and student_p.date_of_birth
             else (comm_p.date_of_birth if comm_p else None)
         ),
-        address=comm_p.address if comm_p else None,
+        address=student_p.address if student_p else (comm_p.address if comm_p else None),
         qualification=comm_p.qualification if comm_p else None,
+        isFaculty=bool(admin_p and admin_p.is_faculty),
         isSuperAdmin=admin_p.is_super_admin if admin_p else None,
         title=admin_p.title if admin_p else None,
     )
@@ -96,6 +98,7 @@ def issue_auth_token(
     user: User,
     token_type: str,
     expires_delta: timedelta,
+    pending_email: Optional[str] = None,
 ) -> str:
     # Invalidate prior unused tokens of the same type for this user
     now = utc_now()
@@ -109,6 +112,7 @@ def issue_auth_token(
     token_record = AuthToken(
         user_id=user.id,
         token_type=token_type,
+        pending_email=pending_email,
         token_hash=hash_token(raw_token),
         expires_at=now + expires_delta,
     )
@@ -249,7 +253,7 @@ def authenticate_user_for_role(
         # Match Student ID (case-insensitive) OR username
         student_profile = (
             db.query(StudentProfile)
-            .filter(StudentProfile.student_id.ilike(clean_id))
+            .filter(func.lower(StudentProfile.student_id) == lower_id)
             .first()
         )
         if student_profile:
@@ -357,15 +361,39 @@ def consume_token(
     return record
 
 
-def verify_email_token(db: Session, *, raw_token: str, ip_address: Optional[str]) -> User:
+def verify_email_token(db: Session, *, raw_token: str, ip_address: Optional[str]) -> Tuple[User, bool]:
     record = consume_token(
         db,
         raw_token=raw_token,
-        expected_types=("email_verification", "account_activation", "admin_invite"),
+        expected_types=("email_verification", "account_activation", "admin_invite", "email_change"),
     )
     user = db.query(User).filter(User.id == record.user_id).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+
+    if record.token_type == "email_change":
+        # Serialize confirmation with replacement requests for this account.
+        db.refresh(user, with_for_update=True)
+        db.refresh(record, with_for_update=True)
+        if record.used_at or not record.pending_email or normalize_dt(record.expires_at) <= utc_now():
+            raise HTTPException(400, "This email change link is no longer valid.")
+        if user.status != "active" or user.role not in ("student", "user"):
+            raise HTTPException(403, "Email change unavailable.")
+        user.email = record.pending_email
+        record.pending_email = None
+        db.query(AuthToken).filter(
+            AuthToken.user_id == user.id, AuthToken.used_at.is_(None),
+            AuthToken.token_type.in_(("email_change", "password_reset", "email_verification", "account_activation")),
+        ).update({"used_at": utc_now()})
+        log_audit(db, action="PROFILE_EMAIL_CHANGED", category="Profile",
+                  details="Verified new email address.", actor_user_id=user.id,
+                  target_user_id=user.id, ip_address=ip_address)
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(409, "Email already registered.") from exc
+        return user, True
 
     record.used_at = utc_now()
     user.is_email_verified = True
@@ -380,7 +408,7 @@ def verify_email_token(db: Session, *, raw_token: str, ip_address: Optional[str]
     )
     db.commit()
     db.refresh(user)
-    return user
+    return user, False
 
 
 def activate_provisioned_account(

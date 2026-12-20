@@ -5,6 +5,7 @@ export interface AdminUser {
   role: 'admin';
   title: string;
   department: string;
+  isFaculty?: boolean;
   isSuperAdmin?: boolean;
 }
 
@@ -52,7 +53,7 @@ export interface AcademicSubject {
 export interface SubjectResource {
   id: string;
   subjectId: string;
-  folderType: 'videos' | 'assignments' | 'resources' | 'syllabus' | 'submissions';
+  folderType: 'videos' | 'assignments' | 'resources' | 'syllabus' | 'submissions' | 'pyq';
   title: string;
   description: string;
   url: string;
@@ -153,6 +154,7 @@ export interface UserAccount {
   enrolledDetails: string;
   status: 'active' | 'suspended';
   isEmailVerified?: boolean;
+  isFaculty?: boolean;
   isSuperAdmin?: boolean;
   createdAt: string;
 }

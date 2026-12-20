@@ -1,3 +1,8 @@
+from app.models import certificate
+from app.models.personal import Task, Notice
+from app.models.academic_calendar import AcademicCalendarEntry
+from app.models.class_session import ClassAttendance, ClassSession
+from app.models.login_page import LoginPageCMS
 from app.db.session import Base
 from app.models.academic import (
     AcademicProgramme,
@@ -10,6 +15,23 @@ from app.models.academic import (
     SubjectChapter,
 )
 from app.models.audit import LmsAuditLog
+from app.models.publication import Publication
+from app.models.assessment import (
+    AssessmentAssignment,
+    AssessmentQuiz,
+    AssignmentSubmission,
+    QuestionBank,
+    QuestionBankQuestion,
+    QuizAttempt,
+)
+from app.models.feedback_and_remarks import (
+    CourseFeedbackAnswer,
+    CourseFeedbackForm,
+    CourseFeedbackQuestion,
+    CourseFeedbackSubmission,
+    ExamResultTeacherRemark,
+    FinalExaminationResult,
+)
 from app.models.course import (
     Course,
     CourseCategory,
@@ -18,6 +40,25 @@ from app.models.course import (
     CourseLesson,
     CourseModule,
 )
+from app.models.progress import (
+    DocumentLessonCompletion,
+    DocumentReadingProgress,
+    DocumentReadingSession,
+    LessonActivityCompletion,
+    VideoLessonCompletion,
+    VideoPlaybackProgress,
+    VideoPlaybackSession,
+)
+from app.models.document_assessment import (
+    DocumentAssessmentAttempt,
+    DocumentAssessmentQuestion,
+    DocumentKnowledgeAssessment,
+    DocumentRereadingCycle,
+)
+from app.models.booking import CourseBooking
+from app.models.final_exam import CourseCertificate, FinalAttempt, FinalExam, FinalQuestionBank
+from app.models.discussion import DiscussionPost, DiscussionVote
+from app.models.live import LiveClass, Participation, Delivery
 from app.models.user import (
     AdminProfile,
     AuthAuditLog,
@@ -30,7 +71,21 @@ from app.models.user import (
 )
 
 __all__ = [
+    "certificate",
+    "Task",
+    "Notice",
     "Base",
+    "AcademicCalendarEntry",
+    "ClassAttendance",
+    "ClassSession",
+    "LoginPageCMS",
+    "CourseBooking",
+    "CourseCertificate",
+    "FinalAttempt",
+    "FinalExam",
+    "FinalQuestionBank",
+    "DiscussionPost",
+    "DiscussionVote",
     "User",
     "StudentProfile",
     "CommunityUserProfile",
@@ -48,10 +103,34 @@ __all__ = [
     "LearningMaterial",
     "StudentAcademicEnrolment",
     "LmsAuditLog",
+    "AssessmentAssignment",
+    "QuestionBank",
+    "QuestionBankQuestion",
+    "AssessmentQuiz",
+    "AssignmentSubmission",
+    "QuizAttempt",
+    "CourseFeedbackForm",
+    "CourseFeedbackQuestion",
+    "CourseFeedbackSubmission",
+    "CourseFeedbackAnswer",
+    "FinalExaminationResult",
+    "ExamResultTeacherRemark",
+    "Publication",
     "CourseCategory",
     "Course",
     "CourseInstructor",
     "CourseModule",
     "CourseLesson",
     "CourseEnrolment",
+    "VideoPlaybackProgress",
+    "VideoPlaybackSession",
+    "VideoLessonCompletion",
+    "DocumentReadingProgress",
+    "DocumentReadingSession",
+    "DocumentLessonCompletion",
+    "LessonActivityCompletion",
+    "DocumentKnowledgeAssessment",
+    "DocumentAssessmentQuestion",
+    "DocumentAssessmentAttempt",
+    "DocumentRereadingCycle",
 ]

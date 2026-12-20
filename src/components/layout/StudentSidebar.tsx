@@ -1,3 +1,5 @@
+import { attendanceCounts } from '../../types/classSession';
+import { authService } from '../../services/authService';
 import React from 'react';
 import {
   GraduationCap,
@@ -14,6 +16,7 @@ import {
 import { useStudentPortal } from '../../context/StudentPortalContext';
 
 export type StudentNavSection =
+  | 'live-classes'
   | 'personal-dashboard'
   | 'class-portal'
   | 'exam-portal'
@@ -44,6 +47,9 @@ const NAV_ITEMS: NavItem[] = [
     badge: 'Home',
     icon: <LayoutDashboard className="w-4 h-4" />,
     description: 'Timetable, Calendar, Deadlines, Holidays & To-do',
+  },
+  {
+    id: 'live-classes', label:'Live Classes', icon:<CalendarCheck2 size={16}/>, description:'Upcoming and live sessions',
   },
   {
     id: 'class-portal',
@@ -93,7 +99,8 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   mobileOpen,
   onCloseMobile,
 }) => {
-  const { profile } = useStudentPortal();
+  const { profile, classSessions } = useStudentPortal();
+  const percentage = attendanceCounts(classSessions).percentage;
 
   return (
     <>
@@ -132,11 +139,11 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
         <div className="p-4 mx-3 my-3 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/40 border border-emerald-900/40 shadow-inner text-left">
           <div className="flex items-center gap-3 mb-2.5">
             <div className="relative">
-              <img
-                src={profile.avatarUrl}
-                alt={profile.name}
-                className="w-11 h-11 rounded-xl object-cover border border-emerald-500/40 shadow"
-              />
+              {profile.avatarUrl ? <img src={profile.avatarUrl} alt={profile.name}
+                className="w-11 h-11 rounded-xl object-cover border border-emerald-500/40 shadow" />
+                : <span aria-hidden="true" className="grid h-11 w-11 place-items-center rounded-xl border border-emerald-500/40 bg-emerald-950 text-sm font-bold text-emerald-300">
+                  {profile.name.charAt(0)}
+                </span>}
               <span className="absolute -bottom-1 -right-1 w-3 h-3 bg-emerald-500 border-2 border-slate-900 rounded-full" />
             </div>
             <div className="flex-1 min-w-0">
@@ -207,7 +214,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
                   </div>
                 </div>
 
-                {item.badge && (
+                {item.badge && (item.id !== 'attendance' || !authService.isBackendConfigured() || percentage !== null) && (
                   <span
                     className={`ml-2 px-1.5 py-0.5 rounded-md text-[10px] font-semibold tracking-wide shrink-0 ${
                       isActive
@@ -215,7 +222,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
                         : 'bg-slate-800 text-slate-400'
                     }`}
                   >
-                    {item.badge}
+                    {item.id === 'attendance' && authService.isBackendConfigured() ? percentage + '%' : item.badge}
                   </span>
                 )}
               </button>

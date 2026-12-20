@@ -54,6 +54,8 @@ const mockRegisteredUsers: Map<string, { user: UserProfile; passwordHash: string
 ]);
 
 class AuthService {
+  liveCsrf() { return inMemoryCsrfToken || readCookie(CSRF_COOKIE_NAME) || ''; }
+
   isBackendConfigured(): boolean {
     return Boolean(API_BASE_URL);
   }
@@ -98,6 +100,15 @@ class AuthService {
     }
 
     return response.json();
+  }
+
+  async download(endpoint: string): Promise<Blob> {
+    const response = await fetch(API_BASE_URL + endpoint, { credentials: 'include' });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || 'Unable to download the file.');
+    }
+    return response.blob();
   }
 
   async loginAdmin(credentials: AdminLoginCredentials): Promise<AuthResponse> {
@@ -398,16 +409,18 @@ class AuthService {
     if (!API_BASE_URL) {
       return this.getCurrentUser();
     }
+    const signal = AbortSignal.timeout(15000);
     try {
       const result = await this.request<AuthResponse & { csrfToken?: string }>('/api/v1/auth/me', {
-        method: 'GET',
+        method: 'GET', signal,
       });
       if (result.success && result.user) {
         this.applyBackendSession(result);
         return result.user;
       }
       return null;
-    } catch {
+    } catch (error) {
+      if (signal.aborted || error instanceof TypeError) throw error;
       inMemoryUser = null;
       inMemoryCsrfToken = null;
       return null;
@@ -432,6 +445,10 @@ class AuthService {
 
   getToken(): string | null {
     return API_BASE_URL || IS_PRODUCTION ? null : sessionStorage.getItem(SESSION_TOKEN_KEY);
+  }
+
+  acceptSavedProfile(profile: UserProfile): void {
+    if (inMemoryUser?.id === profile.id) inMemoryUser = profile;
   }
 
   getCurrentUser(): UserProfile | null {

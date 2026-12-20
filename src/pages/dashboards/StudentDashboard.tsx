@@ -1,3 +1,7 @@
+import {LivePanel} from '../../components/common/LiveClasses';
+import {LiveContext,useClasses} from '../../services/live';
+import { ProfileEditor } from '../../components/common/ProfileEditor';
+import { authService } from '../../services/authService';
 import React, { useState } from 'react';
 import {
   StudentPortalProvider,
@@ -27,6 +31,7 @@ import type { Course } from '../../types/course';
 import { isStudentAdmissionExpired } from '../../services/admissionStore';
 
 const VALID_SECTIONS: StudentNavSection[] = [
+  'live-classes',
   'personal-dashboard',
   'class-portal',
   'exam-portal',
@@ -51,15 +56,22 @@ const StudentDashboardContent: React.FC = () => {
     academicError,
     setSemester,
     activeSubject,
+    activeCategory,
     selectSubject,
+    calendarEvents,
+    calendarEntries,
+    reloadClassSessions,
   } = useStudentPortal();
 
+  const [examQuizId, setExamQuizId] = useState<string>();
+  const live = useClasses(authService);
   const [currentSection, setCurrentSection] = useState<StudentNavSection>(
     getInitialStudentSection,
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const navigateSection = (sec: StudentNavSection) => {
+    if (sec==='attendance' && authService.isBackendConfigured()) reloadClassSessions();
     setCurrentSection(sec);
     if (window.location.hash !== `#${sec}`) {
       window.history.replaceState(null, '', `#${sec}`);
@@ -72,7 +84,8 @@ const StudentDashboardContent: React.FC = () => {
   const [classPortalSubView, setClassPortalSubView] = useState<'subjects' | 'calendar'>('subjects');
 
   // Additional Certification sub-views
-  const { courses: certCourses, loadCourseDetail } = useCourseLearning();
+  const [editingProfile, setEditingProfile] = useState(false);
+  const { courses: certCourses, loadCourseDetail, acceptSavedProfile } = useCourseLearning();
   const [selectedCertCourse, setSelectedCertCourse] = useState<Course | null>(null);
   const [learningCertCourse, setLearningCertCourse] = useState<Course | null>(null);
   const activeCertSelected = selectedCertCourse
@@ -84,14 +97,18 @@ const StudentDashboardContent: React.FC = () => {
 
   // Filter subjects for current active semester (1, 2, 3, or 4)
   const semesterSubjects = subjects.filter((s) => s.semester === activeSemester);
+  const creditsBySemester: Record<number, number> = {};
+  for (const subject of subjects) creditsBySemester[subject.semester] = (creditsBySemester[subject.semester] ?? 0) + subject.credits;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0b1219] text-slate-100">
       <DashboardHeader
         role="student"
         userName={profile.name}
-        userSubtitle={`ID: ${profile.studentId} • ${profile.programmeCode || 'MSW'} ${profile.currentSemester}`}
+        userSubtitle={[profile.studentId && 'ID ' + profile.studentId, profile.programmeCode, profile.currentSemester].filter(Boolean).join(' / ')}
         avatarUrl={profile.avatarUrl}
+        announcements={calendarEvents.filter(event => event.category === 'announcement')
+          .sort((a, b) => b.date.localeCompare(a.date))}
         onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)}
       />
 
@@ -105,7 +122,17 @@ const StudentDashboardContent: React.FC = () => {
         />
 
         {/* Main Content Area */}
+        <LiveContext.Provider value={live.rows}>
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <LivePanel rows={live.rows} error={live.error} show={currentSection==='live-classes'}/>
+          {currentSection === 'personal-dashboard' && authService.isBackendConfigured() && (
+            <div className="mb-4 flex justify-end">
+              <button className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-teal-300"
+                onClick={() => setEditingProfile(true)}>Edit Profile</button>
+              {editingProfile && <ProfileEditor client={authService} onSaved={acceptSavedProfile}
+                onClose={() => setEditingProfile(false)} />}
+            </div>
+          )}
           {/* SECTION 0: PERSONAL DASHBOARD (DEFAULT POST-LOGIN LANDING PAGE) */}
           {currentSection === 'personal-dashboard' && (
             <PersonalDashboardView
@@ -141,7 +168,10 @@ const StudentDashboardContent: React.FC = () => {
               {activeSubject ? (
                 /* Dedicated Subject View */
                 <SubjectDetailView
+                  key={activeSubject.id + ':' + activeCategory}
                   subject={activeSubject}
+                  initialCategory={activeCategory}
+                  highlightedQuizId={examQuizId}
                   onBack={() => selectSubject(null)}
                 />
               ) : (
@@ -157,6 +187,8 @@ const StudentDashboardContent: React.FC = () => {
                     activeSemester={activeSemester}
                     currentSemesterNumber={currentSemesterNumber}
                     semesters={enrolmentSemesters}
+                    dates={calendarEntries}
+                    creditsBySemester={creditsBySemester}
                     onSelectSemester={setSemester}
                   />
 
@@ -222,7 +254,11 @@ const StudentDashboardContent: React.FC = () => {
           })()}
 
           {/* SECTION 2: EXAM PORTAL */}
-          {currentSection === 'exam-portal' && <ExamPortalView />}
+          {currentSection === 'exam-portal' && <ExamPortalView openQuiz={(subjectId, quizId) => {
+            setExamQuizId(quizId);
+            selectSubject(subjectId, 'quizzes');
+            navigateSection('class-portal');
+          }} />}
 
           {/* SECTION 3: ADDITIONAL CERTIFICATION PORTAL (Reuses exact Course System) */}
           {currentSection === 'certification' && (
@@ -262,6 +298,7 @@ const StudentDashboardContent: React.FC = () => {
           {/* SECTION 6: ATTENDANCE */}
           {currentSection === 'attendance' && <AttendanceView />}
         </main>
+        </LiveContext.Provider>
       </div>
     </div>
   );

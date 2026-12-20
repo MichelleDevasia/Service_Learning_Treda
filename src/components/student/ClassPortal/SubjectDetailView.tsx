@@ -6,6 +6,7 @@ import {
   FolderGit2,
   BookMarked,
   FileQuestion,
+  MessageSquare,
   History,
   Network,
   Play,
@@ -20,28 +21,53 @@ import {
   X,
 } from 'lucide-react';
 import type { Subject, SubjectResourceCategory } from '../../../types/student';
+import { authService } from '../../../services/authService';
+import { downloadAuthenticatedFile } from '../../../services/browserDownload';
+import { CourseDiscussionForum } from '../../common/CourseDiscussionForum';
 import { SubjectMindMap } from './SubjectMindMap';
 import { StudentAssessmentsPanel } from './StudentAssessmentsPanel';
 import { useStudentPortal } from '../../../context/StudentPortalContext';
 
+const discussionRequest = authService.request.bind(authService);
+const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
 interface SubjectDetailViewProps {
   subject: Subject;
   onBack: () => void;
+  highlightedQuizId?: string;
   initialCategory?: SubjectResourceCategory;
 }
 
 export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   subject,
   onBack,
+  highlightedQuizId,
   initialCategory = 'videos',
 }) => {
+  const connected = authService.isBackendConfigured();
   const { submitStudentAssignment, studentSubmissions } = useStudentPortal();
 
   const [activeCategory, setActiveCategory] = useState<SubjectResourceCategory>(initialCategory);
   const [showMindMap, setShowMindMap] = useState(false);
 
   // Video Player state
-  const [activeVideo, setActiveVideo] = useState(subject.videos[0] || null);
+  const [videoId, setVideoId] = useState<string>();
+  const activeVideo = subject.videos.find((video) => video.id === videoId) || subject.videos[0];
+  const [fileError, setFileError] = useState('');
+
+  async function openMaterial(url: string, filename: string) {
+    setFileError('');
+    if (!url.startsWith('/api/')) {
+      if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
+      else setFileError('This material has an invalid link.');
+      return;
+    }
+    try {
+      await downloadAuthenticatedFile(url, filename);
+    } catch (err) {
+      setFileError((err as Error).message);
+    }
+  }
 
   // Assignment submission modal state
   const [submittingAssignmentId, setSubmittingAssignmentId] = useState<string | null>(null);
@@ -52,14 +78,20 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   // Document preview modal
   const [previewDoc, setPreviewDoc] = useState<{ title: string; type: string; description: string } | null>(null);
 
-  const CATEGORIES: { id: SubjectResourceCategory; label: string; icon: React.ReactNode; count: number }[] = [
+  const CATEGORIES: { id: SubjectResourceCategory; label: string; icon: React.ReactNode; count?: number }[] = [
     { id: 'videos', label: '1. Videos', icon: <Video className="w-3.5 h-3.5" />, count: subject.videos.length },
-    { id: 'assignments', label: '2. Assignments', icon: <FileText className="w-3.5 h-3.5" />, count: subject.assignments.length },
+    { id: 'assignments', label: '2. Assignments', icon: <FileText className="w-3.5 h-3.5" />, count: connected ? undefined : subject.assignments.length },
     { id: 'resources', label: '3. Resources', icon: <FolderGit2 className="w-3.5 h-3.5" />, count: subject.resources.length },
-    { id: 'syllabus', label: '4. Syllabus', icon: <BookMarked className="w-3.5 h-3.5" />, count: subject.syllabusUnits.length },
+    { id: 'syllabus', label: '4. Syllabus', icon: <BookMarked className="w-3.5 h-3.5" />, count: subject.syllabusUnits.length + (subject.syllabusResources?.length ?? 0) },
     { id: 'pyq', label: '5. Previous Year Questions', icon: <FileQuestion className="w-3.5 h-3.5" />, count: subject.pyqPapers.length },
-    { id: 'submittedDocs', label: '6. Submitted Documents', icon: <History className="w-3.5 h-3.5" />, count: subject.submittedDocs.length },
+    { id: 'submittedDocs', label: '6. Submitted Documents', icon: <History className="w-3.5 h-3.5" />, count: connected ? undefined : subject.submittedDocs.length },
   ];
+  if (connected) {
+    CATEGORIES.push(
+      { id: 'quizzes', label: '7. Quizzes', icon: <FileQuestion className="w-3.5 h-3.5" /> },
+      { id: 'discussion', label: '8. Discussion', icon: <MessageSquare className="w-3.5 h-3.5" /> },
+    );
+  }
 
   const handleOpenSubmitModal = (assignmentId: string) => {
     setSubmittingAssignmentId(assignmentId);
@@ -152,17 +184,19 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 </span>
                 <span className="text-xs truncate">{cat.label.split('. ')[1]}</span>
               </div>
-              <span
+              {cat.count !== undefined && <span
                 className={`ml-1.5 px-1.5 py-0.2 rounded text-[10px] font-mono ${
                   isActive ? 'bg-emerald-500/30 text-emerald-300' : 'bg-slate-800 text-slate-400'
                 }`}
               >
                 {cat.count}
-              </span>
+              </span>}
             </button>
           );
         })}
       </div>
+
+      {fileError && <p role="alert" className="text-sm text-rose-300">{fileError}</p>}
 
       {/* CATEGORY 1: VIDEOS */}
       {activeCategory === 'videos' && (
@@ -236,7 +270,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     return (
                       <button
                         key={vid.id}
-                        onClick={() => setActiveVideo(vid)}
+                        onClick={() => setVideoId(vid.id)}
                         className={`w-full p-3 rounded-xl text-left border transition-all cursor-pointer flex items-start gap-3 ${
                           isPlaying
                             ? 'bg-emerald-950/40 border-emerald-500/80 shadow'
@@ -265,9 +299,14 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
       )}
 
       {/* CATEGORY 2: ASSIGNMENTS */}
+      {activeCategory === 'quizzes' && connected && <StudentAssessmentsPanel key="quizzes" subject={subject} initialTab="quizzes" highlightedQuizId={highlightedQuizId} />}
+      {activeCategory === 'discussion' && connected && (
+        <CourseDiscussionForum key={subject.id} endpoint={'/api/v1/student/academic/subjects/' + subject.id + '/discussions'}
+          heading="Subject Discussion Forum" request={discussionRequest} />
+      )}
       {activeCategory === 'assignments' && (
         <div className="space-y-6">
-          <StudentAssessmentsPanel subject={subject} />
+          <StudentAssessmentsPanel key="assignments" subject={subject} />
           {subject.assignments.length > 0 && (
             <div className="space-y-4">
               <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -401,7 +440,6 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                   <button
                     onClick={() => {
                       if (res.downloadUrl && res.downloadUrl.startsWith('/api/') && res.fileType === 'PDF') {
-                        const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
                         window.open(`${apiBase}${res.downloadUrl}?inline=1`, '_blank', 'noopener,noreferrer');
                         return;
                       }
@@ -416,48 +454,12 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     <Eye className="w-3.5 h-3.5 text-blue-400" />
                     <span>Preview</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!res.downloadUrl) {
-                        alert(`Downloading official academic document: "${res.title}" (${res.fileSize})`);
-                        return;
-                      }
-                      if (!res.downloadUrl.startsWith('/api/')) {
-                        window.open(res.downloadUrl, '_blank', 'noopener,noreferrer');
-                        return;
-                      }
-                      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-                      try {
-                        const response = await fetch(`${apiBase}${res.downloadUrl}`, {
-                          credentials: 'include',
-                        });
-                        if (!response.ok) {
-                          const errData = await response.json().catch(() => ({}));
-                          alert(errData.detail || `Failed to download file (status ${response.status}).`);
-                          return;
-                        }
-                        const blob = await response.blob();
-                        const disposition = response.headers.get('content-disposition') || '';
-                        const match = disposition.match(/filename="?([^"]+)"?/i);
-                        const filename = match?.[1] || `${res.title}.${res.fileType.toLowerCase()}`;
-                        const objectUrl = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = objectUrl;
-                        a.download = filename;
-                        document.body.appendChild(a);
-                        a.click();
-                        a.remove();
-                        URL.revokeObjectURL(objectUrl);
-                      } catch {
-                        alert('Network error occurred while downloading the file.');
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-semibold cursor-pointer transition-colors"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download</span>
-                  </button>
+                  {res.downloadUrl ? (
+                    <button type="button" onClick={() => void openMaterial(res.downloadUrl!, res.originalFilename || res.title)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-emerald-400">
+                      <Download className="w-3.5 h-3.5" /> {res.fileType === 'Link' ? 'Open link' : 'Download'}
+                    </button>
+                  ) : <span className="text-xs text-slate-400">No attachment</span>}
                 </div>
               </div>
             ))
@@ -477,27 +479,21 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 Detailed Unit-Wise Syllabus & Learning Outcomes
               </h3>
             </div>
-            <button
-              onClick={() => {
-                const syllabusRes = subject.resources.find(
-                  (r) => r.downloadUrl && r.title.toLowerCase().includes('syllabus')
-                );
-                if (syllabusRes?.downloadUrl) {
-                  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-                  const target = syllabusRes.downloadUrl.startsWith('/api/')
-                    ? `${apiBase}${syllabusRes.downloadUrl}`
-                    : syllabusRes.downloadUrl;
-                  window.open(target, '_blank', 'noopener,noreferrer');
-                  return;
-                }
-                alert(`Downloading official syllabus document for: ${subject.code} (${subject.name}) [PDF - 1.4 MB]`);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download Official Syllabus PDF</span>
-            </button>
           </div>
+          {subject.syllabusResources?.map((resource) => (
+            <div key={resource.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 p-4">
+              <div>
+                <h4 className="text-sm font-semibold text-white">{resource.title}</h4>
+                {resource.description && <p className="text-xs text-slate-400">{resource.description}</p>}
+              </div>
+              {resource.downloadUrl && <button type="button"
+                className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-emerald-300"
+                onClick={() => void openMaterial(resource.downloadUrl!, resource.originalFilename || resource.title)}>Download syllabus</button>}
+            </div>
+          ))}
+          {!subject.syllabusResources?.length && !subject.syllabusUnits.length && (
+            <p className="text-sm text-slate-400">No syllabus has been published for this subject.</p>
+          )}
 
           <div className="space-y-4">
             {subject.syllabusUnits.map((unit) => (
@@ -507,7 +503,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     Unit {unit.unitNumber}: {unit.title}
                   </h4>
                   <span className="text-[11px] text-slate-400 font-medium">
-                    {unit.recommendedHours} Teaching Hours
+                    {unit.recommendedHours !== undefined && unit.recommendedHours + " Teaching Hours"}
                   </span>
                 </div>
 
@@ -559,19 +555,17 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                       {pyq.examSession}
                     </h4>
                     <span className="block text-[11px] text-slate-400 mt-0.5">
-                      {pyq.totalMarks} Marks • Duration: {pyq.duration} • {pyq.fileSize}
+                      {[pyq.totalMarks && (pyq.totalMarks + ' Marks'), pyq.duration, pyq.fileSize].filter(Boolean).join(' / ')}
                     </span>
                   </div>
 
-                  <button
-                    onClick={() =>
-                      alert(`Downloading University Question Paper: ${subject.code} (${pyq.examYear}) - ${pyq.fileSize}`)
-                    }
+                  {pyq.downloadUrl && <button type="button"
+                    onClick={() => void openMaterial(pyq.downloadUrl!, pyq.originalFilename || pyq.examSession)}
                     className="p-2.5 rounded-xl bg-slate-800 hover:bg-emerald-600 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
-                    title="Download Exam Paper"
-                  >
+                    aria-label={'Download ' + pyq.examSession}>
                     <Download className="w-4 h-4" />
-                  </button>
+                  </button>}
+
                 </div>
               ))}
             </div>
@@ -580,7 +574,8 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
       )}
 
       {/* CATEGORY 6: PREVIOUSLY SUBMITTED DOCUMENTS */}
-      {activeCategory === 'submittedDocs' && (
+      {activeCategory === 'submittedDocs' && connected && <StudentAssessmentsPanel key="submissions" subject={subject} submissionsOnly />}
+      {activeCategory === 'submittedDocs' && !connected && (
         <div className="space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-800">
             <div>

@@ -24,6 +24,7 @@ export const VerifyEmailPage: React.FC = () => {
   const [status, setStatus] = useState<'verifying' | 'success' | 'error'>(
     token ? 'verifying' : 'error'
   );
+  const [loginPath, setLoginPath] = useState('/login?role=user');
   const [message, setMessage] = useState(
     token ? 'Verifying your email address...' : 'Verification token is missing from the link.'
   );
@@ -35,6 +36,8 @@ export const VerifyEmailPage: React.FC = () => {
     verifyEmailOnce(token)
       .then((res) => {
         if (cancelled) return;
+        if (!res.user) setLoginPath('/login');
+        else if (res.user.role === 'student') setLoginPath('/login?role=student');
         setStatus('success');
         setMessage(res.message || 'Email verified successfully. You may now sign in.');
       })
@@ -70,7 +73,7 @@ export const VerifyEmailPage: React.FC = () => {
             <CheckCircle2 className="w-10 h-10 text-emerald-400" />
             <p className="text-xs text-emerald-300">{message}</p>
             <Link
-              to="/login?role=user"
+              to={loginPath}
               className="mt-3 inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold"
             >
               Proceed to Sign In

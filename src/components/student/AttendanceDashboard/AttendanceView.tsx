@@ -1,3 +1,5 @@
+import { authService } from '../../../services/authService';
+import { LiveAttendanceView } from './LiveAttendanceView';
 import React from 'react';
 import {
   CalendarCheck2,
@@ -6,7 +8,10 @@ import {
 } from 'lucide-react';
 import { STUDENT_ATTENDANCE_SUMMARY } from '../../../data/studentData';
 
-export const AttendanceView: React.FC = () => {
+export const AttendanceView: React.FC = () =>
+  authService.isBackendConfigured() ? <LiveAttendanceView /> : <DemoAttendanceView />;
+
+const DemoAttendanceView: React.FC = () => {
   const summary = STUDENT_ATTENDANCE_SUMMARY;
 
   const selectedMonth = 'October 2026';

@@ -22,6 +22,30 @@ interface CourseSummary {
   status: string;
 }
 
+interface CourseCataloguePage {
+  items: CourseSummary[];
+  total: number;
+  pageSize: number;
+}
+
+async function loadFeedbackCourses(signal: AbortSignal): Promise<CourseSummary[]> {
+  const catalogue = '/api/v1/admin/courses?page_size=100&page=';
+  const first = await adminAuthService.request<CourseCataloguePage>(catalogue + '1', { signal });
+  if (!Array.isArray(first.items) || !Number.isInteger(first.total) || first.total < 0 ||
+      !Number.isInteger(first.pageSize) || first.pageSize <= 0) {
+    throw new Error('The course catalogue returned an unexpected response.');
+  }
+  const courses = [...first.items];
+  const lastPage = Math.ceil(first.total / first.pageSize);
+  for (let page = 2; page <= lastPage; page++) {
+    const result = await adminAuthService.request<CourseCataloguePage>(catalogue + page, { signal });
+    if (!Array.isArray(result.items)) throw new Error('The course catalogue returned an unexpected response.');
+    if (!result.items.length) break;
+    courses.push(...result.items);
+  }
+  return Array.from(new Map(courses.map(course => [course.id, course])).values());
+}
+
 interface FeedbackQuestion {
   id: string;
   sequenceOrder: number;
@@ -90,6 +114,9 @@ export const CourseFeedbackCMS: React.FC = () => {
   const useBackend = adminAuthService.isBackendConfigured();
 
   const [courses, setCourses] = useState<CourseSummary[]>([]);
+  const [coursesLoading, setCoursesLoading] = useState(useBackend);
+  const [coursesError, setCoursesError] = useState('');
+  const [catalogueRevision, setCatalogueRevision] = useState(0);
   const [forms, setForms] = useState<FeedbackForm[]>([]);
   const [selectedFormId, setSelectedFormId] = useState<string | null>(null);
   const [subTab, setSubTab] = useState<'builder' | 'analytics'>('builder');
@@ -126,11 +153,7 @@ export const CourseFeedbackCMS: React.FC = () => {
     if (!useBackend) return;
     setError(null);
     try {
-      const [courseList, formList] = await Promise.all([
-        adminAuthService.request<CourseSummary[]>('/api/v1/admin/courses'),
-        adminAuthService.request<FeedbackForm[]>('/api/v1/admin/feedback/forms'),
-      ]);
-      setCourses(courseList);
+      const formList = await adminAuthService.request<FeedbackForm[]>('/api/v1/admin/feedback/forms');
       setForms(formList);
       setSelectedFormId((prev) => prev || formList[0]?.id || null);
     } catch (err) {
@@ -164,6 +187,20 @@ export const CourseFeedbackCMS: React.FC = () => {
       void loadAnalytics(selectedFormId);
     }
   }, [subTab, selectedFormId, ratingFilter, questionFilter]);
+
+  useEffect(() => {
+    if (!useBackend) return;
+    const controller = new AbortController();
+    loadFeedbackCourses(controller.signal)
+      .then(items => { if (!controller.signal.aborted) setCourses(items); })
+      .catch(err => {
+        if (!controller.signal.aborted) {
+          setCoursesError(err instanceof Error ? err.message : 'Failed to load courses for the feedback form.');
+        }
+      })
+      .finally(() => { if (!controller.signal.aborted) setCoursesLoading(false); });
+    return () => controller.abort();
+  }, [useBackend, catalogueRevision]);
 
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -314,7 +351,9 @@ export const CourseFeedbackCMS: React.FC = () => {
 
         <button
           type="button"
+          disabled={!useBackend || coursesLoading || !!coursesError || !courses.length}
           onClick={() => {
+            setError(null);
             setEditingForm({
               courseId: courses[0]?.id || '',
               title: '',
@@ -325,12 +364,27 @@ export const CourseFeedbackCMS: React.FC = () => {
             });
             setFormModalOpen(true);
           }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold disabled:opacity-50"
         >
           <Plus className="w-4 h-4" />
           New Feedback Form
         </button>
       </div>
+
+      {useBackend && coursesLoading && <p role="status" className="text-sm text-slate-300">Loading courses for feedback forms...</p>}
+      {coursesError && (
+        <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
+          <p role="alert">{coursesError}</p>
+          <button type="button" className="rounded-lg border border-rose-300 px-3 py-1.5" onClick={() => {
+            setCoursesLoading(true);
+            setCoursesError('');
+            setCatalogueRevision(value => value + 1);
+          }}>Retry loading courses</button>
+        </div>
+      )}
+      {useBackend && !coursesLoading && !coursesError && !courses.length && (
+        <p className="text-sm text-slate-300">Create a course in Courses LMS before creating a feedback form.</p>
+      )}
 
       {!useBackend && (
         <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
@@ -710,13 +764,14 @@ export const CourseFeedbackCMS: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveForm} className="space-y-3 text-sm">
+            <form onSubmit={handleSaveForm} className="space-y-3 text-sm text-slate-900">
+              {error && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-rose-700">{error}</p>}
               {!editingForm.id && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="feedback-form-course" className="block text-xs font-semibold text-slate-700 mb-1">
                     Course *
                   </label>
-                  <select
+                  <select id="feedback-form-course"
                     required
                     value={editingForm.courseId || ''}
                     onChange={(e) =>
@@ -734,10 +789,10 @@ export const CourseFeedbackCMS: React.FC = () => {
                 </div>
               )}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="feedback-form-title" className="block text-xs font-semibold text-slate-700 mb-1">
                   Form Title *
                 </label>
-                <input
+                <input id="feedback-form-title"
                   required
                   type="text"
                   value={editingForm.title || ''}

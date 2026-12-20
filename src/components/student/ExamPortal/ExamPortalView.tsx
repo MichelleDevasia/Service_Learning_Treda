@@ -12,8 +12,15 @@ import {
   SCHEDULED_EXAMINATIONS,
   STUDENT_EXAM_RESULTS,
 } from '../../../data/studentData';
+import { useStudentPortal } from '../../../context/StudentPortalContext';
 import { authService } from '../../../services/authService';
 import type { ExamResultRecord } from '../../../types/student';
+
+const examPath = '/api/v1/student/academic/exams';
+type Registration = {
+  eligible: boolean; status: string | null; subject: string;
+  rules: { supplementaryFor?: string; passPercent: number; maxMarks: number };
+};
 
 interface BackendExamResult {
   id: string;
@@ -37,21 +44,65 @@ interface BackendExamResult {
   } | null;
 }
 
-export const ExamPortalView: React.FC = () => {
+interface ExamPortalProps {
+  openQuiz?: (subjectId: string, quizId: string) => void;
+  resultsOnly?: boolean;
+}
+
+const formatExamDate = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnly = false }) => {
   const useBackend = authService.isBackendConfigured();
-  const [activeTab, setActiveTab] = useState<'exams' | 'results'>('exams');
+  const { calendarEntries, calendarError, calendarLoading } = useStudentPortal();
+  const [activeTab, setActiveTab] = useState<'exams' | 'results'>(resultsOnly ? 'results' : 'exams');
+  const liveExams = calendarEntries.filter((entry) => entry.kind === 'exam')
+    .sort((a, b) => (a.startsAt ?? '').localeCompare(b.startsAt ?? ''));
   const [viewingResult, setViewingResult] = useState<ExamResultRecord | null>(null);
   const [viewingBackendResult, setViewingBackendResult] = useState<BackendExamResult | null>(null);
+  const [resultState, setResultState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [backendResults, setBackendResults] = useState<BackendExamResult[]>([]);
+  const [registrations, setRegistrations] = useState<Record<string, Registration>>({});
+  const [examError, setExamError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function examAction(id?: string, register = false) {
+    setBusy(true);
+    setExamError('');
+    try {
+      if (register) {
+        await authService.request(examPath + '/' + id + '/register', {method:'POST'});
+        setRegistrations(await authService.request<Record<string, Registration>>(examPath));
+      } else {
+        const file = await authService.download(examPath + (id ? '/' + id + '/ticket' : '/transcript'));
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(file);
+        link.download = id ? 'hall-ticket.pdf' : 'academic-transcript.pdf';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      }
+    } catch (err) { setExamError(err instanceof Error ? err.message : 'Exam request failed.'); }
+    finally { setBusy(false); }
+  }
+
   const [viewingHallTicket, setViewingHallTicket] = useState(false);
 
   useEffect(() => {
     if (!useBackend) return;
+    let current = true;
+    setExamError('');
+    if (activeTab === 'exams') authService.request<Record<string, Registration>>(examPath)
+      .then(rows => { if (current) setRegistrations(rows); })
+      .catch(err => { if (current) setExamError(err.message); });
     authService
       .request<BackendExamResult[]>('/api/v1/student/assessments/final-results')
-      .then(setBackendResults)
-      .catch(() => setBackendResults([]));
-  }, [useBackend]);
+      .then((results) => {
+        if (!current) return;
+        setBackendResults(results);
+        setResultState('ready');
+      })
+      .catch(() => { if (current) setResultState('error'); });
+    return () => { current = false; };
+  }, [useBackend, activeTab]);
 
   return (
     <div className="space-y-6 text-left">
@@ -64,16 +115,17 @@ export const ExamPortalView: React.FC = () => {
             </span>
             <div>
               <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                Academic Examination & Assessment Portal
+                {resultsOnly ? 'Academic Achievement & Results' : 'Academic Examination & Assessment Portal'}
               </h1>
               <p className="text-xs text-slate-400">
-                Official programme examinations, hall tickets, and semester scorecards.
+                {useBackend ? 'Academic exam schedules and published semester results.' : 'Official programme examinations, hall tickets, and semester scorecards.'}
               </p>
             </div>
           </div>
         </div>
 
         {/* 2 Main Sections Tab Navigation */}
+        {!resultsOnly && (
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800 self-start md:self-auto">
           {[
             { id: 'exams', label: 'A. Examinations' },
@@ -92,10 +144,16 @@ export const ExamPortalView: React.FC = () => {
             </button>
           ))}
         </div>
+        )}
       </div>
 
+      {examError && <p role="alert" className="text-rose-300">{examError}</p>}
+      {useBackend && activeTab === 'results' && backendResults.length > 0 && (
+        <button className="rounded-lg bg-emerald-700 px-4 py-2 text-sm text-white" disabled={busy}
+          onClick={() => void examAction()}>Download transcript and semester totals</button>
+      )}
       {/* SECTION A: EXAMINATIONS */}
-      {activeTab === 'exams' && (
+      {activeTab === 'exams' && !useBackend && (
         <div className="space-y-4">
           <div className="flex items-center justify-between pb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -171,6 +229,49 @@ export const ExamPortalView: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'exams' && useBackend && (
+        <section aria-label="Academic examination schedule" className="space-y-3">
+          {calendarError && <p role="alert" className="text-rose-300">{calendarError}</p>}
+          {calendarLoading && <p role="status" className="text-slate-400">Loading examinations...</p>}
+          {!calendarLoading && !calendarError && !liveExams.length && <p className="text-slate-400">No scheduled examinations for your current semester.</p>}
+          {liveExams.map((exam) => {
+            const registration = registrations[exam.id];
+            const isQuiz = Boolean(exam.quizId);
+            const start = isQuiz ? exam.quizOpensAt : exam.startsAt;
+            const end = isQuiz ? exam.quizClosesAt : exam.endsAt;
+            const closed = exam.quizClosed || (end && Date.parse(end) <= Date.now());
+            const upcoming = start && Date.parse(start) > Date.now();
+            return (
+              <article key={exam.id} className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+                <p className="text-xs text-emerald-300">{isQuiz ? 'Online academic quiz' : 'Scheduled examination'}{exam.subjectCode && ' / ' + exam.subjectCode}</p>
+                <h2 className="font-semibold text-white">{exam.title}</h2>
+                {exam.details && <p className="text-sm text-slate-300">{exam.details}</p>}
+                {start && <p className="text-sm text-slate-300">Starts {formatExamDate(start)}</p>}
+                {end && <p className="text-sm text-slate-300">Ends {formatExamDate(end)}</p>}
+                {exam.location && <p className="text-sm text-slate-300">Location: {exam.location}</p>}
+                {registration && <div className="space-y-2 text-sm">
+                  <p>{registration.subject} / {registration.rules.maxMarks} marks / Pass {registration.rules.passPercent}%
+                    {registration.rules.supplementaryFor && ' / Supplementary'}</p>
+                  {!registration.eligible ? <p>Only students with a released failing result in the original exam can register.</p>
+                    : registration.status ? <p>Registration {registration.status}</p>
+                    : upcoming ? <button disabled={busy} className="rounded-lg bg-emerald-700 px-3 py-2 text-white"
+                      onClick={() => void examAction(exam.id, true)}>Register for exam</button> : <p>Registration closed</p>}
+                  {registration.eligible && registration.status === 'approved' && !closed &&
+                    <button disabled={busy} className="rounded-lg bg-emerald-700 px-3 py-2 text-white"
+                      onClick={() => void examAction(exam.id)}>Download hall ticket</button>}
+                </div>}
+                {openQuiz && exam.subjectId && exam.quizId && (
+                  <button type="button" className="rounded-lg bg-slate-800 px-3 py-2 text-sm text-emerald-300"
+                    onClick={() => openQuiz(exam.subjectId!, exam.quizId!)}>
+                    {closed ? 'View quiz and attempts' : upcoming ? 'View upcoming quiz' : 'Open quiz'}
+                  </button>
+                )}
+              </article>
+            );
+          })}
+        </section>
+      )}
+
       {/* SECTION B: EXAMINATION RESULTS */}
       {activeTab === 'results' && (
         <div className="space-y-4">
@@ -192,7 +293,14 @@ export const ExamPortalView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 text-slate-300">
-                {useBackend && backendResults.length > 0
+                {useBackend && backendResults.length === 0 && (
+                  <tr><td colSpan={7} role="status" className="px-4 py-6 text-center">
+                    {resultState === 'loading' ? 'Loading results...' : resultState === 'error'
+                      ? 'Results could not be loaded. Refresh to try again.'
+                      : 'No examination results have been published for you yet.'}
+                  </td></tr>
+                )}
+                {useBackend
                   ? backendResults.map((res) => (
                       <tr key={res.id} className="hover:bg-slate-850/60 transition-colors">
                         <td className="px-4 py-3.5">

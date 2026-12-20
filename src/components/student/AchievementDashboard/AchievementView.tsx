@@ -1,3 +1,4 @@
+import { LiveCertificateGallery } from '../../user/OverallDashboard/LiveCertificateGallery';
 import React, { useState } from 'react';
 import {
   Trophy,
@@ -15,7 +16,25 @@ import {
   STUDENT_EXAM_RESULTS,
 } from '../../../data/studentData';
 
-export const AchievementView: React.FC = () => {
+import { ExamPortalView } from '../ExamPortal/ExamPortalView';
+import { authService } from '../../../services/authService';
+
+export const AchievementView: React.FC = () => authService.isBackendConfigured()
+  ? <LiveAchievementView />
+  : <DemoAchievementView />;
+
+function LiveAchievementView() {
+  return (
+    <div className="space-y-6 text-left">
+      <ExamPortalView resultsOnly />
+      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <LiveCertificateGallery />
+      </div>
+    </div>
+  );
+}
+
+const DemoAchievementView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'results' | 'certifications' | 'remarks'>('results');
   const [previewCert, setPreviewCert] = useState<(typeof STUDENT_CERTIFICATIONS)[0] | null>(null);
 

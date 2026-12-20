@@ -1,16 +1,17 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { usePersonalTasks } from './usePersonalTasks';
+import { toAcademicEvent, type CalendarEntry } from '../types/academicCalendar';
+import { toCalendarEvent, type ClassSession } from '../types/classSession';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type {
   SemesterId,
   Subject,
   SubjectResourceCategory,
   AcademicEvent,
-  ToDoTask,
   QuizSubmission,
 } from '../types/student';
 import {
   MSW_SUBJECTS,
   ACADEMIC_CALENDAR_EVENTS,
-  INITIAL_STUDENT_TODOS,
   SAMPLE_STUDENT_PROFILE,
 } from '../data/studentData';
 import { authService } from '../services/authService';
@@ -38,7 +39,7 @@ interface StudentPortalSemester {
   name: string;
 }
 
-interface StudentPortalContextType {
+interface StudentPortalContextType extends ReturnType<typeof usePersonalTasks> {
   profile: StudentProfileView;
   subjects: Subject[];
   activeSemester: SemesterId;
@@ -47,17 +48,19 @@ interface StudentPortalContextType {
   activeSubject: Subject | null;
   activeCategory: SubjectResourceCategory;
   calendarEvents: AcademicEvent[];
-  todos: ToDoTask[];
+  calendarEntries: CalendarEntry[];
+  calendarError: string;
+  calendarLoading: boolean;
+  classSessions: ClassSession[];
+  classSessionsLoading: boolean;
+  classSessionsError: string;
+  reloadClassSessions: () => void;
   quizSubmissions: Record<string, QuizSubmission>;
   studentSubmissions: Record<string, { submittedAt: string; fileName: string; fileSize: string }>;
   academicError: string | null;
   setSemester: (sem: SemesterId) => void;
   selectSubject: (subjectId: string | null, category?: SubjectResourceCategory) => void;
   selectCategory: (category: SubjectResourceCategory) => void;
-  addTodo: (text: string, dueDate: string, priority: 'low' | 'medium' | 'high', category: string) => void;
-  editTodo: (id: string, updates: Partial<Pick<ToDoTask, 'text' | 'dueDate' | 'priority' | 'category'>>) => void;
-  toggleTodo: (id: string) => void;
-  deleteTodo: (id: string) => void;
   submitStudentAssignment: (subjectId: string, assignmentId: string, fileName: string) => void;
   recordQuizSubmission: (quizId: string, answers: Record<string, number>, score: number, maxScore: number) => QuizSubmission;
   jumpToChapterContent: (subjectId: string, chapterId: string, resourceType: SubjectResourceCategory) => void;
@@ -69,6 +72,13 @@ const STORAGE_KEY_PREFIX = 'treda_student_';
 
 export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const useBackend = authService.isBackendConfigured();
+  const [classSessions, setClassSessions] = useState<ClassSession[]>([]);
+  const [classSessionOwner, setClassSessionOwner] = useState<string | null>(null);
+  const [classSessionsLoading, setClassSessionsLoading] = useState(useBackend);
+  const [classSessionsError, setClassSessionsError] = useState('');
+  const [enrolmentRevision, setEnrolmentRevision] = useState(0);
+  const [sessionRevision, setSessionRevision] = useState(0);
+  const [calendar, setCalendar] = useState<{ userId: string; entries: CalendarEntry[]; error: string } | null>(null);
   const currentUserId = authService.getCurrentUser()?.id || null;
   const [backendSubjects, setBackendSubjects] = useState<Subject[]>([]);
   const [selectedBackendSubject, setSelectedBackendSubject] = useState<Subject | null>(null);
@@ -77,17 +87,22 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
   const [enrolmentSemesters, setEnrolmentSemesters] = useState<StudentPortalSemester[]>([]);
   const [backendProfile, setBackendProfile] = useState<StudentProfileView>(() => {
     const user = authService.getCurrentUser();
-    if (!useBackend || !user) return SAMPLE_STUDENT_PROFILE;
+    if (!useBackend) return SAMPLE_STUDENT_PROFILE;
     return {
-      ...SAMPLE_STUDENT_PROFILE,
-      name: user.name,
-      studentId: user.studentId || SAMPLE_STUDENT_PROFILE.studentId,
-      programme: user.programme || SAMPLE_STUDENT_PROFILE.programme,
-      department: user.department || SAMPLE_STUDENT_PROFILE.department,
-      academicYear: user.academicYear || SAMPLE_STUDENT_PROFILE.academicYear,
-      currentSemester: user.currentSemester || SAMPLE_STUDENT_PROFILE.currentSemester,
-      email: user.email,
-      phone: user.phone || SAMPLE_STUDENT_PROFILE.phone,
+      id: user?.id || '',
+      name: user?.name || 'Student',
+      email: user?.email || '',
+      studentId: user?.studentId || '',
+      programme: user?.programme || '',
+      programmeCode: '',
+      department: user?.department || '',
+      academicYear: user?.academicYear || '',
+      currentSemester: user?.currentSemester || '',
+      affiliatedUniversity: '',
+      role: 'student',
+      phone: user?.phone || '',
+      dateOfBirth: user?.dateOfBirth || '',
+      avatarUrl: user?.avatarUrl || '',
     };
   });
 
@@ -99,6 +114,52 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     return 2; // Default to Semester 2 (In-Progress)
   });
+
+  useEffect(() => {
+    if (!useBackend || !currentUserId) return;
+    const controller = new AbortController();
+    let sequence = 0;
+    const load = () => {
+      const request = ++sequence;
+      authService.request<CalendarEntry[]>('/api/v1/student/academic/calendar', { signal: controller.signal })
+        .then(entries => {
+          if (!controller.signal.aborted && request === sequence) setCalendar({ userId: currentUserId, entries, error: '' });
+        })
+        .catch(err => {
+          if (!controller.signal.aborted && request === sequence) setCalendar({
+            userId: currentUserId, entries: [], error: err instanceof Error ? err.message : 'Could not load academic dates.',
+          });
+        });
+      authService.request<ClassSession[]>('/api/v1/student/academic/class-sessions', { signal: controller.signal })
+        .then(items => {
+          if (!controller.signal.aborted && request === sequence) {
+            setClassSessionOwner(currentUserId);
+            setClassSessions(items);
+            setClassSessionsError('');
+          }
+        })
+        .catch(err => {
+          if (!controller.signal.aborted && request === sequence) {
+            setClassSessionOwner(currentUserId);
+            setClassSessions([]);
+            setClassSessionsError(err instanceof Error ? err.message : 'Could not load academic sessions.');
+          }
+        })
+        .finally(() => { if (!controller.signal.aborted && request === sequence) setClassSessionsLoading(false); });
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', load);
+    };
+  }, [useBackend, currentUserId, sessionRevision, enrolmentRevision]);
+
+  useEffect(() => {
+    const refresh = () => setEnrolmentRevision(n => n + 1);
+    window.addEventListener('treda-enrolled-academic', refresh);
+    return () => window.removeEventListener('treda-enrolled-academic', refresh);
+  }, []);
 
   useEffect(() => {
     if (!useBackend || !currentUserId) return;
@@ -193,32 +254,14 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       mounted = false;
     };
-  }, [useBackend, currentUserId]);
+  }, [useBackend, currentUserId, enrolmentRevision]);
 
   const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<SubjectResourceCategory>('videos');
 
   const todoStorageKey = `${STORAGE_KEY_PREFIX}todos_${currentUserId || 'guest'}`;
 
-  const [todos, setTodos] = useState<ToDoTask[]>(() => {
-    const saved = localStorage.getItem(todoStorageKey);
-    if (saved) {
-      try { return JSON.parse(saved); } catch { /* ignore */ }
-    }
-    return useBackend ? [] : INITIAL_STUDENT_TODOS;
-  });
-
-  // Reload student-private todos whenever the authenticated student changes
-  useEffect(() => {
-    const saved = localStorage.getItem(todoStorageKey);
-    if (saved) {
-      try {
-        setTodos(JSON.parse(saved));
-        return;
-      } catch { /* ignore */ }
-    }
-    setTodos(useBackend ? [] : INITIAL_STUDENT_TODOS);
-  }, [todoStorageKey, useBackend]);
+  const tasks = usePersonalTasks(currentUserId, todoStorageKey, useBackend);
 
   const [quizSubmissions, setQuizSubmissions] = useState<Record<string, QuizSubmission>>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}quiz_results`);
@@ -249,10 +292,6 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [activeSemester]);
 
   useEffect(() => {
-    localStorage.setItem(todoStorageKey, JSON.stringify(todos));
-  }, [todos, todoStorageKey]);
-
-  useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY_PREFIX}quiz_results`, JSON.stringify(quizSubmissions));
   }, [quizSubmissions]);
 
@@ -275,10 +314,17 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
+  const subjectRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => subjectRequest.current?.abort(), []);
+
   const selectSubject = (subjectId: string | null, category: SubjectResourceCategory = 'videos') => {
+    subjectRequest.current?.abort();
     setActiveSubjectId(subjectId);
     setActiveCategory(category);
     if (useBackend && subjectId) {
+      const controller = new AbortController();
+      subjectRequest.current = controller;
+      setAcademicError(null);
       authService
         .request<{
           subject: {
@@ -291,6 +337,7 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
             facultyRole?: string | null;
             description?: string | null;
             colorAccent?: string | null;
+            mindMapTopics?: string[];
           };
           chapters: Array<{
             id: string;
@@ -316,8 +363,9 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
             keyTakeaways: string[];
             createdAt: string;
           }>;
-        }>(`/api/v1/student/academic/subjects/${subjectId}`)
+        }>(`/api/v1/student/academic/subjects/${subjectId}`, { signal: controller.signal })
         .then((res) => {
+          if (controller.signal.aborted) return;
           const chMap = new Map(res.chapters.map((c) => [c.id, c.title]));
           const videos = res.materials
             .filter((m) => m.materialType === 'video')
@@ -326,7 +374,7 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
               title: m.title,
               chapterId: m.chapterId || '',
               chapterName: (m.chapterId && chMap.get(m.chapterId)) || 'General',
-              duration: m.durationSeconds ? `${Math.max(1, Math.round(m.durationSeconds / 60))}m` : '15m',
+              duration: m.durationSeconds ? `${Math.floor(m.durationSeconds / 60)}m ${m.durationSeconds % 60}s` : '',
               videoUrl: m.fileUrl || '',
               description: m.description || '',
               uploadedDate: m.createdAt.slice(0, 10),
@@ -362,19 +410,23 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
             return 'PDF';
           };
 
-          const resources = res.materials
+          const documents = res.materials
             .filter((m) => m.materialType === 'document' || m.materialType === 'link' || m.materialType === 'syllabus')
             .map((m) => ({
               id: m.id,
               title: m.title,
               chapterId: m.chapterId || '',
               chapterName: (m.chapterId && chMap.get(m.chapterId)) || 'General',
-              fileType: inferFileType(m.fileType, m.originalFilename, m.mimeType),
-              fileSize: m.fileSize || '1.0 MB',
+              fileType: m.materialType === 'link' ? 'Link' as const : inferFileType(m.fileType, m.originalFilename, m.mimeType),
+              fileSize: m.fileSize || '',
+              originalFilename: m.originalFilename ?? undefined,
+              syllabus: m.materialType === 'syllabus',
               description: m.description || '',
               downloadUrl: m.fileUrl || undefined,
               author: res.subject.facultyName || 'TREDA Faculty',
             }));
+          const resources = documents.filter((m) => !m.syllabus);
+          const syllabusResources = documents.filter((m) => m.syllabus);
           const pyqPapers = res.materials
             .filter((m) => m.materialType === 'pyq')
             .map((m) => ({
@@ -382,10 +434,9 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
               examYear: m.createdAt.slice(0, 4),
               examSession: m.title,
               examType: 'End Semester',
-              totalMarks: 100,
-              duration: '3 Hours',
+              originalFilename: m.originalFilename ?? undefined,
               downloadUrl: m.fileUrl || undefined,
-              fileSize: m.fileSize || '1.0 MB',
+              fileSize: m.fileSize || '',
             }));
           setSelectedBackendSubject({
             id: res.subject.id,
@@ -409,19 +460,21 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
             videos,
             assignments: [],
             resources,
+            syllabusResources,
+            mindMapTopics: res.subject.mindMapTopics,
             syllabusUnits: res.chapters.map((c) => ({
               unitNumber: c.chapterNumber,
               title: c.title,
               topics: c.topics || [],
               learningOutcomes: c.learningOutcomes || [],
-              recommendedHours: c.recommendedHours || 10,
+              recommendedHours: c.recommendedHours ?? undefined,
             })),
             pyqPapers,
             submittedDocs: [],
           });
         })
         .catch((err) => {
-          setAcademicError(err instanceof Error ? err.message : 'Failed to load subject details.');
+          if (!controller.signal.aborted) setAcademicError(err instanceof Error ? err.message : 'Failed to load subject details.');
         });
     }
   };
@@ -433,37 +486,6 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
   const jumpToChapterContent = (subjectId: string, _chapterId: string, resourceType: SubjectResourceCategory) => {
     setActiveSubjectId(subjectId);
     setActiveCategory(resourceType);
-  };
-
-  const addTodo = (text: string, dueDate: string, priority: 'low' | 'medium' | 'high', category: string) => {
-    const newTodo: ToDoTask = {
-      id: `todo_${Date.now()}`,
-      text,
-      dueDate,
-      priority,
-      category: category || 'General Academic',
-      completed: false,
-    };
-    setTodos((prev) => [newTodo, ...prev]);
-  };
-
-  const editTodo = (
-    id: string,
-    updates: Partial<Pick<ToDoTask, 'text' | 'dueDate' | 'priority' | 'category'>>,
-  ) => {
-    setTodos((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, ...updates } : t))
-    );
-  };
-
-  const toggleTodo = (id: string) => {
-    setTodos((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
-    );
-  };
-
-  const deleteTodo = (id: string) => {
-    setTodos((prev) => prev.filter((t) => t.id !== id));
   };
 
   const submitStudentAssignment = (subjectId: string, assignmentId: string, fileName: string) => {
@@ -538,18 +560,30 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
         enrolmentSemesters: useBackend ? enrolmentSemesters : [],
         activeSubject,
         activeCategory,
-        calendarEvents: ACADEMIC_CALENDAR_EVENTS,
-        todos,
+        calendarEvents: useBackend ? [
+          ...(classSessionOwner === currentUserId ? classSessions.map(toCalendarEvent) : []),
+          ...(calendar?.userId === currentUserId ? calendar.entries.filter(entry =>
+            (entry.kind !== 'semester_start' && entry.kind !== 'semester_end') || entry.semesterNumber === currentSemesterNumber
+          ).map(toAcademicEvent) : []),
+        ] : ACADEMIC_CALENDAR_EVENTS,
+        calendarEntries: calendar?.userId === currentUserId ? calendar.entries : [],
+        calendarError: calendar?.userId === currentUserId ? calendar.error : '',
+        calendarLoading: Boolean(useBackend && currentUserId && calendar?.userId !== currentUserId),
+        classSessions: classSessionOwner === currentUserId ? classSessions : [],
+        classSessionsLoading: classSessionsLoading || Boolean(useBackend && currentUserId && classSessionOwner !== currentUserId),
+        classSessionsError: classSessionOwner === currentUserId ? classSessionsError : '',
+        reloadClassSessions: () => {
+          setClassSessionsLoading(true);
+          setClassSessionsError('');
+          setSessionRevision(value => value + 1);
+        },
+        ...tasks,
         quizSubmissions,
         studentSubmissions,
         academicError,
         setSemester,
         selectSubject,
         selectCategory,
-        addTodo,
-        editTodo,
-        toggleTodo,
-        deleteTodo,
         submitStudentAssignment,
         recordQuizSubmission,
         jumpToChapterContent,

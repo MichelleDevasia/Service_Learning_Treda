@@ -6,7 +6,9 @@ export type SubjectResourceCategory =
   | 'resources'
   | 'syllabus'
   | 'pyq'
-  | 'submittedDocs';
+  | 'submittedDocs'
+  | 'quizzes'
+  | 'discussion';
 
 export interface VideoItem {
   id: string;
@@ -41,7 +43,8 @@ export interface ResourceItem {
   title: string;
   chapterId: string;
   chapterName: string;
-  fileType: 'PDF' | 'DOC' | 'PPT';
+  fileType: 'PDF' | 'DOC' | 'PPT' | 'Link';
+  originalFilename?: string;
   fileSize: string;
   description: string;
   downloadUrl?: string;
@@ -53,7 +56,7 @@ export interface SyllabusUnit {
   title: string;
   topics: string[];
   learningOutcomes: string[];
-  recommendedHours: number;
+  recommendedHours?: number;
 }
 
 export interface PYQItem {
@@ -61,8 +64,9 @@ export interface PYQItem {
   examYear: string;
   examSession: string;
   examType: string;
-  totalMarks: number;
-  duration: string;
+  totalMarks?: number;
+  duration?: string;
+  originalFilename?: string;
   downloadUrl?: string;
   fileSize: string;
 }
@@ -105,6 +109,8 @@ export interface Subject {
   assignments: AssignmentItem[];
   resources: ResourceItem[];
   syllabusUnits: SyllabusUnit[];
+  syllabusResources?: ResourceItem[];
+  mindMapTopics?: string[];
   pyqPapers: PYQItem[];
   submittedDocs: SubmittedDocItem[];
 }
@@ -114,7 +120,7 @@ export interface AcademicEvent {
   title: string;
   date: string; // YYYY-MM-DD
   time: string;
-  category: 'class' | 'assignment' | 'exam' | 'holiday' | 'announcement';
+  category: 'class' | 'assignment' | 'exam' | 'holiday' | 'announcement' | 'term';
   subjectCode?: string;
   description: string;
   location?: string;

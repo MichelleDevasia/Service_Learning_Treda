@@ -1,13 +1,30 @@
 from typing import Optional, Tuple
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, require_admin_csrf, require_role
 from app.db.session import get_db
 from app.models.user import User, UserSession
 from app.schemas.auth import MessageResponse
+from app.schemas.document_assessment import (
+    AdminDocumentAssessmentAttemptResponse,
+    AdminDocumentAssessmentOverviewResponse,
+    AdminDocumentAssessmentResponse,
+    AdminDocumentAssessmentUpsertRequest,
+    AdminLearnerDocumentHistoryResponse,
+)
+from app.schemas.progress import AdminCourseAnalyticsResponse
+from app.services.progress_service import get_admin_course_analytics
+from app.services.document_assessment_service import (
+    admin_get_document_assessment_overview,
+    admin_get_learner_document_history,
+    admin_list_document_assessment_attempts,
+    admin_set_document_assessment_published,
+    admin_upsert_document_assessment,
+)
 from app.schemas.course import (
     CourseCategoryCreate,
     CourseCategoryResponse,
@@ -43,6 +60,7 @@ from app.services.course_service import (
     delete_lesson_material,
     delete_module,
     get_admin_course_detail,
+    get_admin_lesson_material_download,
     list_admin_course_enrolments,
     list_admin_courses,
     list_categories,
@@ -56,7 +74,13 @@ from app.services.course_service import (
     update_lesson,
     update_lesson_material,
     update_module,
+    replace_lesson_material,
+    upload_lesson_material,
+    upload_lesson_video,
+    delete_lesson_video,
 )
+from app.services.storage_service import validate_academic_upload
+from app.services.video_provider_service import validate_video_upload
 
 router = APIRouter(prefix="/admin/courses", tags=["Admin Course Management"])
 
@@ -405,6 +429,85 @@ def admin_create_lesson_material(
     )
 
 
+@router.post(
+    "/lessons/{lesson_id}/materials/upload",
+    response_model=LessonMaterialResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def admin_upload_lesson_material(
+    lesson_id: uuid.UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    description: Optional[str] = Form(default=None),
+    fileType: Optional[str] = Form(default=None),
+    languageCode: str = Form(default="en"),
+    isPublished: bool = Form(default=True),
+    requiredReadingSeconds: Optional[int] = Form(default=None),
+    session_and_user: Tuple[UserSession, User] = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    _, actor = session_and_user
+    validated = await validate_academic_upload(file)
+    return upload_lesson_material(
+        db,
+        lesson_id=lesson_id,
+        title=title,
+        description=description,
+        file_type=fileType,
+        language_code=languageCode,
+        is_published=isPublished,
+        required_reading_seconds=requiredReadingSeconds,
+        uploaded=validated,
+        actor=actor,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.post("/materials/{material_id}/replace", response_model=LessonMaterialResponse)
+async def admin_replace_lesson_material(
+    material_id: uuid.UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    title: Optional[str] = Form(default=None),
+    description: Optional[str] = Form(default=None),
+    fileType: Optional[str] = Form(default=None),
+    requiredReadingSeconds: Optional[int] = Form(default=None),
+    session_and_user: Tuple[UserSession, User] = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    _, actor = session_and_user
+    validated = await validate_academic_upload(file)
+    return replace_lesson_material(
+        db,
+        material_id=material_id,
+        title=title,
+        description=description,
+        file_type=fileType,
+        required_reading_seconds=requiredReadingSeconds,
+        uploaded=validated,
+        actor=actor,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.get("/materials/{material_id}/download")
+def admin_download_lesson_material(
+    material_id: uuid.UUID,
+    inline: bool = Query(default=False),
+    _: Tuple[UserSession, User] = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    mat, file_path = get_admin_lesson_material_download(db, material_id=material_id)
+    return FileResponse(
+        path=file_path,
+        media_type=mat.mime_type or "application/octet-stream",
+        filename=mat.original_filename or "document",
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
 @router.patch("/materials/{material_id}", response_model=LessonMaterialResponse)
 def admin_update_lesson_material(
     material_id: uuid.UUID,
@@ -440,3 +543,155 @@ def admin_list_course_enrolments(
     db: Session = Depends(get_db),
 ):
     return list_admin_course_enrolments(db, course_id=course_id)
+
+
+@router.post("/lessons/{lesson_id}/video/upload", response_model=CourseLessonResponse)
+async def admin_upload_lesson_video(
+    lesson_id: uuid.UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    provider: Optional[str] = Form(default="local"),
+    durationSeconds: Optional[int] = Form(default=None),
+    session_and_user: Tuple[UserSession, User] = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    _, actor = session_and_user
+    validated = await validate_video_upload(file)
+    return upload_lesson_video(
+        db,
+        lesson_id=lesson_id,
+        uploaded=validated,
+        provider_name=provider,
+        duration_seconds=durationSeconds,
+        actor=actor,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.delete("/lessons/{lesson_id}/video", response_model=CourseLessonResponse)
+def admin_delete_lesson_video(
+    lesson_id: uuid.UUID,
+    request: Request,
+    session_and_user: Tuple[UserSession, User] = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    _, actor = session_and_user
+    return delete_lesson_video(
+        db,
+        lesson_id=lesson_id,
+        actor=actor,
+        ip_address=get_client_ip(request),
+    )
+
+
+# ==================== STAGE 3C.3: DOCUMENT KNOWLEDGE ASSESSMENTS ====================
+
+
+@router.get(
+    "/materials/{material_id}/assessment",
+    response_model=AdminDocumentAssessmentOverviewResponse,
+)
+def admin_get_doc_assessment(
+    material_id: uuid.UUID,
+    _: Tuple[UserSession, User] = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    return admin_get_document_assessment_overview(db, material_id=material_id)
+
+
+@router.put(
+    "/materials/{material_id}/assessment",
+    response_model=AdminDocumentAssessmentResponse,
+)
+def admin_save_doc_assessment(
+    material_id: uuid.UUID,
+    payload: AdminDocumentAssessmentUpsertRequest,
+    request: Request,
+    session_and_user: Tuple[UserSession, User] = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    _, actor = session_and_user
+    return admin_upsert_document_assessment(
+        db,
+        material_id=material_id,
+        payload=payload,
+        actor=actor,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.post(
+    "/materials/{material_id}/assessment/publish",
+    response_model=AdminDocumentAssessmentResponse,
+)
+def admin_publish_doc_assessment(
+    material_id: uuid.UUID,
+    request: Request,
+    session_and_user: Tuple[UserSession, User] = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    _, actor = session_and_user
+    return admin_set_document_assessment_published(
+        db,
+        material_id=material_id,
+        publish=True,
+        actor=actor,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.post(
+    "/materials/{material_id}/assessment/unpublish",
+    response_model=AdminDocumentAssessmentResponse,
+)
+def admin_unpublish_doc_assessment(
+    material_id: uuid.UUID,
+    request: Request,
+    session_and_user: Tuple[UserSession, User] = Depends(require_admin_csrf),
+    db: Session = Depends(get_db),
+):
+    _, actor = session_and_user
+    return admin_set_document_assessment_published(
+        db,
+        material_id=material_id,
+        publish=False,
+        actor=actor,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.get(
+    "/materials/{material_id}/assessment/attempts",
+    response_model=list[AdminDocumentAssessmentAttemptResponse],
+)
+def admin_get_doc_assessment_attempts(
+    material_id: uuid.UUID,
+    _: Tuple[UserSession, User] = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    return admin_list_document_assessment_attempts(db, material_id=material_id)
+
+
+@router.get(
+    "/materials/{material_id}/assessment/learners/{user_id}/history",
+    response_model=AdminLearnerDocumentHistoryResponse,
+)
+def admin_get_doc_assessment_learner_history(
+    material_id: uuid.UUID,
+    user_id: uuid.UUID,
+    _: Tuple[UserSession, User] = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    return admin_get_learner_document_history(db, material_id=material_id, user_id=user_id)
+
+
+@router.get(
+    "/{course_id}/analytics",
+    response_model=AdminCourseAnalyticsResponse,
+)
+def admin_get_course_analytics(
+    course_id: uuid.UUID,
+    _: Tuple[UserSession, User] = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    return get_admin_course_analytics(db, course_id=course_id)

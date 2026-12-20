@@ -12,18 +12,24 @@ import {
   MessageSquare,
   HelpCircle,
   CalendarClock,
+  Newspaper,
+  Award,
 } from 'lucide-react';
 
 export type AdminSection =
+  | 'live-overview' | 'live-schedule' | 'live-all' | 'live-now'
   | 'dashboard'
   | 'cms-login'
+  | 'publications'
   | 'academic-lms'
   | 'courses-lms'
+  | 'certificate-templates'
   | 'course-feedback'
   | 'assessments'
   | 'quiz-management'
   | 'admission-management'
   | 'bookings'
+  | 'enrolled-students'
   | 'users'
   | 'audit';
 
@@ -39,7 +45,7 @@ interface AdminSidebarProps {
 interface NavItem {
   id: AdminSection;
   label: string;
-  category: 'Overview' | 'CMS Engine' | 'LMS Administration' | 'Operations' | 'Governance';
+  category: 'Live Classes' | 'Overview' | 'CMS Engine' | 'LMS Administration' | 'Operations' | 'Governance';
   icon: React.ReactNode;
   badge?: number;
 }
@@ -63,6 +69,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: <Paintbrush className="w-4 h-4" />,
     },
     {
+      id: 'publications',
+      label: 'Journals & Newsletters',
+      category: 'CMS Engine',
+      icon: <Newspaper className="w-4 h-4" />,
+    },
+    {
       id: 'academic-lms',
       label: 'Academic LMS (Students)',
       category: 'LMS Administration',
@@ -73,6 +85,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Courses LMS (Community)',
       category: 'LMS Administration',
       icon: <BookOpen className="w-4 h-4" />,
+    },
+    {
+      id: 'certificate-templates',
+      label: 'Certificate Template Library',
+      category: 'LMS Administration',
+      icon: <Award className="w-4 h-4" />,
     },
     {
       id: 'course-feedback',
@@ -100,11 +118,23 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: <CalendarClock className="w-4 h-4" />,
     },
     {
+      id: 'live-overview', label:'Overview', category:'Live Classes', icon:<LayoutDashboard size={16}/>,
+    },
+    { id:'live-schedule',label:'Schedule Class',category:'Live Classes',icon:<CalendarCheck2 size={16}/> },
+    { id:'live-all',label:'All Classes',category:'Live Classes',icon:<BookOpen size={16}/> },
+    { id:'live-now',label:'Live Now',category:'Live Classes',icon:<MessageSquare size={16}/> },
+    {
       id: 'bookings',
       label: 'Sessions & Doubt Clearing',
       category: 'Operations',
       icon: <CalendarCheck2 className="w-4 h-4" />,
       badge: pendingBadges.bookings,
+    },
+    {
+      id: 'enrolled-students',
+      label: 'Enrolled Students',
+      category: 'Operations',
+      icon: <GraduationCap className="w-4 h-4" />,
     },
     {
       id: 'users',
@@ -140,8 +170,10 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         {items.map((item) => {
           const isActive = currentSection === item.id;
           return (
+            <React.Fragment key={item.id}>
+            {item.id==='live-overview'&&<h3 className="px-3 pt-4 text-xs font-bold tracking-widest text-amber-400">LIVE CLASSES</h3>}
+            {item.id==='bookings'&&<h3 className="px-3 pt-4 text-xs font-bold tracking-widest text-slate-400">OPERATIONS</h3>}
             <button
-              key={item.id}
               onClick={() => onSelectSection(item.id)}
               className={`
                 w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold
@@ -165,7 +197,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                   {item.badge}
                 </span>
               )}
-            </button>
+            </button></React.Fragment>
           );
         })}
       </nav>

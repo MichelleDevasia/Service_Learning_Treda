@@ -1,3 +1,4 @@
+import { courseAccessLabel, useCourseAccessExpired } from '../../../services/courseAccess';
 import React, { useState } from 'react';
 import {
   ArrowLeft,
@@ -37,6 +38,7 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
   } = useCourseLearning();
   const activeCourse = courses.find((c) => c.id === course.id) || course;
   const enrolled = isEnrolled(activeCourse.id);
+  const expired = useCourseAccessExpired(activeCourse);
   const progressPct = enrolled ? calculateCourseProgressPercentage(activeCourse.id) : 0;
   const [cancelling, setCancelling] = useState(false);
 
@@ -59,6 +61,7 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
       onStartLearning(activeCourse);
       return;
     }
+    if (expired) return;
     const success = await enrollCourse(activeCourse.id);
     if (success) {
       setShowEnrollConfirm(true);
@@ -174,6 +177,19 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
                       : 'Not available yet'}
                   </strong>
                 </span>
+                {typeof activeCourse.averageCompletionSeconds === 'number' && (
+                  <>
+                    <span>•</span>
+                    <span>
+                      Avg. Elapsed Completion:{' '}
+                      <strong className="text-white">
+                        {activeCourse.averageCompletionSeconds >= 3600
+                          ? `${Math.round(activeCourse.averageCompletionSeconds / 3600)}h`
+                          : `${Math.max(1, Math.round(activeCourse.averageCompletionSeconds / 60))}m`}
+                      </strong>
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -195,6 +211,7 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
           </div>
 
           <div className="space-y-3">
+            <p className={expired ? 'text-sm text-amber-300' : 'text-sm text-slate-300'}>{courseAccessLabel(activeCourse, expired)}</p>
             {enrolled ? (
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-teal-950/40 border border-teal-800/60 text-xs">
@@ -214,7 +231,7 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
                   onClick={() => onStartLearning(activeCourse)}
                   className="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold transition-all shadow-lg hover:shadow-teal-900/30 cursor-pointer"
                 >
-                  Resume Learning Environment
+                  {expired ? "View progress, finals and certificates" : "Resume Learning Environment"}
                 </button>
 
                 <button
@@ -228,10 +245,11 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
               </div>
             ) : (
               <button
+                disabled={expired}
                 onClick={handleEnrollClick}
                 className="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-500 text-white text-xs sm:text-sm font-bold transition-all shadow-lg hover:shadow-teal-900/40 cursor-pointer"
               >
-                Enroll in Course – Free Access
+                {expired ? 'Course access ended' : 'Enroll in Course - Free Access'}
               </button>
             )}
 
@@ -250,7 +268,7 @@ export const CourseOverviewPage: React.FC<CourseOverviewPageProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <Check className="w-4 h-4 text-teal-400 shrink-0" />
-                <span>Accredited certificate upon course completion</span>
+                <span>Certificate after meeting course requirements and passing all finals</span>
               </div>
             </div>
           </div>

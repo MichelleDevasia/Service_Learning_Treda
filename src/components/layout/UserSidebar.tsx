@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { authService } from '../../services/authService';
+import { CERTIFICATES_UPDATED } from '../../services/certificateService';
 import { BookOpenCheck, LayoutDashboard, User, X, ExternalLink, GraduationCap } from 'lucide-react';
 import { useCourseLearning } from '../../context/CourseLearningContext';
 
-export type UserNavSection = 'courses' | 'overall';
+export type UserNavSection = 'courses' | 'overall' | 'live-classes';
 
 interface UserSidebarProps {
   currentSection: UserNavSection;
@@ -18,6 +20,23 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
   onCloseMobile,
 }) => {
   const { userProfile, enrolledCourseIds, certificates } = useCourseLearning();
+  const connected = authService.isBackendConfigured();
+  const [liveCount, setLiveCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!connected) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      authService.request<Array<{ id: string }>>('/api/v1/certificates', { signal: controller.signal })
+        .then(rows => { if (!controller.signal.aborted) setLiveCount(rows.length); })
+        .catch(() => { if (!controller.signal.aborted) setLiveCount(null); });
+    };
+    refresh();
+    window.addEventListener(CERTIFICATES_UPDATED, refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener(CERTIFICATES_UPDATED, refresh);
+    };
+  }, [connected, userProfile.email]);
 
   return (
     <>
@@ -75,7 +94,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
             </div>
             <div>
               <span className="block text-slate-500 uppercase tracking-wider font-semibold">Certificates</span>
-              <span className="font-semibold text-slate-300">{certificates.length} Earned</span>
+              <span className="font-semibold text-slate-300">{connected ? liveCount ?? '?' : certificates.length} Earned</span>
             </div>
           </div>
         </div>
@@ -87,6 +106,8 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
         </div>
 
         <nav className="flex-1 px-3 py-2 space-y-1 overflow-y-auto">
+          <button aria-pressed={currentSection==='live-classes'} className="flex w-full items-center gap-3 rounded-xl p-3 text-sm text-slate-300 aria-pressed:bg-teal-950 aria-pressed:text-teal-300"
+            onClick={()=>{onSelectSection('live-classes');onCloseMobile()}}><BookOpenCheck size={16}/>Live Classes</button>
           {/* 1. Courses Portal */}
           <button
             onClick={() => {
