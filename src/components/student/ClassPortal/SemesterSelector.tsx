@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import { authService } from '../../../services/authService';
 import type { CalendarEntry } from '../../../types/academicCalendar';
 import React from 'react';
@@ -28,6 +29,7 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
   creditsBySemester = {},
   onSelectSemester,
 }) => {
+  const ui = useStudentText();
   const connected = authService.isBackendConfigured();
   const items = connected ? (semesters || []).map(semester => {
     const start = dates.find(entry => entry.semesterId === semester.id && entry.kind === 'semester_start')?.eventDate;
@@ -44,19 +46,19 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
         <div>
           <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
-            Academic Semesters (Curricular Navigation)
+            {ui("Academic Semesters (Curricular Navigation)")}
           </h2>
           <p className="text-xs text-slate-400">
-            Full academic access enabled across all semesters. You can freely review past, current, and upcoming semester learning materials.
+            {ui("Full academic access enabled across all semesters. You can freely review past, current, and upcoming semester learning materials.")}
           </p>
         </div>
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 text-xs text-emerald-400 font-medium self-start sm:self-auto">
           <Sparkles className="w-3.5 h-3.5" />
-          <span>Universal Semester Access</span>
+          <span>{ui("Universal Semester Access")}</span>
         </div>
       </div>
 
-      {items.length === 0 && <p className="text-sm text-slate-400">No semesters available for this enrolment.</p>}
+      {items.length === 0 && <p className="text-sm text-slate-400">{ui("No semesters available for this enrolment.")}</p>}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {[
           { label: 'First Year', sems: items.filter((s) => s.id <= 2) },
@@ -97,19 +99,19 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
                     >
                       {isCurrent && (
                         <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                          Current
+                          {ui("Current")}
                         </span>
                       )}
 
                       {isPrevious && (
                         <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800 text-slate-400">
-                          Previous
+                          {ui("Previous")}
                         </span>
                       )}
 
                       {isUpcoming && (
                         <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-slate-800/80 text-blue-300">
-                          Upcoming
+                          {ui("Upcoming")}
                         </span>
                       )}
 
@@ -129,7 +131,7 @@ export const SemesterSelector: React.FC<SemesterSelectorProps> = ({
                       </div>
 
                       {typeof sem.credits === "number" && <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px]">
-                        <span className="text-slate-500 font-medium">Credits</span>
+                        <span className="text-slate-500 font-medium">{ui("Credits")}</span>
                         <span className="font-semibold text-emerald-400">{sem.credits}{connected ? "" : " ECTS"}</span>
                       </div>}
                     </button>

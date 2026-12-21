@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import React, { useState } from 'react';
 import {
   Search,
@@ -14,6 +15,7 @@ interface CourseDiscoveryViewProps {
 }
 
 export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpenCourse }) => {
+  const ui = useStudentText();
   const { courses, courseError, isLoadingCourses } = useCourseLearning();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -50,7 +52,7 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
       )}
       {isLoadingCourses && (
         <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300">
-          Loading published courses...
+          {ui("Loading published courses...")}
         </div>
       )}
       {/* Hero Search & Discovery Banner */}
@@ -58,15 +60,15 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
         <div className="max-w-3xl space-y-3 relative z-10">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>TREDA Professional Certification Academy</span>
+            <span>{ui("TREDA Professional Certification Academy")}</span>
           </div>
 
           <h1 className="text-xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Explore Accredited Certification Courses in Mental Health & Addiction Care
+            {ui("Explore Accredited Certification Courses in Mental Health & Addiction Care")}
           </h1>
 
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
-            Gain clinical competencies through self-paced modular video lectures, case assessments, interactive faculty discussions, and university-endorsed certificates.
+            {ui("Gain clinical competencies through self-paced modular video lectures, case assessments, interactive faculty discussions, and university-endorsed certificates.")}
           </p>
 
           {/* Prominent Search Bar */}
@@ -77,7 +79,7 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search courses by name, specialization, or clinical topic..."
+                placeholder={ui("Search courses by name, specialization, or clinical topic...")}
                 className="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 shadow-inner"
               />
             </div>
@@ -86,7 +88,7 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
                 onClick={() => setSearchQuery('')}
                 className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
               >
-                Clear
+                {ui("Clear")}
               </button>
             )}
           </div>
@@ -107,7 +109,7 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
               }`}
             >
-              {cat.label}
+              {ui(cat.label)}
             </button>
           ))}
         </div>
@@ -117,7 +119,7 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
           <div className="flex flex-wrap items-center gap-3">
             <span className="flex items-center gap-1 text-slate-400">
               <SlidersHorizontal className="w-3.5 h-3.5 text-teal-400" />
-              <span>Filter By:</span>
+              <span>{ui("Filter By:")}</span>
             </span>
 
             {/* Level Select */}
@@ -126,10 +128,10 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
               onChange={(e) => setSelectedLevel(e.target.value)}
               className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-200 focus:outline-none cursor-pointer"
             >
-              <option value="all">All Difficulty Levels</option>
-              <option value="Beginner">Beginner</option>
-              <option value="Intermediate">Intermediate</option>
-              <option value="Advanced">Advanced</option>
+              <option value="all">{ui("All Difficulty Levels")}</option>
+              <option value="Beginner">{ui("Beginner")}</option>
+              <option value="Intermediate">{ui("Intermediate")}</option>
+              <option value="Advanced">{ui("Advanced")}</option>
             </select>
 
             {/* Language Select */}
@@ -138,7 +140,7 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
               onChange={(e) => setSelectedLanguage(e.target.value)}
               className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-200 focus:outline-none cursor-pointer"
             >
-              <option value="all">All Available Languages</option>
+              <option value="all">{ui("All Available Languages")}</option>
               <option value="English">English</option>
               <option value="Kannada">Kannada</option>
               <option value="Hindi">Hindi</option>
@@ -146,7 +148,7 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
           </div>
 
           <span className="text-[11px] text-slate-400">
-            Showing <strong className="text-white">{filteredCourses.length}</strong> certification courses
+            {ui("Showing")} <strong className="text-white">{filteredCourses.length}</strong> {ui("certification courses")}
           </span>
         </div>
       </div>
@@ -155,9 +157,9 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
       {filteredCourses.length === 0 ? (
         <div className="p-12 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-3">
           <BookOpenCheck className="w-10 h-10 text-slate-500 mx-auto" />
-          <h3 className="text-base font-bold text-white">No Matching Courses Found</h3>
+          <h3 className="text-base font-bold text-white">{ui("No Matching Courses Found")}</h3>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Try adjusting your search keywords or clearing selected category and level filters.
+            {ui("Try adjusting your search keywords or clearing selected category and level filters.")}
           </p>
           <button
             onClick={() => {
@@ -168,7 +170,7 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
             }}
             className="px-4 py-2 rounded-xl bg-slate-800 text-teal-400 text-xs font-semibold hover:bg-slate-700 cursor-pointer"
           >
-            Reset All Filters
+            {ui("Reset All Filters")}
           </button>
         </div>
       ) : (

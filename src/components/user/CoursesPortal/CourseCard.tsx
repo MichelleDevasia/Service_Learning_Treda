@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import React from 'react';
 import { Clock, Globe, Users, Star, ArrowRight, CheckCircle2 } from 'lucide-react';
 import type { Course } from '../../../types/course';
@@ -9,6 +10,7 @@ interface CourseCardProps {
 }
 
 export const CourseCard: React.FC<CourseCardProps> = ({ course, onSelectCourse }) => {
+  const ui = useStudentText();
   const { isEnrolled, calculateCourseProgressPercentage } = useCourseLearning();
   const enrolled = isEnrolled(course.id);
   const progressPct = enrolled ? calculateCourseProgressPercentage(course.id) : 0;
@@ -33,7 +35,7 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, onSelectCourse }
         {enrolled && (
           <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-teal-500/90 text-white backdrop-blur-md flex items-center gap-1 shadow">
             <CheckCircle2 className="w-3 h-3" />
-            <span>Enrolled ({progressPct}%)</span>
+            <span>{ui("Enrolled (")}{progressPct}%)</span>
           </span>
         )}
       </div>
@@ -59,7 +61,7 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, onSelectCourse }
           <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-400">
             <div className="flex items-center gap-1 truncate">
               <Clock className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-              <span>{course.estimatedHours} Hours</span>
+              <span>{course.estimatedHours} {ui("Hours")}</span>
             </div>
             <div className="flex items-center gap-1 truncate">
               <Globe className="w-3.5 h-3.5 text-blue-400 shrink-0" />
@@ -67,7 +69,7 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, onSelectCourse }
             </div>
             <div className="flex items-center gap-1 truncate">
               <Users className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>{course.enrolledCount} Learners</span>
+              <span>{course.enrolledCount} {ui("Learners")}</span>
             </div>
           </div>
 
@@ -81,7 +83,7 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, onSelectCourse }
                   <span className="text-slate-500 text-[11px] font-normal">({course.ratingCount})</span>
                 </>
               ) : (
-                <span className="text-slate-400 text-[11px] font-normal">No ratings yet</span>
+                <span className="text-slate-400 text-[11px] font-normal">{ui("No ratings yet")}</span>
               )}
             </div>
 
@@ -93,7 +95,7 @@ export const CourseCard: React.FC<CourseCardProps> = ({ course, onSelectCourse }
                   : 'bg-slate-800 hover:bg-teal-600 text-slate-200 hover:text-white'
               }`}
             >
-              <span>{enrolled ? 'Resume Learning' : 'View Course'}</span>
+              <span>{enrolled ? ui('Resume Learning') : ui('View Course')}</span>
               <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
             </button>
           </div>

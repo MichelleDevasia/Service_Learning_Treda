@@ -1,3 +1,4 @@
+import { useStudentText } from '../../i18n/useStudentText';
 import { attendanceCounts } from '../../types/classSession';
 import { authService } from '../../services/authService';
 import React from 'react';
@@ -99,6 +100,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   mobileOpen,
   onCloseMobile,
 }) => {
+  const ui = useStudentText();
   const { profile, classSessions } = useStudentPortal();
   const percentage = attendanceCounts(classSessions).percentage;
 
@@ -124,7 +126,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
           <div className="flex items-center gap-2">
             <GraduationCap className="w-5 h-5 text-emerald-400" />
             <span className="text-xs font-bold uppercase tracking-wider text-white">
-              Student Navigation
+              {ui("Student Navigation")}
             </span>
           </div>
           <button
@@ -161,11 +163,11 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
 
           <div className="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[10px]">
             <div>
-              <span className="block text-slate-500 uppercase tracking-wider font-semibold">Active Term</span>
+              <span className="block text-slate-500 uppercase tracking-wider font-semibold">{ui("Active Term")}</span>
               <span className="font-semibold text-emerald-300">{profile.currentSemester}</span>
             </div>
             <div>
-              <span className="block text-slate-500 uppercase tracking-wider font-semibold">Cohort</span>
+              <span className="block text-slate-500 uppercase tracking-wider font-semibold">{ui("Cohort")}</span>
               <span className="font-semibold text-slate-300">{profile.academicYear}</span>
             </div>
           </div>
@@ -174,7 +176,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
         {/* Section Navigation List */}
         <div className="px-3 py-1 text-left">
           <span className="px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">
-            Primary Academic Sections
+            {ui("Primary Academic Sections")}
           </span>
         </div>
 
@@ -206,10 +208,10 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
                   </span>
                   <div className="min-w-0">
                     <span className="block text-xs leading-tight truncate">
-                      {item.label}
+                      {ui(item.label)}
                     </span>
                     <span className="block text-[10px] text-slate-400 truncate font-normal">
-                      {item.description}
+                      {ui(item.description)}
                     </span>
                   </div>
                 </div>
@@ -222,7 +224,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
                         : 'bg-slate-800 text-slate-400'
                     }`}
                   >
-                    {item.id === 'attendance' && authService.isBackendConfigured() ? percentage + '%' : item.badge}
+                    {item.id === 'attendance' && authService.isBackendConfigured() ? percentage + '%' : ui(item.badge)}
                   </span>
                 )}
               </button>
@@ -240,7 +242,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
               rel="noreferrer"
               className="text-emerald-400 hover:underline flex items-center gap-0.5 text-[10px]"
             >
-              Official Site <ExternalLink className="w-2.5 h-2.5" />
+              {ui("Official Site")} <ExternalLink className="w-2.5 h-2.5" />
             </a>
           </div>
           <p className="text-[10px] text-slate-400 mt-1 leading-snug">

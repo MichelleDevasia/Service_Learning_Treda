@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import {Join} from '../../common/LiveClasses';
 import {LiveContext,ist,timeRange} from '../../../services/live';
 import React, { useMemo, useState } from 'react';
@@ -24,6 +25,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
   extraEvents = [],
   title = 'Academic Calendar',
 }) => {
+  const ui = useStudentText();
   const { calendarEvents, calendarError, classSessionsError, classSessionsLoading, reloadClassSessions } = useStudentPortal();
 
   const [currentView, setCurrentView] = useState<'month' | 'week' | 'day'>('month');
@@ -90,10 +92,10 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
 
   return (
     <div className="space-y-6 text-left">
-      {classSessionsLoading && <p role="status" className="mb-2 text-sm text-slate-400">Loading academic sessions...</p>}
+      {classSessionsLoading && <p role="status" className="mb-2 text-sm text-slate-400">{ui("Loading academic sessions...")}</p>}
       {(classSessionsError || calendarError) && <div className="mb-2 text-sm text-rose-300">
         <p role="alert">{classSessionsError || calendarError}</p>
-        <button type="button" className="underline" onClick={reloadClassSessions}>Retry loading academic sessions</button>
+        <button type="button" className="underline" onClick={reloadClassSessions}>{ui("Retry loading academic sessions")}</button>
       </div>}
       {/* Header with View Controls & Category Chips */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900 border border-slate-800">
@@ -101,11 +103,11 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
           <div className="flex items-center gap-2">
             <CalendarIcon className="w-5 h-5 text-emerald-400" />
             <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
-              {title}
+              {ui(title || 'Academic Calendar')}
             </h2>
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Interactive schedule for classes, academic events, assignment deadlines, exams, and holidays.
+            {ui("Interactive schedule for classes, academic events, assignment deadlines, exams, and holidays.")}
           </p>
         </div>
 
@@ -121,7 +123,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              {view}
+              {ui(view)}
             </button>
           ))}
         </div>
@@ -137,7 +139,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
               : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'
           }`}
         >
-          All Events ({combinedEvents.length})
+          {ui("All Events (")}{combinedEvents.length})
         </button>
         {Object.entries(categoryMeta).map(([catKey, meta]) => (
           <button
@@ -150,7 +152,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
             }`}
           >
             <span className={`w-2 h-2 rounded-full ${meta.dot}`} />
-            <span>{meta.label}</span>
+            <span>{ui(meta.label)}</span>
           </button>
         ))}
       </div>
@@ -160,14 +162,14 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
         <div className={`${hideTodoSidebar ? 'lg:col-span-12' : 'lg:col-span-8'} space-y-3`}>
           <div className="flex items-center justify-between pb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              {monthLabel} Academic Events
+              {monthLabel} {ui("Academic Events")}
             </span>
             <div className="flex items-center gap-1 text-slate-400 text-xs">
               <button
                 type="button"
                 onClick={() => shiftMonth(-1)}
                 className="p-1 rounded hover:bg-slate-800 cursor-pointer"
-                title="Previous Month"
+                title={ui("Previous Month")}
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -178,7 +180,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                 type="button"
                 onClick={() => shiftMonth(1)}
                 className="p-1 rounded hover:bg-slate-800 cursor-pointer"
-                title="Next Month"
+                title={ui("Next Month")}
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -189,7 +191,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
             <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
               <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-slate-500 pb-2">
                 {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                  <div key={d}>{d}</div>
+                  <div key={d}>{ui(d)}</div>
                 ))}
               </div>
               <div className="grid grid-cols-7 gap-1">
@@ -257,7 +259,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                     <div className="flex items-center gap-2">
                       <span className={`w-2 h-2 rounded-full ${meta.dot}`} />
                       <span className={`text-[10px] font-bold uppercase tracking-wider ${meta.text}`}>
-                        {meta.label}
+                        {ui(meta.label)}
                       </span>
                       {event.subjectCode && (
                         <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-semibold bg-slate-900 text-slate-300">
@@ -341,7 +343,7 @@ export const AcademicCalendarView: React.FC<AcademicCalendarViewProps> = ({
                 onClick={() => setSelectedEvent(null)}
                 className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold cursor-pointer"
               >
-                Close Details
+                {ui("Close Details")}
               </button>
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import { CertificatePreview } from '../../common/CertificatePreview';
 import { useCourseAccessExpired } from '../../../services/courseAccess';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -48,6 +49,7 @@ const post = <T,>(path: string, body?: object, keepalive = false) =>
   authService.request<T>(path, { method: 'POST', body: body && JSON.stringify(body), keepalive });
 
 export function CourseFinals({ courseId, showCertificate }: { courseId: string; showCertificate: boolean }) {
+  const ui = useStudentText();
   const base = '/api/v1/courses/' + courseId;
   const path = base + '/final-assessments';
   const [status, setStatus] = useState<Status | null>(null);
@@ -261,29 +263,29 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
   const lastQuestion = questionIndex === questionCount - 1;
   return (
     <div ref={screen} className="course-final-screen space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-4 text-slate-200 sm:p-6">
-      {error && <p role="alert" className="text-rose-300">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert" className="text-rose-300">{ui(error)}</p>}
+      {notice && <p role="status">{ui(notice)}</p>}
       {attempt ? (
         <>
           <header className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-bold text-white">{attempt.title}</h2>
-            <span>Time remaining {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+            <span>{ui("Time remaining")} {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
           </header>
-          {unsent ? <button type="button" className={control} onClick={() => void report()}>Retry or check incident report</button> :
+          {unsent ? <button type="button" className={control} onClick={() => void report()}>{ui("Retry or check incident report")}</button> :
             warning ? (
               <div role="alert" className="space-y-3 rounded-xl bg-amber-950 p-4">
-                <p>Malpractice warning. A second detected incident will end this attempt and require a retake.</p>
+                <p>{ui("Malpractice warning. A second detected incident will end this attempt and require a retake.")}</p>
                 <button type="button" className={control} onClick={() => {
                   void enterFullscreen().then(() => setWarning(false)).catch(err => setError(errorText(err)));
-                }}>Return to exam</button>
+                }}>{ui("Return to exam")}</button>
               </div>
             ) : question && (
-              <section aria-label="Exam question" className="mx-auto max-w-4xl space-y-5">
+              <section aria-label={ui("Exam question")} className="mx-auto max-w-4xl space-y-5">
                 <div className="flex flex-wrap justify-between gap-2 text-sm text-slate-300">
                   <h3 ref={questionHeading} tabIndex={-1} className="font-semibold outline-none">
-                    Question {questionIndex + 1} of {questionCount}
+                    {ui("Question")} {questionIndex + 1} {ui("of")} {questionCount}
                   </h3>
-                  <span>{Object.keys(answers).length} of {questionCount} answered</span>
+                  <span>{Object.keys(answers).length} {ui("of")} {questionCount} {ui("answered")}</span>
                 </div>
                 <fieldset className="min-w-0 space-y-3 rounded-xl border border-slate-700 p-4" disabled={busy}>
                   <legend className="max-w-full break-words px-1 font-semibold">{question.prompt}</legend>
@@ -297,23 +299,23 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
                   ))}
                 </fieldset>
                 {lastQuestion && firstUnanswered !== -1 && (
-                  <p className="text-sm text-amber-300">Answer each question before submitting.</p>
+                  <p className="text-sm text-amber-300">{ui("Answer each question before submitting.")}</p>
                 )}
-                <nav aria-label="Exam navigation" className="flex flex-wrap justify-between gap-3">
+                <nav aria-label={ui("Exam navigation")} className="flex flex-wrap justify-between gap-3">
                   <button type="button" className={control} disabled={busy || questionIndex === 0}
-                    onClick={() => setQuestionIndex(index => index - 1)}>Previous</button>
+                    onClick={() => setQuestionIndex(index => index - 1)}>{ui("Previous")}</button>
                   {lastQuestion ? (
                     <div className="flex flex-wrap gap-3">
                       {firstUnanswered !== -1 && firstUnanswered !== questionIndex && (
                         <button type="button" className={control} disabled={busy}
-                          onClick={() => setQuestionIndex(firstUnanswered)}>Go to unanswered question</button>
+                          onClick={() => setQuestionIndex(firstUnanswered)}>{ui("Go to unanswered question")}</button>
                       )}
                       <button type="button" className={control} disabled={busy || !seconds || firstUnanswered !== -1}
-                        onClick={() => void submit()}>Submit final assessment</button>
+                        onClick={() => void submit()}>{ui("Submit final assessment")}</button>
                     </div>
                   ) : (
                     <button type="button" className={control} disabled={busy}
-                      onClick={() => setQuestionIndex(index => index + 1)}>Next</button>
+                      onClick={() => setQuestionIndex(index => index + 1)}>{ui("Next")}</button>
                   )}
                 </nav>
               </section>
@@ -321,30 +323,30 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
         </>
       ) : (
         <>
-          <h2 className="text-xl font-bold text-white">{showCertificate ? 'Course certificate' : 'Final assessments'}</h2>
-          {!status && !error && <p role="status">Loading requirements?</p>}
+          <h2 className="text-xl font-bold text-white">{showCertificate ? 'Course certificate' : ui('Final assessments')}</h2>
+          {!status && !error && <p role="status">{ui("Loading requirements?")}</p>}
           {(!showCertificate || !status?.certificate) && !!requirements?.length && (
             <div className="rounded-xl border border-amber-700/60 p-4">
-              <h3 className="font-semibold">Pending requirements</h3>
+              <h3 className="font-semibold">{ui("Pending requirements")}</h3>
               <ul className="mt-2 list-disc space-y-1 pl-5">{requirements.map((item, i) => <li key={i}>{item}</li>)}</ul>
             </div>
           )}
           {!showCertificate && status && (
             <>
-              {expired && <p className="text-sm text-amber-300">Course access has ended. A final started before expiry can still be resumed within its original timer.</p>}
-              {!status.finals.length && <p>No final assessment is published for this course.</p>}
+              {expired && <p className="text-sm text-amber-300">{ui("Course access has ended. A final started before expiry can still be resumed within its original timer.")}</p>}
+              {!status.finals.length && <p>{ui("No final assessment is published for this course.")}</p>}
               {!!status.finals.length && <p className="text-sm text-slate-400">
-                The exam opens in fullscreen. Turn on Do Not Disturb on your device before starting. Leaving fullscreen, switching tabs, or using restricted shortcuts may trigger an incident warning.
+                {ui("The exam opens in fullscreen. Turn on Do Not Disturb on your device before starting. Leaving fullscreen, switching tabs, or using restricted shortcuts may trigger an incident warning.")}
               </p>}
               {status.finals.map(exam => (
                 <article className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 p-4" key={exam.id}>
                   <div>
                     <h3 className="font-semibold">{exam.title}</h3>
-                    <p className="text-sm">{exam.questionCount} questions ? {exam.minutes} min ? Pass at {exam.passingPercentage}%</p>
+                    <p className="text-sm">{exam.questionCount} {ui("questions ?")} {exam.minutes} {ui("min ? Pass at")} {exam.passingPercentage}%</p>
                   </div>
-                  {exam.passed ? <span className="text-emerald-300">Passed</span> :
+                  {exam.passed ? <span className="text-emerald-300">{ui("Passed")}</span> :
                     <button type="button" className={control} disabled={busy || (!exam.canResume && (expired || !!status.courseworkPending.length))}
-                      onClick={() => void start(exam)}>{exam.canResume ? 'Resume final' : 'Start or resume final'}</button>}
+                      onClick={() => void start(exam)}>{exam.canResume ? ui('Resume final') : ui('Start or resume final')}</button>}
                 </article>
               ))}
             </>
@@ -354,7 +356,7 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
               <p>Issued to {status.certificate.learnerName} for {status.certificate.courseTitle}.</p>
               <p className="break-all text-sm">Certificate ID {status.certificate.id}</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={control} disabled={busy} onClick={() => void download()}>Download PDF</button>
+                <button type="button" className={control} disabled={busy} onClick={() => void download()}>{ui("Download PDF")}</button>
                 <CertificatePreview courseId={courseId} />
                 <a className={control} href={'/certificates/verify/' + status.certificate.id}>Verify certificate</a>
               </div>
