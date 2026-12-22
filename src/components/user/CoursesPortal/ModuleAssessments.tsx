@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import { useEffect, useState } from 'react';
 import { authService } from '../../../services/authService';
 
@@ -14,21 +15,23 @@ const panel = 'rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4 te
 const message = (e: unknown) => e instanceof Error ? e.message : 'Request failed. Please try again.';
 
 function Heading({ item }: { item: Activity }) {
+  const ui = useStudentText();
   return <>
     <div className="flex flex-wrap justify-between gap-2">
       <h3 className="text-base font-bold text-white">{item.title}</h3>
-      <span className="text-xs text-teal-300">{item.isRequired ? 'Required' : 'Optional'} · {item.maxMarks} marks</span>
+      <span className="text-xs text-teal-300">{item.isRequired ? ui('Required') : ui('Optional')} · {item.maxMarks} {ui("marks")}</span>
     </div>
     <p className="text-xs text-slate-400">
-      {item.availability === 'available' ? 'Open' : item.availability === 'closed' ? 'Closed' :
-        'Opens ' + (item.publicationAt ? new Date(item.publicationAt).toLocaleString() : 'later')}
-      {item.deadlineAt && ' · Deadline ' + new Date(item.deadlineAt).toLocaleString()}
+      {item.availability === 'available' ? ui('Open') : item.availability === 'closed' ? ui('Closed') :
+        ui('Opens ') + (item.publicationAt ? new Date(item.publicationAt).toLocaleString() : 'later')}
+      {item.deadlineAt && ' · ' + ui('Deadline ') + new Date(item.deadlineAt).toLocaleString()}
     </p>
     {item.instructions && <p className="whitespace-pre-wrap">{item.instructions}</p>}
   </>;
 }
 
 function AssignmentCard({ item, base, refresh }: Controls & { item: Assignment }) {
+  const ui = useStudentText();
   const [format, setFormat] = useState(item.formats[0]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -43,13 +46,13 @@ function AssignmentCard({ item, base, refresh }: Controls & { item: Assignment }
     {item.content && <p className="whitespace-pre-wrap">{new DOMParser().parseFromString(item.content, 'text/html').body.innerText}</p>}
     {item.attachment && item.availability === 'available' &&
       <a className="block text-teal-300 underline" href={(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '') + url + '/attachment'}>
-        Download {item.attachment}
+        {ui("Download")} {item.attachment}
       </a>}
     {work && <div role="status" className="rounded-xl bg-slate-950 p-4 space-y-2 break-words">
-      <p className="text-teal-300">Submitted {new Date(work.submittedAt).toLocaleString()} · {work.status.replace('_', ' ')}</p>
+      <p className="text-teal-300">{ui("Submitted")} {new Date(work.submittedAt).toLocaleString()} · {ui(work.status.replace('_', ' '))}</p>
       <p>{work.fileName || work.text}</p>
-      {work.marks != null && <p className="font-semibold text-white">Marks: {work.marks} / {item.maxMarks}</p>}
-      {work.feedback && <p>Feedback: {work.feedback}</p>}
+      {work.marks != null && <p className="font-semibold text-white">{ui("Marks:")} {work.marks} / {item.maxMarks}</p>}
+      {work.feedback && <p>{ui("Feedback:")} {work.feedback}</p>}
     </div>}
     {!closed && item.availability === 'available' && <form className="space-y-3" onSubmit={async event => {
       event.preventDefault();
@@ -65,21 +68,22 @@ function AssignmentCard({ item, base, refresh }: Controls & { item: Assignment }
       } catch (e) { setError(message(e)); }
       finally { setBusy(false); }
     }}>
-      <label className="block">Submission format
+      <label className="block">{ui("Submission format")}
         <select className={field} name="submissionType" value={format} onChange={e => setFormat(e.target.value)}>
-          {item.formats.map(f => <option key={f} value={f}>{f.replace('_', ' ').toUpperCase()}</option>)}
+          {item.formats.map(f => <option key={f} value={f}>{ui(f.replace('_', ' ').toUpperCase())}</option>)}
         </select>
       </label>
       {format === 'text'
-        ? <textarea aria-label="Your response" className={field} name="textContent" required rows={4} placeholder="Write your response" />
-        : <input aria-label="Your file" className={field} key={format} required name="file" type="file" accept={accept[format]} />}
-      <button className={button} disabled={busy}>{busy ? 'Submitting...' : work ? 'Replace submission' : 'Submit assignment'}</button>
-      {error && <p role="alert" className="text-rose-300">{error}</p>}
+        ? <textarea aria-label={ui("Your response")} className={field} name="textContent" required rows={4} placeholder={ui("Write your response")} />
+        : <input aria-label={ui("Your file")} className={field} key={format} required name="file" type="file" accept={accept[format]} />}
+      <button className={button} disabled={busy}>{busy ? ui('Submitting...') : work ? ui('Replace submission') : ui('Submit assignment')}</button>
+      {error && <p role="alert" className="text-rose-300">{ui(error)}</p>}
     </form>}
   </section>;
 }
 
 function QuizCard({ item, base, refresh }: Controls & { item: Quiz }) {
+  const ui = useStudentText();
   const [attempt, setAttempt] = useState<Attempt>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -107,7 +111,7 @@ function QuizCard({ item, base, refresh }: Controls & { item: Quiz }) {
   }
   return <section className={panel}>
     <Heading item={item} />
-    <p>{item.count} questions · {item.minutes} min · Pass at {item.passingPercentage}% · {item.maxAttempts || 'Unlimited'} attempts</p>
+    <p>{item.count} {ui('questions')} · {item.minutes} {ui('min')} · {ui('Pass at')} {item.passingPercentage}% · {item.maxAttempts || ui('Unlimited')} {ui("attempts")}</p>
     {attempt ? seconds > 0 ? <form className="space-y-5" onSubmit={async event => {
       event.preventDefault();
       const answers = Object.fromEntries(new FormData(event.currentTarget));
@@ -121,22 +125,22 @@ function QuizCard({ item, base, refresh }: Controls & { item: Quiz }) {
       } catch (e) { setError(message(e)); }
       finally { setBusy(false); }
     }}>
-      <p className="font-mono text-amber-300">Time left {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</p>
+      <p className="font-mono text-amber-300">{ui("Time left")} {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</p>
       {attempt.questions.map((q, i) => <fieldset key={q.questionId} className="space-y-2">
         <legend className="font-semibold text-white">{i + 1}. {q.questionText}</legend>
         {q.options.map(o => <label key={o.key} className="block p-3 bg-slate-950 rounded-xl cursor-pointer">
           <input required type="radio" name={q.questionId} value={o.key} className="mr-3"/>{o.text}
         </label>)}
       </fieldset>)}
-      <button disabled={busy} className={button}>Submit quiz</button>
-    </form> : <button className={button} onClick={() => { setAttempt(undefined); refresh(); }}>Time expired · Show attempts</button>
-      : item.availability === 'available' && (limited ? <p>Attempt limit reached.</p> :
-        <button disabled={busy} className={button} onClick={start}>{active ? 'Resume quiz' : 'Start quiz'}</button>)}
-    {error && <p role="alert" className="text-rose-300">{error}</p>}
+      <button disabled={busy} className={button}>{ui("Submit quiz")}</button>
+    </form> : <button className={button} onClick={() => { setAttempt(undefined); refresh(); }}>{ui("Time expired · Show attempts")}</button>
+      : item.availability === 'available' && (limited ? <p>{ui("Attempt limit reached.")}</p> :
+        <button disabled={busy} className={button} onClick={start}>{active ? ui('Resume quiz') : ui('Start quiz')}</button>)}
+    {error && <p role="alert" className="text-rose-300">{ui(error)}</p>}
     <div role="status" className="space-y-2">
-      {item.attempts.map(a => <p key={a.number}>Attempt {a.number} · {a.status === 'submitted'
+      {item.attempts.map(a => <p key={a.number}>{ui("Attempt")} {a.number} · {a.status === 'submitted'
         ? (a.passed ? 'Passed' : 'Failed') + ' · ' + a.score + '/' + a.maxScore + ' (' + a.percentage + '%)'
-        : a.status.replace('_',' ')}</p>)}
+        : ui(a.status.replace('_',' '))}</p>)}
     </div>
   </section>;
 }
@@ -144,11 +148,12 @@ function QuizCard({ item, base, refresh }: Controls & { item: Quiz }) {
 export function ModuleAssessments({ type, data, error, base, refresh }: Controls & {
   type: 'quiz' | 'assignment'; data?: Activities; error?: string;
 }) {
-  if (error) return <div role="alert" className={panel}>{error} <button onClick={refresh}>Retry</button></div>;
-  if (!data) return <p role="status" className={panel}>Loading activities...</p>;
+  const ui = useStudentText();
+  if (error) return <div role="alert" className={panel}>{ui(error)} <button onClick={refresh}>{ui("Retry")}</button></div>;
+  if (!data) return <p role="status" className={panel}>{ui("Loading activities...")}</p>;
   const cards = type === 'assignment'
     ? data.assignments.map(item => <AssignmentCard key={item.id} item={item} base={base} refresh={refresh}/>)
     : data.quizzes.map(item => <QuizCard key={item.id} item={item} base={base} refresh={refresh}/>);
   return cards.length ? <div className="space-y-4">{cards}</div> :
-    <p className={panel}>No {type === 'quiz' ? 'quizzes' : 'assignments'} published for this module.</p>;
+    <p className={panel}>{type === 'quiz' ? ui('No quizzes published for this module.') : ui('No assignments published for this module.')}</p>;
 }

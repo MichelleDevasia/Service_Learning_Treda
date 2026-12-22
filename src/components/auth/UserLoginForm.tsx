@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { Mail, ShieldAlert, ArrowRight, UserPlus } from 'lucide-react';
+import { Mail, ShieldAlert, ArrowRight } from 'lucide-react';
 import { Input } from '../common/Input';
 import { PasswordField } from './PasswordField';
 import { Captcha } from './Captcha';
@@ -78,9 +78,9 @@ export const UserLoginForm: React.FC = () => {
 
       {/* Username or Email */}
       <Input
-        label="Username or Email Address"
+        label="Username or email"
         type="text"
-        placeholder="e.g. learner@treda.org"
+        placeholder="Enter your username or email"
         value={usernameOrEmail}
         onChange={(e) => {
           setUsernameOrEmail(e.target.value);
@@ -107,7 +107,7 @@ export const UserLoginForm: React.FC = () => {
       />
 
       {/* Mandatory CAPTCHA */}
-      <Captcha
+      <Captcha compact
         onVerify={(token) => {
           setCaptchaToken(token);
           if (fieldErrors.captcha) setFieldErrors((prev) => ({ ...prev, captcha: '' }));
@@ -145,36 +145,12 @@ export const UserLoginForm: React.FC = () => {
         rightIcon={<ArrowRight className="w-4 h-4" />}
         className="w-full mt-2 font-semibold tracking-wide"
       >
-        Sign In to Portal
+        Sign in
       </Button>
 
-      {/* Google Sign In Divider */}
-      <div className="relative my-4 flex items-center justify-center">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-slate-800" />
-        </div>
-        <span className="relative px-3 bg-slate-900 text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
-          or continue with
-        </span>
-      </div>
-
-      {/* Google OAuth Button */}
+      <div className="login-divider">or</div>
       <GoogleSignIn disabled={isLoading} />
-
-      {/* Registration Link */}
-      <div className="pt-3 text-center border-t border-slate-800/80">
-        <p className="text-xs text-slate-400">
-          Don't have an account?{' '}
-          <Link
-            to="/register"
-            className="text-emerald-400 hover:text-emerald-300 font-semibold inline-flex items-center gap-1 transition-colors ml-1"
-          >
-            <span>Create an account</span>
-            <UserPlus className="w-3.5 h-3.5" />
-          </Link>
-        </p>
-      </div>
-
+      <p className="login-register">New to TREDA? <Link to="/register">Create an account</Link></p>
       {/* Evaluation credential hint (local development mock mode only) */}
       {import.meta.env.DEV && authService.isMockModeAllowed() && (
         <div className="pt-1 text-center">

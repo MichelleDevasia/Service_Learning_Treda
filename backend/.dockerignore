@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!serve.py
+!requirements.txt
+!alembic.ini
+!alembic/
+!alembic/**/*.py
+!alembic/script.py.mako
+!app/
+!app/**/*.py
+!app/templates/email/*.html
+!app/templates/email/*.jpg
+!app/templates/email/*.png
+!fonts/
+!fonts/**/*.ttf
+!fonts/**/*.txt

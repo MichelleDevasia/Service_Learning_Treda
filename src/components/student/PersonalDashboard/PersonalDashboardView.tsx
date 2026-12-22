@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import { attendanceCounts, localDateField } from '../../../types/classSession';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -65,6 +66,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
   onOpenClassPortal,
   onOpenSubject,
 }) => {
+  const ui = useStudentText();
   const { profile, subjects, activeSemester, currentSemesterNumber, calendarEvents, calendarEntries, calendarError, classSessions,
     classSessionsLoading, classSessionsError } = useStudentPortal();
   const attendance = attendanceCounts(classSessions);
@@ -261,12 +263,12 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
         <div>
           <div className="flex items-center gap-2 flex-wrap mb-1">
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-              Personal Academic Home
+              {ui("Personal Academic Home")}
             </span>
             <span className="text-xs text-slate-400">{formattedToday}</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-            Welcome back, {profile.name}
+            {ui("Welcome back,")} {profile.name}
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1">
             {[profile.programmeCode || profile.programme, profile.currentSemester, profile.academicYear].filter(Boolean).join(' / ')}
@@ -278,22 +280,22 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
           onClick={onOpenClassPortal}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer self-start md:self-auto"
         >
-          <span>Go to Class Portal</span>
+          <span>{ui("Go to Class Portal")}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
 
       {useBackend && <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">
-        <h2 className="font-bold text-white">Semester dates and notices</h2>
+        <h2 className="font-bold text-white">{ui("Semester dates and notices")}</h2>
         <p className="text-sm text-slate-400">
           {semesterStart && ('Starts ' + semesterStart + ' ')}{semesterEnd && ('Ends ' + semesterEnd)}
-          {!semesterStart && !semesterEnd && !calendarError && 'Semester dates have not been published yet.'}
+          {!semesterStart && !semesterEnd && !calendarError && ui('Semester dates have not been published yet.')}
         </p>
-        {calendarError && <p role="alert" className="text-sm text-rose-300">{calendarError}</p>}
-        {!calendarError && academicHighlights.length === 0 && <p className="text-sm text-slate-400">No announcements or upcoming examinations.</p>}
+        {calendarError && <p role="alert" className="text-sm text-rose-300">{ui(calendarError)}</p>}
+        {!calendarError && academicHighlights.length === 0 && <p className="text-sm text-slate-400">{ui("No announcements or upcoming examinations.")}</p>}
         {academicHighlights.map(event => <article key={event.id} className="rounded-lg bg-slate-950 p-3">
           <h3 className="font-semibold text-white">{event.title}</h3>
-          <p className="text-xs text-slate-400">{event.category === 'exam' ? 'Examination' : 'Announcement'} / {event.date} / {event.time}</p>
+          <p className="text-xs text-slate-400">{event.category === 'exam' ? ui('Examination') : ui('Announcement')} / {event.date} / {event.time}</p>
           {event.description && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-300">{event.description}</p>}
         </article>)}
       </section>}
@@ -304,11 +306,11 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
           <div>
             <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
               <Clock className="w-5 h-5 text-emerald-400" />
-              <span>Class Timetable</span>
+              <span>{ui("Class Timetable")}</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Today is <strong className="text-emerald-300">{todayDayName}</strong> ·
-              Semester {useBackend ? currentSemesterNumber || "" : activeSemester} schedule
+              {ui("Today is")} <strong className="text-emerald-300">{ui(todayDayName)}</strong> ·
+              {ui('Semester')} {useBackend ? currentSemesterNumber || "" : activeSemester} {ui("schedule")}
             </p>
           </div>
 
@@ -324,27 +326,26 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {mode === 'today' ? 'Today' : useBackend ? 'Next 7 days' : 'Weekly View'}
+                {mode === 'today' ? ui('Today') : useBackend ? ui('Next 7 days') : ui('Weekly View')}
               </button>
             ))}
           </div>
         </div>
 
         {useBackend && <p className="text-sm text-slate-300">
-          Attendance this semester {classSessionsLoading ? 'loading...' : classSessionsError ? 'unavailable' :
-            attendance.percentage === null ? 'has no counted marks yet' : attendance.percentage + '%'}
+          {ui("Attendance this semester")} {classSessionsLoading ? ui('loading...') : classSessionsError ? ui('unavailable') :
+            attendance.percentage === null ? ui('has no counted marks yet') : attendance.percentage + '%'}
         </p>}
-        {classSessionsError ? <p role="alert" className="text-sm text-rose-300">{classSessionsError}</p> :
-          classSessionsLoading ? <p role="status" className="text-sm text-slate-400">Loading your timetable...</p> :
+        {classSessionsError ? <p role="alert" className="text-sm text-rose-300">{ui(classSessionsError)}</p> :
+          classSessionsLoading ? <p role="status" className="text-sm text-slate-400">{ui("Loading your timetable...")}</p> :
           visibleTimetable.length === 0 ? (
           <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800/80 text-center space-y-2">
             <CalendarIcon className="w-7 h-7 text-slate-600 mx-auto" />
             <div className="text-xs font-semibold text-slate-300">
-              {useBackend ? "No classes are scheduled for this period." : "No class timetable has been configured yet for Semester " + activeSemester + "."}
+              {useBackend ? ui("No classes are scheduled for this period.") : "No class timetable has been configured yet for Semester " + activeSemester + "."}
             </div>
             <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-              Once your department publishes the weekly class timetable, your session
-              timings, faculty, and classrooms will appear here automatically.
+              {ui("Once your department publishes the weekly class timetable, your session timings, faculty, and classrooms will appear here automatically.")}
             </p>
           </div>
         ) : (
@@ -407,7 +408,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
           <AcademicCalendarView
             hideTodoSidebar
             extraEvents={assignmentCalendarEvents}
-            title="Academic Calendar"
+            title={ui("Academic Calendar")}
           />
         </div>
 
@@ -417,10 +418,10 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
             <div>
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Palmtree className="w-4 h-4 text-purple-400" />
-                <span>Holidays</span>
+                <span>{ui("Holidays")}</span>
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Official academic &amp; institutional holidays
+                {ui("Official academic & institutional holidays")}
               </p>
             </div>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30">
@@ -430,7 +431,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
 
           {holidays.length === 0 ? (
             <div className="p-6 rounded-xl bg-slate-950 border border-slate-800/80 text-center text-xs text-slate-500">
-              No upcoming institutional holidays recorded.
+              {ui("No upcoming institutional holidays recorded.")}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -465,11 +466,11 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
             <div>
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <FileText className="w-4 h-4 text-amber-400" />
-                <span>Upcoming Assignment Deadlines</span>
+                <span>{ui("Upcoming Assignment Deadlines")}</span>
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
                 {useBackend
-                  ? 'Live deadlines from your enrolled subjects (nearest first)'
+                  ? ui('Live deadlines from your enrolled subjects (nearest first)')
                   : 'Demo assignment deadlines (nearest first)'}
               </p>
             </div>
@@ -489,11 +490,11 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
 
           {loadingDeadlines ? (
             <div className="p-6 text-center text-xs text-slate-400">
-              Loading assignment deadlines...
+              {ui("Loading assignment deadlines...")}
             </div>
           ) : deadlines.length === 0 ? (
             <div className="p-6 rounded-xl bg-slate-950 border border-slate-800/80 text-center text-xs text-slate-500">
-              No upcoming assignment deadlines for your enrolled subjects.
+              {ui("No upcoming assignment deadlines for your enrolled subjects.")}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -521,7 +522,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
                                 : 'bg-amber-500/15 text-amber-300'
                           }`}
                         >
-                          {item.statusLabel}
+                          {ui(item.statusLabel)}
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400">{item.subjectLabel}</div>
@@ -543,7 +544,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
                               : 'text-amber-300'
                         }
                       >
-                        {item.isSubmitted ? 'Completed' : rem.text}
+                        {item.isSubmitted ? ui('Completed') : rem.text}
                       </div>
                     </div>
                   </div>
@@ -566,7 +567,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
-                  Institutional Holiday
+                  {ui("Institutional Holiday")}
                 </span>
                 <h4 className="text-base font-bold text-white mt-0.5">
                   {selectedHoliday.title}

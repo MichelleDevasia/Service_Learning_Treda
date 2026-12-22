@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import React, { useEffect, useState } from 'react';
 import {
   FileCheck2,
@@ -52,6 +53,7 @@ interface ExamPortalProps {
 const formatExamDate = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnly = false }) => {
+  const ui = useStudentText();
   const useBackend = authService.isBackendConfigured();
   const { calendarEntries, calendarError, calendarLoading } = useStudentPortal();
   const [activeTab, setActiveTab] = useState<'exams' | 'results'>(resultsOnly ? 'results' : 'exams');
@@ -115,10 +117,10 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
             </span>
             <div>
               <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                {resultsOnly ? 'Academic Achievement & Results' : 'Academic Examination & Assessment Portal'}
+                {resultsOnly ? ui('Academic Achievement & Results') : ui('Academic Examination & Assessment Portal')}
               </h1>
               <p className="text-xs text-slate-400">
-                {useBackend ? 'Academic exam schedules and published semester results.' : 'Official programme examinations, hall tickets, and semester scorecards.'}
+                {useBackend ? ui('Academic exam schedules and published semester results.') : ui('Official programme examinations, hall tickets, and semester scorecards.')}
               </p>
             </div>
           </div>
@@ -140,7 +142,7 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              {tab.label}
+              {ui(tab.label)}
             </button>
           ))}
         </div>
@@ -150,21 +152,21 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
       {examError && <p role="alert" className="text-rose-300">{examError}</p>}
       {useBackend && activeTab === 'results' && backendResults.length > 0 && (
         <button className="rounded-lg bg-emerald-700 px-4 py-2 text-sm text-white" disabled={busy}
-          onClick={() => void examAction()}>Download transcript and semester totals</button>
+          onClick={() => void examAction()}>{ui("Download transcript and semester totals")}</button>
       )}
       {/* SECTION A: EXAMINATIONS */}
       {activeTab === 'exams' && !useBackend && (
         <div className="space-y-4">
           <div className="flex items-center justify-between pb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Scheduled University Examinations
+              {ui("Scheduled University Examinations")}
             </span>
             <button
               onClick={() => setViewingHallTicket(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-emerald-500 text-emerald-400 text-xs font-semibold cursor-pointer transition-colors"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>View Examination Hall Ticket</span>
+              <span>{ui("View Examination Hall Ticket")}</span>
             </button>
           </div>
 
@@ -191,18 +193,18 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
                         : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                     }`}
                   >
-                    {exam.status}
+                    {ui(exam.status)}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-300">
                   <div className="flex items-center gap-2">
                     <Calendar className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>Date: <strong className="text-white">{exam.date}</strong></span>
+                    <span>{ui("Date:")} <strong className="text-white">{exam.date}</strong></span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Clock className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span>Timing: <strong className="text-white">{exam.time}</strong></span>
+                    <span>{ui("Timing:")} <strong className="text-white">{exam.time}</strong></span>
                   </div>
                   <div className="flex items-center gap-2">
                     <MapPin className="w-4 h-4 text-blue-400 shrink-0" />
@@ -212,7 +214,7 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
 
                 <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                    Candidate Instructions & Regulatory Guidelines:
+                    {ui("Candidate Instructions & Regulatory Guidelines:")}
                   </span>
                   <ul className="space-y-1 text-xs text-slate-300">
                     {exam.instructions.map((inst, i) => (
@@ -230,10 +232,10 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
       )}
 
       {activeTab === 'exams' && useBackend && (
-        <section aria-label="Academic examination schedule" className="space-y-3">
-          {calendarError && <p role="alert" className="text-rose-300">{calendarError}</p>}
-          {calendarLoading && <p role="status" className="text-slate-400">Loading examinations...</p>}
-          {!calendarLoading && !calendarError && !liveExams.length && <p className="text-slate-400">No scheduled examinations for your current semester.</p>}
+        <section aria-label={ui("Academic examination schedule")} className="space-y-3">
+          {calendarError && <p role="alert" className="text-rose-300">{ui(calendarError)}</p>}
+          {calendarLoading && <p role="status" className="text-slate-400">{ui("Loading examinations...")}</p>}
+          {!calendarLoading && !calendarError && !liveExams.length && <p className="text-slate-400">{ui("No scheduled examinations for your current semester.")}</p>}
           {liveExams.map((exam) => {
             const registration = registrations[exam.id];
             const isQuiz = Boolean(exam.quizId);
@@ -243,27 +245,27 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
             const upcoming = start && Date.parse(start) > Date.now();
             return (
               <article key={exam.id} className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900 p-5">
-                <p className="text-xs text-emerald-300">{isQuiz ? 'Online academic quiz' : 'Scheduled examination'}{exam.subjectCode && ' / ' + exam.subjectCode}</p>
+                <p className="text-xs text-emerald-300">{isQuiz ? ui('Online academic quiz') : ui('Scheduled examination')}{exam.subjectCode && ' / ' + exam.subjectCode}</p>
                 <h2 className="font-semibold text-white">{exam.title}</h2>
                 {exam.details && <p className="text-sm text-slate-300">{exam.details}</p>}
-                {start && <p className="text-sm text-slate-300">Starts {formatExamDate(start)}</p>}
-                {end && <p className="text-sm text-slate-300">Ends {formatExamDate(end)}</p>}
-                {exam.location && <p className="text-sm text-slate-300">Location: {exam.location}</p>}
+                {start && <p className="text-sm text-slate-300">{ui("Starts")} {formatExamDate(start)}</p>}
+                {end && <p className="text-sm text-slate-300">{ui("Ends")} {formatExamDate(end)}</p>}
+                {exam.location && <p className="text-sm text-slate-300">{ui("Location:")} {exam.location}</p>}
                 {registration && <div className="space-y-2 text-sm">
-                  <p>{registration.subject} / {registration.rules.maxMarks} marks / Pass {registration.rules.passPercent}%
+                  <p>{registration.subject} / {registration.rules.maxMarks} {ui("marks / Pass")} {registration.rules.passPercent}%
                     {registration.rules.supplementaryFor && ' / Supplementary'}</p>
-                  {!registration.eligible ? <p>Only students with a released failing result in the original exam can register.</p>
-                    : registration.status ? <p>Registration {registration.status}</p>
+                  {!registration.eligible ? <p>{ui("Only students with a released failing result in the original exam can register.")}</p>
+                    : registration.status ? <p>{ui("Registration")} {ui(registration.status)}</p>
                     : upcoming ? <button disabled={busy} className="rounded-lg bg-emerald-700 px-3 py-2 text-white"
-                      onClick={() => void examAction(exam.id, true)}>Register for exam</button> : <p>Registration closed</p>}
+                      onClick={() => void examAction(exam.id, true)}>{ui("Register for exam")}</button> : <p>{ui("Registration closed")}</p>}
                   {registration.eligible && registration.status === 'approved' && !closed &&
                     <button disabled={busy} className="rounded-lg bg-emerald-700 px-3 py-2 text-white"
-                      onClick={() => void examAction(exam.id)}>Download hall ticket</button>}
+                      onClick={() => void examAction(exam.id)}>{ui("Download hall ticket")}</button>}
                 </div>}
                 {openQuiz && exam.subjectId && exam.quizId && (
                   <button type="button" className="rounded-lg bg-slate-800 px-3 py-2 text-sm text-emerald-300"
                     onClick={() => openQuiz(exam.subjectId!, exam.quizId!)}>
-                    {closed ? 'View quiz and attempts' : upcoming ? 'View upcoming quiz' : 'Open quiz'}
+                    {closed ? ui('View quiz and attempts') : upcoming ? ui('View upcoming quiz') : ui('Open quiz')}
                   </button>
                 )}
               </article>
@@ -276,28 +278,28 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
       {activeTab === 'results' && (
         <div className="space-y-4">
           <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-800/50 text-xs text-emerald-200">
-            Official semester grade sheet released under authority of the Controller of Examinations, TREDA / MLCU.
+            {ui("Official semester grade sheet released under authority of the Controller of Examinations, TREDA / MLCU.")}
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 shadow">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-950/80 text-[11px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="px-4 py-3.5">Subject</th>
-                  <th className="px-4 py-3.5">Term</th>
-                  <th className="px-4 py-3.5">Marks Obtained</th>
-                  <th className="px-4 py-3.5">Percentage</th>
-                  <th className="px-4 py-3.5">Grade</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-4 py-3.5 text-right">Action</th>
+                  <th className="px-4 py-3.5">{ui("Subject")}</th>
+                  <th className="px-4 py-3.5">{ui("Term")}</th>
+                  <th className="px-4 py-3.5">{ui("Marks Obtained")}</th>
+                  <th className="px-4 py-3.5">{ui("Percentage")}</th>
+                  <th className="px-4 py-3.5">{ui("Grade")}</th>
+                  <th className="px-4 py-3.5">{ui("Status")}</th>
+                  <th className="px-4 py-3.5 text-right">{ui("Action")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 text-slate-300">
                 {useBackend && backendResults.length === 0 && (
                   <tr><td colSpan={7} role="status" className="px-4 py-6 text-center">
-                    {resultState === 'loading' ? 'Loading results...' : resultState === 'error'
-                      ? 'Results could not be loaded. Refresh to try again.'
-                      : 'No examination results have been published for you yet.'}
+                    {resultState === 'loading' ? ui('Loading results...') : resultState === 'error'
+                      ? ui('Results could not be loaded. Refresh to try again.')
+                      : ui('No examination results have been published for you yet.')}
                   </td></tr>
                 )}
                 {useBackend
@@ -334,7 +336,7 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>{res.teacherRemark ? 'View & Remarks' : 'Detailed View'}</span>
+                            <span>{res.teacherRemark ? ui('View & Remarks') : ui('Detailed View')}</span>
                           </button>
                         </td>
                       </tr>
@@ -371,7 +373,7 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
                               : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
                           }`}
                         >
-                          {res.status}
+                          {ui(res.status)}
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-right whitespace-nowrap">
@@ -380,7 +382,7 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Detailed View</span>
+                          <span>{ui("Detailed View")}</span>
                         </button>
                       </td>
                     </tr>
@@ -404,29 +406,29 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
             </button>
             <div>
               <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 inline-block mb-1">
-                Official Examination Result
+                {ui("Official Examination Result")}
               </span>
               <h3 className="text-base font-bold text-white">
                 {viewingBackendResult.subjectCode}: {viewingBackendResult.subjectName}
               </h3>
               <span className="text-xs text-slate-400 block">
-                {viewingBackendResult.examName} • Evaluated {viewingBackendResult.evaluatedDate}
+                {viewingBackendResult.examName} {ui("• Evaluated")} {viewingBackendResult.evaluatedDate}
               </span>
             </div>
 
             <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-3 gap-2 text-center text-xs">
               <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-bold">Marks</span>
+                <span className="text-slate-500 block text-[10px] uppercase font-bold">{ui("Marks")}</span>
                 <strong className="text-white text-sm">
                   {viewingBackendResult.marksObtained} / {viewingBackendResult.maxMarks}
                 </strong>
               </div>
               <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-bold">Percentage</span>
+                <span className="text-slate-500 block text-[10px] uppercase font-bold">{ui("Percentage")}</span>
                 <strong className="text-emerald-400 text-sm">{viewingBackendResult.percentage}%</strong>
               </div>
               <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-bold">Grade</span>
+                <span className="text-slate-500 block text-[10px] uppercase font-bold">{ui("Grade")}</span>
                 <strong className="text-white text-sm">{viewingBackendResult.grade}</strong>
               </div>
             </div>
@@ -436,28 +438,28 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
                 <div className="p-4 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-emerald-300 uppercase tracking-wider text-[10px]">
-                      Teacher Remarks ({viewingBackendResult.teacherRemark.authorName || 'Faculty'})
+                      {ui("Teacher Remarks")} ({viewingBackendResult.teacherRemark.authorName || ui('Faculty')})
                     </span>
-                    <span className="text-[10px] text-emerald-400 font-semibold">Published</span>
+                    <span className="text-[10px] text-emerald-400 font-semibold">{ui("Published")}</span>
                   </div>
                   <p className="text-slate-200 leading-relaxed">
                     {viewingBackendResult.teacherRemark.remarkText}
                   </p>
                   {viewingBackendResult.teacherRemark.positiveFeedback && (
                     <div className="text-emerald-300/90">
-                      <strong>Positive Feedback:</strong>{' '}
+                      <strong>{ui("Positive Feedback:")}</strong>{' '}
                       {viewingBackendResult.teacherRemark.positiveFeedback}
                     </div>
                   )}
                   {viewingBackendResult.teacherRemark.areasForImprovement && (
                     <div className="text-amber-300/90">
-                      <strong>Areas for Improvement:</strong>{' '}
+                      <strong>{ui("Areas for Improvement:")}</strong>{' '}
                       {viewingBackendResult.teacherRemark.areasForImprovement}
                     </div>
                   )}
                   {viewingBackendResult.teacherRemark.generalComments && (
                     <div className="text-slate-300">
-                      <strong>Comments:</strong>{' '}
+                      <strong>{ui("Comments:")}</strong>{' '}
                       {viewingBackendResult.teacherRemark.generalComments}
                     </div>
                   )}
@@ -469,7 +471,7 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
                 onClick={() => setViewingBackendResult(null)}
                 className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold cursor-pointer hover:bg-slate-700"
               >
-                Close
+                {ui("Close")}
               </button>
             </div>
           </div>
@@ -488,35 +490,35 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
             </button>
 
             <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 inline-block mb-1">
-              Official University Transcript Entry
+              {ui("Official University Transcript Entry")}
             </span>
             <h3 className="text-base font-bold text-white mb-1">
               {viewingResult.subjectCode}: {viewingResult.subjectName}
             </h3>
             <span className="text-xs text-slate-400 block mb-4">
-              {viewingResult.examName} • Evaluated {viewingResult.date}
+              {viewingResult.examName} {ui("• Evaluated")} {viewingResult.date}
             </span>
 
             <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-3 gap-2 text-center text-xs mb-4">
               <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-bold">Marks</span>
+                <span className="text-slate-500 block text-[10px] uppercase font-bold">{ui("Marks")}</span>
                 <strong className="text-white text-sm">{viewingResult.marksObtained} / {viewingResult.maxMarks}</strong>
               </div>
               <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-bold">Percentage</span>
+                <span className="text-slate-500 block text-[10px] uppercase font-bold">{ui("Percentage")}</span>
                 <strong className="text-emerald-400 text-sm">
                   {Math.round((viewingResult.marksObtained / viewingResult.maxMarks) * 100)}%
                 </strong>
               </div>
               <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-bold">Grade</span>
+                <span className="text-slate-500 block text-[10px] uppercase font-bold">{ui("Grade")}</span>
                 <strong className="text-white text-sm">{viewingResult.grade.split(' ')[0]}</strong>
               </div>
             </div>
 
             <div className="text-xs text-slate-300 space-y-1 mb-4">
               <span className="font-bold text-slate-400 text-[10px] uppercase tracking-wider block">
-                Evaluator Observations:
+                {ui("Evaluator Observations:")}
               </span>
               <p className="leading-relaxed bg-slate-950/70 p-3 rounded-xl border border-slate-850">
                 {viewingResult.remarks}
@@ -528,7 +530,7 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
                 onClick={() => setViewingResult(null)}
                 className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold cursor-pointer hover:bg-slate-700"
               >
-                Close Transcript
+                {ui("Close Transcript")}
               </button>
             </div>
           </div>
@@ -557,25 +559,25 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
 
             <div className="py-4 space-y-2 text-xs text-slate-300">
               <div className="flex justify-between">
-                <span className="text-slate-400">Candidate Name:</span>
+                <span className="text-slate-400">{ui("Candidate Name:")}</span>
                 <strong className="text-white">Priya Sharma</strong>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Assigned Student ID:</span>
+                <span className="text-slate-400">{ui("Assigned Student ID:")}</span>
                 <strong className="font-mono text-emerald-400">MSW-2026-042</strong>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Programme:</span>
+                <span className="text-slate-400">{ui("Programme:")}</span>
                 <span className="text-white">Master of Social Work (MSW)</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Examination Centre:</span>
+                <span className="text-slate-400">{ui("Examination Centre:")}</span>
                 <span className="text-white">TREDA Main Campus Hall 2, Desk #42</span>
               </div>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 text-center">
-              Candidate must produce physical photo ID along with this hall ticket at the examination desk.
+              {ui("Candidate must produce physical photo ID along with this hall ticket at the examination desk.")}
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -583,13 +585,13 @@ export const ExamPortalView: React.FC<ExamPortalProps> = ({ openQuiz, resultsOnl
                 onClick={() => alert('Printing Official Examination Admission Ticket...')}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
               >
-                Print Ticket
+                {ui("Print Ticket")}
               </button>
               <button
                 onClick={() => setViewingHallTicket(false)}
                 className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold cursor-pointer"
               >
-                Close
+                {ui("Close")}
               </button>
             </div>
           </div>

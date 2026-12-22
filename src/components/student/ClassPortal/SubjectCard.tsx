@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import React from 'react';
 import { BookOpen, Video, FileText, FolderGit2, ArrowRight, UserCheck } from 'lucide-react';
 import type { Subject } from '../../../types/student';
@@ -8,6 +9,7 @@ interface SubjectCardProps {
 }
 
 export const SubjectCard: React.FC<SubjectCardProps> = ({ subject, onOpenSubject }) => {
+  const ui = useStudentText();
   return (
     <div className="flex flex-col justify-between rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-600/60 shadow-lg hover:shadow-xl transition-all duration-200 overflow-hidden text-left group">
       {/* Top Banner (Google Classroom styled banner) */}
@@ -17,7 +19,7 @@ export const SubjectCard: React.FC<SubjectCardProps> = ({ subject, onOpenSubject
             {subject.code}
           </span>
           <span className="text-[10px] text-slate-400 font-medium">
-            Semester {subject.semester} • {subject.credits} Credits
+            {ui("Semester")} {subject.semester} • {subject.credits} {ui("Credits")}
           </span>
         </div>
 
@@ -41,15 +43,15 @@ export const SubjectCard: React.FC<SubjectCardProps> = ({ subject, onOpenSubject
         <div className="grid grid-cols-3 gap-2 py-2.5 px-3 rounded-xl bg-slate-950/70 border border-slate-800/70 text-[11px] text-slate-300 mb-4">
           <div className="flex items-center gap-1.5">
             <Video className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>{subject.videos.length} Videos</span>
+            <span>{subject.videos.length} {ui("Videos")}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>{subject.assignments.length} Tasks</span>
+            <span>{subject.assignments.length} {ui("Tasks")}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <FolderGit2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-            <span>{subject.resources.length} Docs</span>
+            <span>{subject.resources.length} {ui("Docs")}</span>
           </div>
         </div>
 
@@ -59,7 +61,7 @@ export const SubjectCard: React.FC<SubjectCardProps> = ({ subject, onOpenSubject
           className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white text-xs font-semibold transition-all duration-200 cursor-pointer shadow-sm group-hover:shadow"
         >
           <BookOpen className="w-3.5 h-3.5" />
-          <span>Open Class Folder</span>
+          <span>{ui("Open Class Folder")}</span>
           <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
         </button>
       </div>

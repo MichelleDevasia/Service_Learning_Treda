@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -84,6 +85,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
   submissionsOnly = false,
   highlightedQuizId,
 }) => {
+  const ui = useStudentText();
   const useBackend = authService.isBackendConfigured();
   const [downloadError, setDownloadError] = useState('');
   const currentUser = authService.getCurrentUser();
@@ -453,7 +455,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                 : 'DEMO MODE — Not saved to server'}
             </div>
             <div className="text-xs text-slate-300 mt-0.5">
-              Signed in as{' '}
+              {ui("Signed in as")}{' '}
               <span className="font-semibold text-white">
                 {useBackend
                   ? currentUser?.name || 'Enrolled Student'
@@ -480,12 +482,12 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
 
       {backendError && (
         <div className="p-3.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-xs text-rose-200">
-          {backendError}
+          {ui(backendError)}
         </div>
       )}
 
-      {downloadError && <p role="alert" className="text-rose-300">{downloadError}</p>}
-      {submissionsOnly && <h2 className="text-lg font-bold text-white">Submitted documents and responses</h2>}
+      {downloadError && <p role="alert" className="text-rose-300">{ui(downloadError)}</p>}
+      {submissionsOnly && <h2 className="text-lg font-bold text-white">{ui("Submitted documents and responses")}</h2>}
       {!submissionsOnly && (
       <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800 w-fit">
         <button
@@ -498,7 +500,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
           }`}
         >
           <FileText className="w-4 h-4" />
-          Assignments ({visibleAssignments.length})
+          {ui("Assignments")} ({visibleAssignments.length})
         </button>
         <button
           type="button"
@@ -513,7 +515,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
           }`}
         >
           <HelpCircle className="w-4 h-4" />
-          Quizzes ({visibleQuizzes.length})
+          {ui("Quizzes")} ({visibleQuizzes.length})
         </button>
       </div>
 
@@ -522,7 +524,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
       {innerTab === 'assignments' && (
         <div className="space-y-3">
           {submissionsOnly && !loading && !backendError && !demoState.submissions.length && (
-            <p className="text-sm text-slate-400">You have not submitted work for this subject yet.</p>
+            <p className="text-sm text-slate-400">{ui("You have not submitted work for this subject yet.")}</p>
           )}
           {visibleAssignments.map((asg) => {
             const sub = getStudentSubmissionFor(asg.id);
@@ -560,32 +562,32 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                               : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
                       }`}
                     >
-                      {statusLabel}
+                      {ui(statusLabel)}
                     </span>
                   </div>
                   <p className="text-xs text-slate-400">{asg.description}</p>
                   {submissionsOnly && sub && (
                     <div className="space-y-2 text-sm text-slate-300">
-                      <p>Submitted {formatDateTime(sub.submittedAt)} / {sub.referenceCode}</p>
-                      {sub.feedback && <p className="whitespace-pre-wrap">Feedback: {sub.feedback}</p>}
-                      {sub.textContent && <details><summary>View submitted response</summary><p className="whitespace-pre-wrap break-words">{sub.textContent}</p></details>}
+                      <p>{ui("Submitted")} {formatDateTime(sub.submittedAt)} / {sub.referenceCode}</p>
+                      {sub.feedback && <p className="whitespace-pre-wrap">{ui("Feedback:")} {sub.feedback}</p>}
+                      {sub.textContent && <details><summary>{ui("View submitted response")}</summary><p className="whitespace-pre-wrap break-words">{sub.textContent}</p></details>}
                       {sub.fileName && <button type="button" className="text-emerald-300 underline" onClick={() => {
                         setDownloadError('');
                         void downloadAuthenticatedFile('/api/v1/student/assessments/submissions/' + sub.id + '/download', sub.fileName!)
                           .catch((err: Error) => setDownloadError(err.message));
-                      }}>Download {sub.fileName}</button>}
+                      }}>{ui("Download")} {sub.fileName}</button>}
                     </div>
                   )}
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-1">
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5 text-amber-400" />
-                      Due: {formatDateTime(asg.deadlineAt)}
+                      {ui("Due:")} {formatDateTime(asg.deadlineAt)}
                     </span>
                     <span className="inline-flex items-center gap-1 text-amber-300">
                       <Clock className="w-3.5 h-3.5" />
                       {getDeadlineCountdown(asg.deadlineAt)}
                     </span>
-                    <span>Max Marks: {asg.maxMarks}</span>
+                    <span>{ui("Max Marks:")} {asg.maxMarks}</span>
                   </div>
                 </div>
 
@@ -594,7 +596,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   onClick={() => openAssignmentDetail(asg)}
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shrink-0 transition-colors"
                 >
-                  {sub ? 'View / Resubmit' : isUpcoming ? 'View Details' : 'Open & Submit'}
+                  {sub ? ui('View / Resubmit') : isUpcoming ? ui('View Details') : ui('Open & Submit')}
                 </button>
               </div>
             );
@@ -624,7 +626,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                             {quiz.subjectCode}
                           </span>
                           <span className="text-[11px] text-slate-400">
-                            {quiz.questions.length} MCQs • {quiz.timeLimitMinutes} Mins
+                            {quiz.questions.length} MCQs • {quiz.timeLimitMinutes} {ui("Mins")}
                           </span>
                         </div>
                         <h3 className="text-sm font-bold text-white leading-snug">
@@ -638,18 +640,18 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                       {previousAttempt ? (
                         <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
                           <div>
-                            <span className="text-slate-400 block text-[11px]">Previous Best Score:</span>
+                            <span className="text-slate-400 block text-[11px]">{ui("Previous Best Score:")}</span>
                             <strong className="text-emerald-400 font-bold">
                               {previousAttempt.score} / {previousAttempt.maxScore} ({previousAttempt.percentage}%)
                             </strong>
                           </div>
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300">
-                            {previousAttempt.passed ? 'PASSED' : 'NEEDS PRACTICE'}
+                            {previousAttempt.passed ? ui('PASSED') : 'NEEDS PRACTICE'}
                           </span>
                         </div>
                       ) : (
                         <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-400">
-                          Not yet attempted. Passing threshold: {quiz.passingPercentage}%.
+                          {ui("Not yet attempted. Passing threshold:")} {quiz.passingPercentage}%.
                         </div>
                       )}
 
@@ -670,7 +672,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
 
           {useBackend && !backendError && !visibleQuizzes.length && (
             <p role="status" className="text-sm text-slate-400">
-              {loading ? 'Loading quizzes...' : 'No published quizzes for this subject yet.'}
+              {loading ? ui('Loading quizzes...') : ui('No published quizzes for this subject yet.')}
             </p>
           )}
           {visibleQuizzes.map((quiz) => {
@@ -700,7 +702,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                             : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                       }`}
                     >
-                      {pending ? 'Awaiting question bank approval' : isUpcoming ? 'Upcoming' : isClosed ? 'Closed' : 'Available'}
+                      {pending ? ui('Awaiting question bank approval') : isUpcoming ? ui('Upcoming') : isClosed ? ui('Closed') : ui('Available')}
                     </span>
                     {attempt && (
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
@@ -710,11 +712,11 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   </div>
                   <p className="text-xs text-slate-400">{quiz.instructions}</p>
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-1">
-                    <span>{quiz.questionsToPresent} Questions</span>
-                    {quiz.maxAttempts && <span>Attempts used: {attempts.length}/{quiz.maxAttempts}</span>}
-                    <span>Max Marks: {quiz.maxMarks}</span>
-                    <span>Opens: {formatDateTime(quiz.publicationAt)}</span>
-                    <span>Closes: {formatDateTime(quiz.closingAt)}</span>
+                    <span>{quiz.questionsToPresent} {ui("Questions")}</span>
+                    {quiz.maxAttempts && <span>{ui("Attempts used:")} {attempts.length}/{quiz.maxAttempts}</span>}
+                    <span>{ui("Max Marks:")} {quiz.maxMarks}</span>
+                    <span>{ui("Opens:")} {formatDateTime(quiz.publicationAt)}</span>
+                    <span>{ui("Closes:")} {formatDateTime(quiz.closingAt)}</span>
                   </div>
                 </div>
 
@@ -724,7 +726,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   disabled={useBackend && (exhausted || quiz.availability !== 'available')}
                   className="disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0 transition-colors"
                 >
-                  {useBackend ? exhausted ? 'No attempts left' : resume ? 'Resume quiz' : 'Open quiz' : 'Quiz Details'}
+                  {useBackend ? exhausted ? ui('No attempts left') : resume ? ui('Resume quiz') : ui('Open quiz') : ui('Quiz Details')}
                 </button>
               </div>
             );
@@ -763,7 +765,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
           {useBackend && myQuizAttempts.length > 0 && (
             <div className="pt-3 space-y-2.5">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                My Quiz Attempt History
+                {ui("My Quiz Attempt History")}
               </div>
               {myQuizAttempts.map((att) => (
                 <div
@@ -772,13 +774,13 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                 >
                   <div>
                     <span className="font-bold text-white">{att.quizTitle}</span>{' '}
-                    <span className="text-slate-400">· Attempt #{att.attemptNumber}</span>
+                    <span className="text-slate-400">{ui("· Attempt #")}{att.attemptNumber}</span>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-emerald-300 font-bold">
                       {att.status === 'submitted'
                         ? `${att.score} / ${att.maxScore} (${att.percentage}%)`
-                        : 'In Progress'}
+                        : ui('In Progress')}
                     </span>
                     {att.submittedAt && (
                       <span className="text-slate-500">{formatDateTime(att.submittedAt)}</span>
@@ -801,7 +803,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   {selectedAssignment.title}
                 </h3>
                 <div className="text-xs text-slate-400 mt-0.5">
-                  Max Marks: {selectedAssignment.maxMarks} · Due:{' '}
+                  {ui("Max Marks:")} {selectedAssignment.maxMarks} · {ui('Due:')}{' '}
                   {formatDateTime(selectedAssignment.deadlineAt)}
                 </div>
               </div>
@@ -846,7 +848,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Download
+                  {ui("Download")}
                 </button>
               </div>
             )}
@@ -860,15 +862,15 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                 </div>
                 <div className="text-xs text-slate-200 space-y-1">
                   <div>
-                    <strong>Reference Code:</strong>{' '}
+                    <strong>{ui("Reference Code:")}</strong>{' '}
                     <span className="font-mono">{receiptSubmission.referenceCode}</span>
                   </div>
                   <div>
-                    <strong>Format:</strong>{' '}
-                    {FORMAT_LABELS[receiptSubmission.submissionType]}
+                    <strong>{ui("Format:")}</strong>{' '}
+                    {ui(FORMAT_LABELS[receiptSubmission.submissionType])}
                   </div>
                   <div>
-                    <strong>Timestamp:</strong>{' '}
+                    <strong>{ui("Timestamp:")}</strong>{' '}
                     {formatDateTime(receiptSubmission.submittedAt)}
                   </div>
                   {receiptSubmission.previousSubmissionAt && (
@@ -882,19 +884,19 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
             ) : selectedAssignment.status === 'scheduled' ? (
               <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center gap-2">
                 <Lock className="w-4 h-4 shrink-0" />
-                This assignment is scheduled to open on{' '}
+                {ui("This assignment is scheduled to open on")}{' '}
                 {formatDateTime(selectedAssignment.publicationAt)}.
               </div>
             ) : selectedAssignment.status === 'closed' ? (
               <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
-                Submissions are closed for this assignment.
+                {ui("Submissions are closed for this assignment.")}
               </div>
             ) : (
               <form onSubmit={handleSubmitDemoAssignment} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Choose Submission Format
+                    {ui("Choose Submission Format")}
                   </label>
                   <div className="flex flex-wrap gap-2">
                     {selectedAssignment.allowedSubmissionTypes.map((fmt) => (
@@ -911,7 +913,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                             : 'bg-slate-950 text-slate-300 border-slate-700 hover:border-slate-500'
                         }`}
                       >
-                        {FORMAT_LABELS[fmt]}
+                        {ui(FORMAT_LABELS[fmt])}
                       </button>
                     ))}
                   </div>
@@ -920,14 +922,14 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                 {selectedFormat === 'text' ? (
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      Online Text Response *
+                      {ui('Online Text Response')} *
                     </label>
                     <textarea
                       required
                       rows={5}
                       value={textResponse}
                       onChange={(e) => setTextResponse(e.target.value)}
-                      placeholder="Write your assignment response here..."
+                      placeholder={ui("Write your assignment response here...")}
                       className="w-full p-3 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-500"
                     />
                   </div>
@@ -945,7 +947,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-amber-300"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        Download Worksheet Template
+                        {ui("Download Worksheet Template")}
                       </button>
                     )}
 
@@ -954,7 +956,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                       <span className="text-xs font-semibold text-slate-200">
                         {uploadedFile
                           ? `${uploadedFile.name} (${uploadedFile.size})`
-                          : `Click to select ${FORMAT_LABELS[selectedFormat]}`}
+                          : `${ui('Click to select')} ${ui(FORMAT_LABELS[selectedFormat])}`}
                       </span>
                       <input
                         type="file"
@@ -977,7 +979,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                       <div className="space-y-1">
                         <div className="flex items-center gap-1.5 text-xs text-slate-400">
                           <FileVideo className="w-3.5 h-3.5" />
-                          Local Video Preview
+                          {ui("Local Video Preview")}
                         </div>
                         <video
                           controls
@@ -991,7 +993,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                       <div className="space-y-1">
                         <div className="flex items-center gap-1.5 text-xs text-slate-400">
                           <FileAudio className="w-3.5 h-3.5" />
-                          Local Audio Preview
+                          {ui("Local Audio Preview")}
                         </div>
                         <audio controls src={uploadedFile.previewUrl} className="w-full" />
                       </div>
@@ -1005,7 +1007,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                     onClick={() => setSelectedAssignment(null)}
                     className="px-4 py-2 rounded-xl border border-slate-700 text-xs font-semibold text-slate-300"
                   >
-                    Close
+                    {ui("Close")}
                   </button>
                   <button
                     type="submit"
@@ -1013,9 +1015,9 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                     className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-bold"
                   >
                     {submittingBackend
-                      ? 'Submitting...'
+                      ? ui('Submitting...')
                       : useBackend
-                        ? 'Submit Assignment'
+                        ? ui('Submit Assignment')
                         : 'Submit Demo Assignment'}
                   </button>
                 </div>
@@ -1051,21 +1053,21 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
 
             <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
               <div>
-                <span className="text-slate-400">Questions:</span>{' '}
+                <span className="text-slate-400">{ui("Questions:")}</span>{' '}
                 <strong className="text-white">{selectedQuiz.questionsToPresent}</strong>
               </div>
               <div>
-                <span className="text-slate-400">Max Marks:</span>{' '}
+                <span className="text-slate-400">{ui("Max Marks:")}</span>{' '}
                 <strong className="text-white">{selectedQuiz.maxMarks}</strong>
               </div>
               <div>
-                <span className="text-slate-400">Opens:</span>{' '}
+                <span className="text-slate-400">{ui("Opens:")}</span>{' '}
                 <strong className="text-white">
                   {formatDateTime(selectedQuiz.publicationAt)}
                 </strong>
               </div>
               <div>
-                <span className="text-slate-400">Closes:</span>{' '}
+                <span className="text-slate-400">{ui("Closes:")}</span>{' '}
                 <strong className="text-white">
                   {formatDateTime(selectedQuiz.closingAt)}
                 </strong>
@@ -1078,7 +1080,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                 onClick={() => setSelectedQuiz(null)}
                 className="px-4 py-2 rounded-xl border border-slate-700 text-xs font-semibold text-slate-300"
               >
-                Close
+                {ui("Close")}
               </button>
               <button
                 type="button"
@@ -1115,7 +1117,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
             <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
               <div>
                 <h3 className="text-lg font-bold text-white">
-                  {activeAttempt.title} — Attempt #{activeAttempt.attemptNumber}
+                  {activeAttempt.title} {ui("— Attempt #")}{activeAttempt.attemptNumber}
                 </h3>
                 <div className="text-xs text-slate-400 mt-0.5">
                   {attemptResult
@@ -1135,38 +1137,38 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
               </button>
             </div>
 
-            {backendError && <p role="alert" className="text-rose-300">{backendError}</p>}
+            {backendError && <p role="alert" className="text-rose-300">{ui(backendError)}</p>}
             {!attemptResult && seconds !== null && <p className="sticky top-0 bg-slate-900 py-2 text-amber-300">
-              {seconds ? 'Time left ' + Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's' : 'Time expired. Close this attempt.'}
+              {seconds ? ui('Time left ') + Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's' : ui('Time expired. Close this attempt.')}
             </p>}
             {attemptResult ? (
               <div className="space-y-4">
                 <div className="p-5 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 space-y-3">
                   <div className="text-base font-bold text-emerald-300">
-                    {attemptResult.passed ? 'Passed' : 'Failed'}: {attemptResult.score} / {attemptResult.maxScore} (
+                    {attemptResult.passed ? ui('Passed') : ui('Failed')}: {attemptResult.score} / {attemptResult.maxScore} (
                     {attemptResult.percentage}%)
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                     <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-slate-400">Total Questions</div>
+                      <div className="text-slate-400">{ui("Total Questions")}</div>
                       <div className="text-base font-bold text-white">
                         {attemptResult.totalQuestions}
                       </div>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-slate-400">Correct</div>
+                      <div className="text-slate-400">{ui("Correct")}</div>
                       <div className="text-base font-bold text-emerald-400">
                         {attemptResult.correctCount}
                       </div>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-slate-400">Incorrect</div>
+                      <div className="text-slate-400">{ui("Incorrect")}</div>
                       <div className="text-base font-bold text-rose-400">
                         {attemptResult.incorrectCount}
                       </div>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-slate-400">Unanswered</div>
+                      <div className="text-slate-400">{ui("Unanswered")}</div>
                       <div className="text-base font-bold text-amber-400">
                         {attemptResult.unansweredCount}
                       </div>
@@ -1174,7 +1176,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   </div>
                   {attemptResult.submittedAt && (
                     <div className="text-xs text-slate-400">
-                      Submitted at {formatDateTime(attemptResult.submittedAt)}
+                      {ui("Submitted at")} {formatDateTime(attemptResult.submittedAt)}
                     </div>
                   )}
                 </div>
@@ -1188,7 +1190,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                     }}
                     className="px-4 py-2 rounded-xl border border-slate-700 text-xs font-semibold text-slate-300"
                   >
-                    Close
+                    {ui("Close")}
                   </button>
                   <button
                     type="button"
@@ -1202,7 +1204,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                     }
                     className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
                   >
-                    Generate Another Quiz
+                    {ui("Generate Another Quiz")}
                   </button>
                 </div>
               </div>
@@ -1254,14 +1256,14 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                     onClick={() => setActiveAttempt(null)}
                     className="px-4 py-2 rounded-xl border border-slate-700 text-xs font-semibold text-slate-300"
                   >
-                    Cancel
+                    {ui("Cancel")}
                   </button>
                   <button
                     type="submit"
                     disabled={submittingQuiz || seconds === 0}
                     className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold"
                   >
-                    {submittingQuiz ? 'Grading...' : 'Submit Quiz'}
+                    {submittingQuiz ? ui('Grading...') : ui('Submit Quiz')}
                   </button>
                 </div>
               </form>
@@ -1291,7 +1293,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                 onClick={() => setQuizComingSoonOpen(false)}
                 className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
               >
-                Got It
+                {ui("Got It")}
               </button>
             </div>
           </div>
