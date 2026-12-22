@@ -115,7 +115,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
 
       {/* Sidebar container */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 flex flex-col bg-[#0b141d] border-r border-slate-800 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 flex flex-col bg-surface border-r border-slate-800 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -128,6 +128,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
             </span>
           </div>
           <button
+            aria-label="Close navigation"
             onClick={onCloseMobile}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
           >
@@ -136,7 +137,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
         </div>
 
         {/* Student Academic Identification Badge */}
-        <div className="p-4 mx-3 my-3 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/40 border border-emerald-900/40 shadow-inner text-left">
+        <div className="p-4 mx-3 my-3 rounded-2xl bg-paper border border-rule text-left">
           <div className="flex items-center gap-3 mb-2.5">
             <div className="relative">
               {profile.avatarUrl ? <img src={profile.avatarUrl} alt={profile.name}
@@ -184,6 +185,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
             return (
               <button
                 key={item.id}
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => {
                   onSelectSection(item.id);
                   onCloseMobile();

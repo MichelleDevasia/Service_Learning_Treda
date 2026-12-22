@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Search,
   BookOpenCheck,
-  Sparkles,
   SlidersHorizontal,
 } from 'lucide-react';
 import { CourseCard } from './CourseCard';
@@ -49,20 +48,17 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
         </div>
       )}
       {isLoadingCourses && (
-        <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300">
+        <div role="status" className="border-l-2 border-clay pl-3 text-sm text-muted">
           Loading published courses...
         </div>
       )}
       {/* Hero Search & Discovery Banner */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950/40 border border-slate-800 text-left relative overflow-hidden shadow-xl">
+      <div className="page-intro">
         <div className="max-w-3xl space-y-3 relative z-10">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>TREDA Professional Certification Academy</span>
-          </div>
+          <p className="section-label">TREDA Professional Certification Academy</p>
 
           <h1 className="text-xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Explore Accredited Certification Courses in Mental Health & Addiction Care
+            Mental health & addiction care courses
           </h1>
 
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
@@ -77,7 +73,8 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search courses by name, specialization, or clinical topic..."
+                aria-label="Search courses by name, specialization, or clinical topic"
+                placeholder="Search courses or topics"
                 className="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 shadow-inner"
               />
             </div>
@@ -172,7 +169,7 @@ export const CourseDiscoveryView: React.FC<CourseDiscoveryViewProps> = ({ onOpen
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {filteredCourses.map((course) => (
             <CourseCard
               key={course.id}

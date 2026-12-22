@@ -257,11 +257,11 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
   return (
     <div className="space-y-6 text-left">
       {/* Top Welcome Banner */}
-      <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/40 border border-slate-800 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="page-intro flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap mb-1">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-              Personal Academic Home
+            <span className="section-label">
+              Academic dashboard
             </span>
             <span className="text-xs text-slate-400">{formattedToday}</span>
           </div>
@@ -276,7 +276,7 @@ export const PersonalDashboardView: React.FC<PersonalDashboardViewProps> = ({
         <button
           type="button"
           onClick={onOpenClassPortal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer self-start md:self-auto"
+          className="inline-flex shrink-0 items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer self-start md:self-auto"
         >
           <span>Go to Class Portal</span>
           <ArrowRight className="w-4 h-4" />

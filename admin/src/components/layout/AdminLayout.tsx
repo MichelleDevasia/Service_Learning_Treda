@@ -45,7 +45,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       <AdminHeader onLogout={onLogout} activeSectionTitle={sectionTitles[currentSection]} />
 
       {/* Main Split Body: Sidebar + Main Content */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
         <AdminSidebar
           currentSection={currentSection}
           onSelectSection={onSelectSection}
@@ -56,7 +56,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         />
 
         {/* Scrollable Center Canvas */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
           {children}
         </main>
       </div>

@@ -79,19 +79,17 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
   return (
     <div className="space-y-8 text-left">
       {/* 15.1 PERSONAL INFORMATION COMPONENT */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 shadow-xl relative overflow-hidden">
+      <div className="page-intro">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800">
-          <div className="flex items-center gap-4">
+          <div className="flex min-w-0 items-center gap-4">
             <div className="w-16 h-16 rounded-2xl bg-teal-950 border-2 border-teal-500/50 text-teal-300 flex items-center justify-center font-bold text-2xl shadow-inner shrink-0">
               {userProfile.name.charAt(0)}
             </div>
-            <div>
-              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-400 block">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <span className="section-label">
                 Learner Profile • Account Settings
               </span>
-              <h2 className="text-xl sm:text-2xl font-extrabold text-white">
-                {userProfile.name}
-              </h2>
+              <h1>{userProfile.name}</h1>
               <span className="text-xs text-slate-400">{userProfile.email}</span>
             </div>
           </div>
@@ -196,7 +194,7 @@ export const OverallDashboardView: React.FC<OverallDashboardViewProps> = ({ onOp
                         </div>
                         <div className="w-full h-2 rounded-full bg-slate-950 overflow-hidden">
                           <div
-                            className="h-full bg-gradient-to-r from-teal-500 to-emerald-400 rounded-full"
+                            className="h-full bg-clay rounded-full"
                             style={{ width: `${pct}%` }}
                           />
                         </div>

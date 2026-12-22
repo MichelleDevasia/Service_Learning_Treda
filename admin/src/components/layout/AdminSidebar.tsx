@@ -134,7 +134,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   ];
 
   return (
-    <aside className="w-64 bg-[#08101a] border-r border-slate-800 flex flex-col shrink-0 select-none min-h-[calc(100vh-4rem)]">
+    <aside className="admin-sidebar bg-surface border-slate-800 flex flex-col shrink-0 select-none lg:w-64 lg:border-r lg:min-h-[calc(100vh-4rem)]">
       {/* Institutional Top Indicator */}
       <div className="p-4 border-b border-slate-800/80 bg-slate-900/40">
         <div className="flex items-center gap-2 text-slate-300">
@@ -149,7 +149,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       </div>
 
       {/* Navigation List */}
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+      <nav aria-label="Administration" className="flex-1 p-3 space-y-1 overflow-y-auto">
         {items.map((item) => {
           const isActive = currentSection === item.id;
           return (
@@ -157,6 +157,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
             {item.id==='live-overview'&&<h3 className="px-3 pt-4 text-xs font-bold tracking-widest text-amber-400">LIVE CLASSES</h3>}
             {item.id==='bookings'&&<h3 className="px-3 pt-4 text-xs font-bold tracking-widest text-slate-400">OPERATIONS</h3>}
             <button
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => onSelectSection(item.id)}
               className={`
                 w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold

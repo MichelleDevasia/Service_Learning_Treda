@@ -1,3 +1,4 @@
+import { ThemeToggle } from '../../../src/components/theme/ThemeToggle';
 import React, { useState } from 'react';
 import { ShieldCheck, Lock, User, Eye, EyeOff, ShieldAlert, Building2, KeyRound } from 'lucide-react';
 import { adminAuthService } from '../services/adminAuthService';
@@ -62,14 +63,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onLoginSuccess }
   };
 
   return (
-    <div className="min-h-screen bg-[#070d14] text-slate-100 flex flex-col justify-center items-center p-4 relative overflow-hidden">
-      {/* Background ambient lighting */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[350px] bg-amber-500/10 blur-[130px] pointer-events-none rounded-full" />
-      <div className="absolute bottom-10 right-10 w-80 h-80 bg-emerald-500/5 blur-[120px] pointer-events-none rounded-full" />
+    <div className="sign-in min-h-screen bg-paper text-ink flex flex-col justify-center items-center p-3 sm:p-6">
 
       {/* Main Authentication Container */}
       <div className="w-full max-w-md mx-auto relative z-10">
-        {/* Top Institutional Emblem Header */}
+        <div className="flex justify-end"><ThemeToggle /></div>
         <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center p-2 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl mb-3">
             <img
@@ -78,7 +76,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onLoginSuccess }
               className="w-14 h-14 rounded-xl object-contain bg-white p-1"
             />
           </div>
-          <div className="flex items-center justify-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center justify-center gap-2 mb-2">
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wider uppercase bg-amber-950/80 text-amber-400 border border-amber-800/50">
               Restricted Console
             </span>
@@ -95,10 +93,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onLoginSuccess }
           </p>
         </div>
 
-        {/* Security Glass Card */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl relative overflow-hidden">
-          {/* Top golden security bar */}
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-600 via-amber-400 to-amber-600" />
+        <div className="sign-in-panel">
 
           {/* Error Banner */}
           {errorMessage && (
@@ -145,12 +140,12 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onLoginSuccess }
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter administrator password"
                   autoComplete="current-password"
-                  className="w-full px-3.5 py-2.5 pr-10 rounded-xl text-sm bg-slate-950 border border-slate-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-white placeholder:text-slate-600 transition-all outline-none"
+                  className="w-full px-3.5 py-2.5 pr-12 rounded-xl text-sm bg-slate-950 border border-slate-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-white placeholder:text-slate-600 transition-all outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="absolute right-0 top-1/2 -translate-y-1/2 grid size-11 place-items-center text-slate-400 hover:text-slate-200 cursor-pointer"
                   title={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}

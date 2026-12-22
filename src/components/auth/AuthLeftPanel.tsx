@@ -43,42 +43,50 @@ export const AuthLeftPanel: React.FC<{ content?: LoginPageContent | null }> = ({
 
   // Auto-rotate pillars every 6 seconds with manual override dots
   useEffect(() => {
-    const timer = setInterval(() => {
-      setActivePillarIndex((prev) => (prev + 1) % PILLARS.length);
-    }, 6000);
-    return () => clearInterval(timer);
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let timer: number | undefined;
+    function updateRotation() {
+      window.clearInterval(timer);
+      if (!motion.matches) {
+        timer = window.setInterval(() => {
+          setActivePillarIndex((prev) => (prev + 1) % PILLARS.length);
+        }, 6000);
+      }
+    }
+    updateRotation();
+    motion.addEventListener('change', updateRotation);
+    return () => {
+      window.clearInterval(timer);
+      motion.removeEventListener('change', updateRotation);
+    };
   }, []);
 
   const activePillar = PILLARS[activePillarIndex];
 
   return (
-    <div className="relative w-full h-full min-h-[640px] flex flex-col justify-between p-8 sm:p-12 lg:p-16 text-white overflow-hidden">
-      {/* Background Photography with Controlled Multi-layer Dark Overlay */}
-      <div className="absolute inset-0 z-0">
+    <div className="story w-full flex flex-col text-ink">
+      <div className="story-photo">
         <img
           src={content?.heroImageUrl || heroBg}
           alt="TREDA Psychology and Counselling Seminar"
-          className="w-full h-full object-cover object-center scale-105 transition-transform duration-1000 ease-out"
+          className="absolute inset-0 w-full h-full object-cover object-center"
         />
-        {/* Controlled gradient overlays for optimal text contrast and rich forest-green tone */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#08131a] via-[#091a1e]/90 to-[#0a191f]/80" />
-        <div className="absolute inset-0 bg-[#081816]/40 backdrop-blur-[1px]" />
       </div>
 
       {/* Top Header: Logo and Organization Identification */}
-      <div className="relative z-10 flex flex-col items-start gap-4">
-        <div className="flex items-center gap-3.5 bg-black/35 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/10 shadow-lg">
+      <div className="story-heading">
+        <div className="flex items-center gap-3.5">
           <img
             src={content?.logoUrl || tredaLogo}
             alt="TREDA Official Emblem"
-            className="h-10 w-auto object-contain drop-shadow"
+            className="h-12 w-auto object-contain"
             onError={(e) => {
               // Graceful fallback to text if image fails
               (e.currentTarget as HTMLElement).style.display = 'none';
             }}
           />
           <div className="text-left border-l border-white/20 pl-3">
-            <span className="block text-xs font-bold uppercase tracking-wider text-emerald-400">
+            <span className="institution">
               {content?.siteTitle || "TREDA BANGALORE"}
             </span>
             <span className="block text-[11px] text-slate-300 font-medium">
@@ -88,7 +96,7 @@ export const AuthLeftPanel: React.FC<{ content?: LoginPageContent | null }> = ({
         </div>
 
         {/* Credibility Badges */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-emerald-200/90">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-clay">
           {content ? (content.accreditationBadge && (
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/30 bg-emerald-950/60 px-2.5 py-1">
               <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-400" />
@@ -107,10 +115,10 @@ export const AuthLeftPanel: React.FC<{ content?: LoginPageContent | null }> = ({
       </div>
 
       {/* Center Hero: Taglines & Rotating Focus Pillars */}
-      <div className="relative z-10 my-8 text-left max-w-xl">
+      <div className="story-copy">
         <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.15] text-white">
           {content ? content.heroTagline : <>Learning that empowers.{' '}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-teal-200 to-emerald-400">
+          <span className="block italic text-clay">
             Knowledge that transforms.
           </span></>}
         </h1>
@@ -126,8 +134,8 @@ export const AuthLeftPanel: React.FC<{ content?: LoginPageContent | null }> = ({
           </blockquote>
         )}
         {/* Dynamic Pillar Card */}
-        <div className="mt-6 p-4 sm:p-5 rounded-2xl bg-slate-900/70 border border-white/10 backdrop-blur-md shadow-xl transition-all duration-300">
-          <div className="flex items-center justify-between mb-2">
+        <div className="mt-6 border-t border-slate-800 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 mb-2">
             <div className="flex items-center gap-2">
               <span className="p-1.5 rounded-lg bg-emerald-900/50 border border-emerald-700/40">
                 {activePillar.icon}
@@ -137,14 +145,15 @@ export const AuthLeftPanel: React.FC<{ content?: LoginPageContent | null }> = ({
               </span>
             </div>
             {/* Carousel navigation dots */}
-            <div className="flex items-center gap-1.5" role="tablist" aria-label="Educational Highlights">
+            <div className="flex items-center" role="group" aria-label="Educational Highlights">
               {PILLARS.map((_, idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => setActivePillarIndex(idx)}
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    idx === activePillarIndex ? 'w-6 bg-emerald-400' : 'w-1.5 bg-slate-600 hover:bg-slate-400'
+                  aria-pressed={idx === activePillarIndex}
+                  className={`story-dot ${
+                    idx === activePillarIndex ? 'text-clay' : 'text-slate-500'
                   }`}
                   aria-label={`Show highlight ${idx + 1}`}
                 />
@@ -162,7 +171,7 @@ export const AuthLeftPanel: React.FC<{ content?: LoginPageContent | null }> = ({
       </div>
 
       {/* Bottom Footer Details: Authentic Contact & Academic Affiliation */}
-      <div className="relative z-10 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300">
+      <div className="story-footer border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300">
         <div className="flex items-center gap-4">
           <a
             href={'tel:' + (content?.contactPhone || '+919036370469').replace(/[^+0-9]/g, '')}

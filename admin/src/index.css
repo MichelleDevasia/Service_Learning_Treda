@@ -1,14 +1,35 @@
-@import "tailwindcss";
+@import "../../src/index.css";
 @source "../../src/components/common/NotificationInbox.tsx";
+@source "../../src/components/theme/ThemeToggle.tsx";
 
-:root {
-  color-scheme: dark;
+/* The assessment and feedback editors use a light utility palette.
+   Keep artwork and the certificate design canvas on their own white. */
+.bg-white:not(img, iframe, .select-none) { background-color: var(--color-surface); }
+.bg-white button.bg-slate-900.text-white {
+  color: var(--color-on-clay);
+  background-color: var(--color-clay);
 }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  background-color: #070d14;
-  color: #f1f5f9;
+@media (width < 64rem) {
+  .admin-sidebar {
+    width: 100%;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .admin-sidebar > div, .admin-sidebar nav h3 { display: none; }
+  .admin-sidebar nav {
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    padding: 0.6rem max(1rem, env(safe-area-inset-right)) 0.6rem max(1rem, env(safe-area-inset-left));
+    scrollbar-width: thin;
+  }
+  .admin-sidebar nav button {
+    width: auto;
+    margin: 0;
+    flex-shrink: 0;
+    gap: 0.5rem;
+    white-space: nowrap;
+  }
 }
 

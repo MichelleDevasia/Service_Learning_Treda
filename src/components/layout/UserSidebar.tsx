@@ -49,7 +49,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 flex flex-col bg-[#0b141d] border-r border-slate-800 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 flex flex-col bg-surface border-r border-slate-800 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -61,6 +61,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
             </span>
           </div>
           <button
+            aria-label="Close navigation"
             onClick={onCloseMobile}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
           >
@@ -69,7 +70,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
         </div>
 
         {/* User Profile Summary Card */}
-        <div className="p-4 mx-3 my-3 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950/40 border border-teal-900/40 shadow-inner text-left">
+        <div className="p-4 mx-3 my-3 rounded-2xl bg-paper border border-rule text-left">
           <div className="flex items-center gap-3 mb-2.5">
             <div className="w-11 h-11 rounded-xl bg-teal-950 border border-teal-600/40 text-teal-300 flex items-center justify-center font-bold text-sm shadow">
               {userProfile.name.charAt(0)}
@@ -110,6 +111,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
             onClick={()=>{onSelectSection('live-classes');onCloseMobile()}}><BookOpenCheck size={16}/>Live Classes</button>
           {/* 1. Courses Portal */}
           <button
+            aria-current={currentSection === 'courses' ? 'page' : undefined}
             onClick={() => {
               onSelectSection('courses');
               onCloseMobile();
@@ -148,6 +150,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
 
           {/* 2. Overall Dashboard */}
           <button
+            aria-current={currentSection === 'overall' ? 'page' : undefined}
             onClick={() => {
               onSelectSection('overall');
               onCloseMobile();

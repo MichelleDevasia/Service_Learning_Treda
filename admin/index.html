@@ -3,10 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/jpeg" href="/src/assets/treda-logo.jpg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <style>
+      :root { color-scheme: light dark; background: light-dark(#f6f2ea, #24201e); }
+      :root[data-theme="day"] { color-scheme: light; }
+      :root[data-theme="night"] { color-scheme: dark; }
+    </style>
+    <script>
+      try {
+        const theme = localStorage.getItem('treda.theme')
+        if (theme === 'day' || theme === 'night') document.documentElement.dataset.theme = theme
+      } catch { /* The browser still supplies the system color scheme. */ }
+    </script>
     <title>TREDA Admin Platform – Operational CMS & LMS</title>
   </head>
-  <body class="bg-[#070d14] text-slate-100 font-sans antialiased selection:bg-amber-500 selection:text-slate-900">
+  <body class="antialiased min-h-screen">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

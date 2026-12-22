@@ -1,3 +1,4 @@
+import { ThemeToggle } from '../../../src/components/theme/ThemeToggle';
 import { NotificationInbox } from '../../../src/components/common/NotificationInbox';
 import { useEffect, useState } from 'react';
 import {LiveClasses} from './LiveClasses';
@@ -176,9 +177,10 @@ export function FacultyWorkspace({logout}:{logout:()=>Promise<void>}) {
   const current = data?.find(g => g.id===id) || data?.[0];
   return <main className="min-h-screen bg-slate-950 text-slate-100 text-sm">
     <div className="mx-auto max-w-4xl space-y-5 p-5 sm:p-8">
-      <header className="flex items-center justify-between gap-4">
-        <div><p className="text-xs font-bold tracking-widest text-amber-400">TREDA · FACULTY</p>
+      <header className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-4">
+        <div className="mr-auto w-full break-words sm:w-auto"><p className="text-xs font-bold tracking-widest text-amber-400">TREDA · FACULTY</p>
           <h1 className="mt-1 text-xl font-bold">{api.getCurrentAdmin()?.name}</h1></div>
+        <ThemeToggle />
         <NotificationInbox api={api} />
         <button className={button} onClick={logout}>Sign out</button>
       </header>{status}

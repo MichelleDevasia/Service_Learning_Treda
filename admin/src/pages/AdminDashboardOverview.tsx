@@ -15,7 +15,7 @@ import {
   PlusCircle,
   ArrowRight,
   TrendingUp,
-  Sparkles,
+  Pencil,
   ClipboardList,
 } from 'lucide-react';
 import { adminDataService } from '../services/adminDataService';
@@ -102,20 +102,20 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
   return (
     <div className="space-y-6 text-left animate-in fade-in duration-200">
       {/* Top Welcome & Notification Banner */}
-      <div className="p-6 rounded-3xl bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border border-slate-800 shadow-xl relative overflow-hidden">
+      <div className="page-intro">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                Operational Status: Active
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <span className="section-label">
+                TREDA Directorate
               </span>
-              <span className="text-xs text-slate-400">Autonomous CMS/LMS Control</span>
+              <span className="text-xs text-slate-400">Portal active</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Directorate Command Centre
+              Administration overview
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl">
-              Manage the TREDA Educational Portal content, curricula, Bunny Stream video libraries, student submissions, and community consultations.
+              Manage courses, video libraries, student submissions and community consultations.
             </p>
           </div>
 
@@ -124,8 +124,8 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
               onClick={() => onNavigate('cms-login')}
               className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-md"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>Customize Public Portal CMS</span>
+              <Pencil className="w-4 h-4" />
+              <span>Edit public portal</span>
             </button>
           </div>
         </div>
@@ -138,15 +138,16 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
       {/* KPI Statistic Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {statCards.map((card, i) => (
-          <div
+          <button
+            type="button"
             key={i}
             onClick={card.action}
-            className={`p-5 rounded-2xl border transition-all duration-200 cursor-pointer hover:border-slate-600 hover:shadow-lg bg-slate-900/80 ${
-              card.alert ? 'ring-1 ring-amber-500/50' : ''
+            className={`p-5 text-left rounded-xl border border-rule transition-colors cursor-pointer hover:border-clay bg-surface ${
+              card.alert ? 'border-l-4 border-l-clay' : ''
             }`}
           >
             <div className="flex items-start justify-between">
-              <div className="p-2.5 rounded-xl border bg-slate-950/60 border-slate-800">
+              <div className="text-clay">
                 {card.icon}
               </div>
               <span className="text-xs text-slate-500 flex items-center gap-1 hover:text-amber-400 transition-colors">
@@ -156,7 +157,7 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
             </div>
 
             <div className="mt-4">
-              <div className="text-2xl font-extrabold text-white tracking-tight">
+              <div className="font-serif text-3xl text-ink tabular-nums">
                 {card.value}
               </div>
               <div className="text-xs font-semibold text-slate-300 mt-0.5">
@@ -166,7 +167,7 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({ 
                 {card.sub}
               </div>
             </div>
-          </div>
+          </button>
         ))}
       </div>
 

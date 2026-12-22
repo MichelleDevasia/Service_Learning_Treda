@@ -1,3 +1,4 @@
+import { ThemeToggle } from '../theme/ThemeToggle';
 import { NotificationInbox } from '../common/NotificationInbox';
 import React, { useState } from 'react';
 import type { AcademicEvent } from '../../types/student';
@@ -50,10 +51,10 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   }[role];
 
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-slate-800 bg-[#0a1219]/90 backdrop-blur-md">
-      <div className="flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
+    <header className="portal-header sticky top-0 z-30">
+      <div className="portal-bar">
         {/* Left: Mobile hamburger & Institutional Branding */}
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-3">
           {onToggleMobileSidebar && (
             <button
               onClick={onToggleMobileSidebar}
@@ -64,23 +65,24 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             </button>
           )}
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <img
               src={tredaLogo}
               alt="TREDA Official Logo"
               className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-contain bg-white p-1 border border-slate-700 shadow-sm shrink-0"
             />
-            <div className="text-left">
+            <span className="hidden font-serif min-[420px]:inline sm:hidden">TREDA</span>
+            <div className="hidden min-w-0 text-left sm:block">
               <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-bold tracking-tight text-white uppercase font-sans">
+                <span className="institution">
                   TREDA BANGALORE
                 </span>
-                <span className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${roleMeta.badgeColor}`}>
+                <span className={`hidden xl:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${roleMeta.badgeColor}`}>
                   {roleMeta.icon}
                   {roleMeta.badge}
                 </span>
               </div>
-              <span className="block text-[10px] sm:text-[11px] text-slate-400 truncate max-w-[200px] sm:max-w-none">
+              <span className="hidden truncate text-xs text-slate-400 lg:block">
                 Training and Research Development Association
               </span>
             </div>
@@ -88,21 +90,22 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
         </div>
 
         {/* Right: Quick actions, Profile chip, Sign Out */}
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="portal-actions">
+          <ThemeToggle />
           {authService.isBackendConfigured() && <NotificationInbox api={authService} />}
           {!authService.isBackendConfigured() && !announcements && <div className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2 text-slate-400 sm:flex">
             <Bell className="h-4 w-4 text-emerald-400" />
             <span className="text-xs">Announcements</span>
           </div>}
-          {announcements && <div className="relative">
+          {announcements && <div className="sm:relative">
             <button type="button" aria-label="Announcements" aria-expanded={announcementsOpen}
               className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-200"
               onClick={() => setAnnouncementsOpen(value => !value)}>
               <Bell className="h-4 w-4 text-emerald-400" />
-              <span className="hidden text-xs sm:inline">Announcements</span>
+              <span className="hidden text-xs lg:inline">Announcements</span>
             </button>
             {announcementsOpen && <section aria-label="Academic announcements"
-              className="absolute right-0 top-full mt-2 max-h-96 w-60 overflow-auto rounded-xl border border-slate-700 bg-slate-950 p-3 text-left shadow-xl sm:w-80">
+              className="absolute right-3 sm:right-0 top-full mt-2 max-h-[min(65dvh,24rem)] w-[min(20rem,92vw)] overflow-auto rounded-xl border border-slate-700 bg-slate-950 p-3 text-left shadow-xl sm:w-80">
               <h2 className="font-bold text-white">Academic announcements</h2>
               {!announcements.length && <p className="mt-2 text-sm text-slate-400">No announcements for your semester.</p>}
               {announcements.map(event => <article key={event.id} className="mt-2 border-t border-slate-800 pt-2">
@@ -114,20 +117,20 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
           </div>}
 
           {/* User Profile Summary */}
-          <div className="flex items-center gap-2.5 pl-2 sm:pl-3 border-l border-slate-800">
+          <div className="flex items-center sm:gap-2.5 sm:pl-3 sm:border-l border-slate-800">
             {avatarUrl ? (
               <img
                 src={avatarUrl}
                 alt={userName}
-                className="w-8 h-8 rounded-full object-cover border border-emerald-500/40 shrink-0"
+                className="hidden sm:block w-8 h-8 rounded-full object-cover border border-emerald-500/40 shrink-0"
               />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-emerald-950/80 border border-emerald-700/50 text-emerald-300 font-bold text-xs flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-full bg-emerald-950/80 border border-emerald-700/50 text-emerald-300 font-bold text-xs hidden sm:flex items-center justify-center shrink-0">
                 {userName.charAt(0)}
               </div>
             )}
 
-            <div className="hidden md:flex flex-col text-left">
+            <div className="hidden lg:flex flex-col text-left max-w-40 [&>span]:truncate">
               <span className="text-xs font-semibold text-slate-200 leading-tight">
                 {userName}
               </span>
@@ -139,7 +142,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             <button
               onClick={handleLogout}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700 hover:border-rose-600/70 hover:bg-rose-950/20 text-slate-300 hover:text-rose-300 text-xs font-medium transition-colors cursor-pointer ml-1 sm:ml-2"
-              title="Sign Out"
+              aria-label="Sign out" title="Sign Out"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
