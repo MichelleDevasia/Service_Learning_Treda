@@ -1,3 +1,7 @@
+import { useStudentText } from '../../i18n/useStudentText';
+import { StudentLanguageProvider } from '../../i18n/StudentLanguage';
+import {LivePanel} from '../../components/common/LiveClasses';
+import {LiveContext,useClasses} from '../../services/live';
 import { ProfileEditor } from '../../components/common/ProfileEditor';
 import { authService } from '../../services/authService';
 import React, { useState } from 'react';
@@ -28,6 +32,7 @@ import { Calendar, Layers } from 'lucide-react';
 import type { Course } from '../../types/course';
 
 const VALID_SECTIONS: StudentNavSection[] = [
+  'live-classes',
   'personal-dashboard',
   'class-portal',
   'exam-portal',
@@ -43,6 +48,7 @@ function getInitialStudentSection(): StudentNavSection {
 }
 
 const StudentDashboardContent: React.FC = () => {
+  const ui = useStudentText();
   const {
     profile,
     subjects,
@@ -56,15 +62,18 @@ const StudentDashboardContent: React.FC = () => {
     selectSubject,
     calendarEvents,
     calendarEntries,
+    reloadClassSessions,
   } = useStudentPortal();
 
   const [examQuizId, setExamQuizId] = useState<string>();
+  const live = useClasses(authService);
   const [currentSection, setCurrentSection] = useState<StudentNavSection>(
     getInitialStudentSection,
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const navigateSection = (sec: StudentNavSection) => {
+    if (sec==='attendance' && authService.isBackendConfigured()) reloadClassSessions();
     setCurrentSection(sec);
     if (window.location.hash !== `#${sec}`) {
       window.history.replaceState(null, '', `#${sec}`);
@@ -115,11 +124,13 @@ const StudentDashboardContent: React.FC = () => {
         />
 
         {/* Main Content Area */}
+        <LiveContext.Provider value={live.rows}>
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <LivePanel rows={live.rows} error={live.error} show={currentSection==='live-classes'}/>
           {currentSection === 'personal-dashboard' && authService.isBackendConfigured() && (
             <div className="mb-4 flex justify-end">
               <button className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-teal-300"
-                onClick={() => setEditingProfile(true)}>Edit Profile</button>
+                onClick={() => setEditingProfile(true)}>{ui("Edit Profile")}</button>
               {editingProfile && <ProfileEditor client={authService} onSaved={acceptSavedProfile}
                 onClose={() => setEditingProfile(false)} />}
             </div>
@@ -152,7 +163,7 @@ const StudentDashboardContent: React.FC = () => {
                 <div className="space-y-6">
                   {academicError && (
                     <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 text-left">
-                      {academicError}
+                      {ui(academicError)}
                     </div>
                   )}
                   {/* Semester Selector across all Semesters */}
@@ -170,13 +181,13 @@ const StudentDashboardContent: React.FC = () => {
                     <div className="text-left">
                       <h3 className="text-sm font-bold text-white">
                         {classPortalSubView === 'subjects'
-                          ? `Semester ${activeSemester} Subjects (${semesterSubjects.length} Courses Assigned)`
-                          : 'Master Academic Calendar & Timetable'}
+                          ? `${ui('Semester')} ${activeSemester} ${ui('Subjects')} (${semesterSubjects.length} ${ui('Courses Assigned')})`
+                          : ui('Master Academic Calendar & Timetable')}
                       </h3>
                       <span className="text-xs text-slate-400">
                         {classPortalSubView === 'subjects'
-                          ? 'Click any subject folder to access videos, assignments, documents, and the chapter mind map.'
-                          : 'Interactive schedule with classes, examination deadlines, and personal to-do list.'}
+                          ? ui('Click any subject folder to access videos, assignments, documents, and the chapter mind map.')
+                          : ui('Interactive schedule with classes, examination deadlines, and personal to-do list.')}
                       </span>
                     </div>
 
@@ -190,7 +201,7 @@ const StudentDashboardContent: React.FC = () => {
                         }`}
                       >
                         <Layers className="w-3.5 h-3.5" />
-                        <span>Subject Folders</span>
+                        <span>{ui("Subject Folders")}</span>
                       </button>
 
                       <button
@@ -202,7 +213,7 @@ const StudentDashboardContent: React.FC = () => {
                         }`}
                       >
                         <Calendar className="w-3.5 h-3.5" />
-                        <span>Academic Calendar</span>
+                        <span>{ui("Academic Calendar")}</span>
                       </button>
                     </div>
                   </div>
@@ -270,6 +281,7 @@ const StudentDashboardContent: React.FC = () => {
           {/* SECTION 6: ATTENDANCE */}
           {currentSection === 'attendance' && <AttendanceView />}
         </main>
+        </LiveContext.Provider>
       </div>
     </div>
   );
@@ -277,10 +289,12 @@ const StudentDashboardContent: React.FC = () => {
 
 export const StudentDashboard: React.FC = () => {
   return (
+    <StudentLanguageProvider>
     <CourseLearningProvider>
       <StudentPortalProvider>
         <StudentDashboardContent />
       </StudentPortalProvider>
     </CourseLearningProvider>
+    </StudentLanguageProvider>
   );
 };

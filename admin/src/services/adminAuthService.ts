@@ -240,6 +240,7 @@ export class AdminAuthService {
     if (!API_BASE_URL) {
       return this.getCurrentAdmin();
     }
+    const signal = AbortSignal.timeout(15000);
     try {
       const res = await this.request<{
         success: boolean;
@@ -254,7 +255,7 @@ export class AdminAuthService {
           isFaculty?: boolean;
         };
         csrfToken?: string;
-      }>('/api/v1/auth/me', { method: 'GET' });
+      }>('/api/v1/auth/me', { method: 'GET', signal });
 
       if (res.success && res.user?.role === 'admin') {
         const adminUser: AdminUser = {
@@ -272,7 +273,8 @@ export class AdminAuthService {
       }
       inMemoryAdmin = null;
       return null;
-    } catch {
+    } catch (error) {
+      if (signal.aborted || error instanceof TypeError) throw error;
       inMemoryAdmin = null;
       inMemoryCsrfToken = null;
       return null;

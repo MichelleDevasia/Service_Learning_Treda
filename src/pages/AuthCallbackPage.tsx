@@ -17,7 +17,7 @@ export const AuthCallbackPage: React.FC = () => {
   useEffect(() => {
     if (errorParam) {
       setStatus('error');
-      setStatusText(`OAuth provider returned an error: ${errorParam}`);
+      setStatusText(errorParam === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in could not be completed. Please try again.');
       return;
     }
 
@@ -27,19 +27,20 @@ export const AuthCallbackPage: React.FC = () => {
       return;
     }
 
+    let active = true;
     const processOAuth = async () => {
       try {
         const response = await authService.handleGoogleCallback(code, stateParam);
+        if (!active) return;
         if (response.success && response.user) {
           setStatus('success');
           setStatusText('Authentication verified. Redirecting to your dashboard...');
-          setTimeout(() => {
-            navigate('/user/dashboard', { replace: true });
-          }, 1500);
+          navigate('/user/dashboard', { replace: true });
         } else {
           throw new Error('Server returned incomplete session data.');
         }
       } catch (err) {
+        if (!active) return;
         setStatus('error');
         setStatusText(
           err instanceof Error
@@ -49,7 +50,12 @@ export const AuthCallbackPage: React.FC = () => {
       }
     };
 
-    processOAuth();
+    // Cancel the development StrictMode replay before consuming the one-use code.
+    const start = window.setTimeout(() => void processOAuth(), 0);
+    return () => {
+      active = false;
+      window.clearTimeout(start);
+    };
   }, [code, stateParam, errorParam, navigate]);
 
   return (

@@ -1,3 +1,4 @@
+import { useStudentText } from '../../i18n/useStudentText';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 
@@ -30,6 +31,7 @@ const field = 'w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Unable to update the discussion. Try again.';
 
 export function CourseDiscussionForum({ courseId, endpoint, heading, request, moderator = false }: Props) {
+  const ui = useStudentText();
   const path = endpoint ?? ('/api/v1' + (moderator ? '/admin' : '') + '/courses/' + courseId + '/discussions');
   const forumHeading = heading ?? (moderator ? 'Discussion moderation' : 'Course Discussion Forum');
   const [thread, setThread] = useState<Post | null>(null);
@@ -104,11 +106,11 @@ export function CourseDiscussionForum({ courseId, endpoint, heading, request, mo
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-white">{forumHeading}</h2>
         <div className="flex flex-wrap gap-2">
-          {thread && <button type="button" className={button} disabled={busy} onClick={() => navigate(null)}>All threads</button>}
-          <button type="button" className={button} onClick={refresh} disabled={busy || loading}>Refresh</button>
+          {thread && <button type="button" className={button} disabled={busy} onClick={() => navigate(null)}>{ui("All threads")}</button>}
+          <button type="button" className={button} onClick={refresh} disabled={busy || loading}>{ui("Refresh")}</button>
           {!moderator && !thread && (
             <button type="button" className={button} disabled={busy} onClick={() => setComposer(value => !value)}>
-              {composer ? 'Close form' : 'New discussion'}
+              {composer ? ui('Close form') : ui('New discussion')}
             </button>
           )}
         </div>
@@ -120,29 +122,29 @@ export function CourseDiscussionForum({ courseId, endpoint, heading, request, mo
           <p className="whitespace-pre-wrap break-words text-sm">{thread.body}</p>
         </article>
       )}
-      {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+      {error && <p role="alert" className="text-sm text-rose-300">{ui(error)}</p>}
       {!moderator && (thread || composer) && (
         <form onSubmit={submit} className="space-y-3">
           {!thread && (
             <>
-              <label className="block space-y-1 text-sm">Title
+              <label className="block space-y-1 text-sm">{ui("Title")}
                 <input className={field} value={title} onChange={e => setTitle(e.target.value)} required maxLength={160} disabled={busy} />
               </label>
-              <label className="block space-y-1 text-sm">Tag (optional)
+              <label className="block space-y-1 text-sm">{ui("Tag (optional)")}
                 <input className={field} value={tag} onChange={e => setTag(e.target.value)} maxLength={40} disabled={busy} />
               </label>
             </>
           )}
-          <label className="block space-y-1 text-sm">{thread ? 'Your reply' : 'Discussion message'}
+          <label className="block space-y-1 text-sm">{thread ? ui('Your reply') : ui('Discussion message')}
             <textarea className={field} rows={3} value={body} onChange={e => setBody(e.target.value)} required maxLength={5000} disabled={busy} />
           </label>
           <button type="submit" className={button} disabled={busy || !body.trim() || (!thread && !title.trim())}>
-            {thread ? 'Post reply' : 'Post discussion'}
+            {thread ? ui('Post reply') : ui('Post discussion')}
           </button>
         </form>
       )}
-      {loading && <p role="status" className="text-sm text-slate-400">Loading discussions?</p>}
-      {!loading && !error && page?.items.length === 0 && <p className="text-sm text-slate-400">{thread ? 'No replies yet.' : 'No discussions yet.'}</p>}
+      {loading && <p role="status" className="text-sm text-slate-400">{ui("Loading discussions?")}</p>}
+      {!loading && !error && page?.items.length === 0 && <p className="text-sm text-slate-400">{thread ? ui('No replies yet.') : ui('No discussions yet.')}</p>}
       {page?.items.map(post => (
         <article key={post.id} className="space-y-2 rounded-xl border border-slate-800 bg-slate-950 p-4">
           {post.title && <h3 className="break-words font-semibold text-white">{post.title}</h3>}
@@ -152,11 +154,11 @@ export function CourseDiscussionForum({ courseId, endpoint, heading, request, mo
           </p>
           <p className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm">{post.body}</p>
           <div className="flex flex-wrap gap-2">
-            {!thread && <button type="button" className={button} disabled={busy || loading} onClick={() => navigate(post)}>Replies ({post.replyCount})</button>}
+            {!thread && <button type="button" className={button} disabled={busy || loading} onClick={() => navigate(post)}>{ui("Replies (")}{post.replyCount})</button>}
             {!thread && !moderator && (
               <button type="button" className={button} aria-pressed={post.upvoted} disabled={busy || loading}
                 onClick={() => void mutate(path + '/' + post.id + '/vote', 'PUT', { upvoted: !post.upvoted })}>
-                Upvote ({post.upvotes})
+                {ui("Upvote (")}{post.upvotes})
               </button>
             )}
             {moderator && (
@@ -169,18 +171,18 @@ export function CourseDiscussionForum({ courseId, endpoint, heading, request, mo
         </article>
       ))}
       {(previousOffsets.length > 0 || (page && page.nextOffset !== null)) && (
-        <nav aria-label="Discussion pages" className="flex gap-2">
+        <nav aria-label={ui("Discussion pages")} className="flex gap-2">
           <button type="button" className={button} disabled={busy || loading || previousOffsets.length === 0} onClick={() => {
             setOffset(previousOffsets[previousOffsets.length - 1]);
             setPreviousOffsets(previousOffsets.slice(0, -1));
             refresh();
-          }}>Previous</button>
+          }}>{ui("Previous")}</button>
           <button type="button" className={button} disabled={busy || loading || page?.nextOffset == null} onClick={() => {
             if (page?.nextOffset == null) return;
             setPreviousOffsets([...previousOffsets, offset]);
             setOffset(page.nextOffset);
             refresh();
-          }}>Next</button>
+          }}>{ui("Next")}</button>
         </nav>
       )}
     </section>

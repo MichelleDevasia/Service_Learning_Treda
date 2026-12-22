@@ -132,7 +132,7 @@ async def edit_my_profile(payload: PersonalEdit, request: Request,
         except Exception as exc:
             db.rollback()
             raise HTTPException(502, "Verification email failed. Changes were not saved.") from exc
-        if not result.delivered:
+        if not result.delivered and not result.saved_locally:
             db.rollback()
             raise HTTPException(502, "Verification email failed. Changes were not saved.")
         destination = "the development email folder" if result.provider == "console_file" else "your new inbox"

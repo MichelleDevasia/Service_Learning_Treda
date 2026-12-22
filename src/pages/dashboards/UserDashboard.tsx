@@ -1,3 +1,6 @@
+import {LivePanel} from '../../components/common/LiveClasses';
+import {LiveContext,useClasses} from '../../services/live';
+import { authService } from '../../services/authService';
 import React, { useState } from 'react';
 import {
   CourseLearningProvider,
@@ -15,7 +18,8 @@ import type { Course } from '../../types/course';
 const UserDashboardContent: React.FC = () => {
   const { userProfile, courses, loadCourseDetail } = useCourseLearning();
 
-  const [currentSection, setCurrentSection] = useState<UserNavSection>('courses');
+  const live = useClasses(authService);
+  const [currentSection, setCurrentSection] = useState<UserNavSection>(window.location.hash==='#live-classes'?'live-classes':'courses');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Sub-navigation within Courses Portal
@@ -44,6 +48,9 @@ const UserDashboardContent: React.FC = () => {
           currentSection={currentSection}
           onSelectSection={(sec) => {
             setCurrentSection(sec);
+            if (sec==='live-classes' || window.location.hash==='#live-classes') {
+              window.history.replaceState(null,'', '#'+sec);
+            }
             // Reset course learning subviews if changing section
             setSelectedCourse(null);
             setLearningCourse(null);
@@ -53,7 +60,9 @@ const UserDashboardContent: React.FC = () => {
         />
 
         {/* Main Content Area */}
+        <LiveContext.Provider value={live.rows}>
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <LivePanel rows={live.rows} error={live.error} show={currentSection==='live-classes'}/>
           {/* SECTION 1: COURSES PORTAL */}
           {currentSection === 'courses' && (
             <div>
@@ -99,6 +108,7 @@ const UserDashboardContent: React.FC = () => {
             </div>
           )}
         </main>
+        </LiveContext.Provider>
       </div>
     </div>
   );

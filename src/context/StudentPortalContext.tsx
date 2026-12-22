@@ -76,6 +76,7 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
   const [classSessionOwner, setClassSessionOwner] = useState<string | null>(null);
   const [classSessionsLoading, setClassSessionsLoading] = useState(useBackend);
   const [classSessionsError, setClassSessionsError] = useState('');
+  const [enrolmentRevision, setEnrolmentRevision] = useState(0);
   const [sessionRevision, setSessionRevision] = useState(0);
   const [calendar, setCalendar] = useState<{ userId: string; entries: CalendarEntry[]; error: string } | null>(null);
   const currentUserId = authService.getCurrentUser()?.id || null;
@@ -152,7 +153,13 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
       controller.abort();
       window.removeEventListener('focus', load);
     };
-  }, [useBackend, currentUserId, sessionRevision]);
+  }, [useBackend, currentUserId, sessionRevision, enrolmentRevision]);
+
+  useEffect(() => {
+    const refresh = () => setEnrolmentRevision(n => n + 1);
+    window.addEventListener('treda-enrolled-academic', refresh);
+    return () => window.removeEventListener('treda-enrolled-academic', refresh);
+  }, []);
 
   useEffect(() => {
     if (!useBackend || !currentUserId) return;
@@ -247,7 +254,7 @@ export const StudentPortalProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       mounted = false;
     };
-  }, [useBackend, currentUserId]);
+  }, [useBackend, currentUserId, enrolmentRevision]);
 
   const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<SubjectResourceCategory>('videos');

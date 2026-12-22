@@ -373,6 +373,13 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
     };
   };
 
+  const [enrolmentRevision, setEnrolmentRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setEnrolmentRevision(n => n + 1);
+    window.addEventListener('treda-enrolled-community', refresh);
+    return () => window.removeEventListener('treda-enrolled-community', refresh);
+  }, []);
+
   useEffect(() => {
     if (!useBackend || !currentUserId) return;
     let mounted = true;
@@ -451,7 +458,7 @@ export const CourseLearningProvider: React.FC<{ children: React.ReactNode }> = (
       mounted = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useBackend, currentUserId]);
+  }, [useBackend, currentUserId, enrolmentRevision]);
 
   const loadCourseProgress = async (courseId: string): Promise<BackendCourseProgress | null> => {
     if (!useBackend) return null;

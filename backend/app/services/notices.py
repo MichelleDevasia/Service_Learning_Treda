@@ -73,6 +73,13 @@ def collect(db, session):
                     remind(row.id, f"Class · {row.title} · {scope['label']}", row.starts_at)
         return messages
 
+    from app.services.live import visible, status
+    lessons = visible(db, user)
+    live_sessions = {lesson.session_id for lesson in lessons}
+    for lesson in lessons:
+        if lesson.state != "completed":
+            add(lesson.id, f"{status(lesson).title()} - {lesson.title} - {utc(lesson.starts_at).astimezone(campus_time):%d %b %Y, %H:%M} IST")
+
     submitted = set()
     for row, title in db.execute(select(Submission, Assignment.title).join(Assignment)
                                  .where(Submission.student_id == uid)):
@@ -115,6 +122,8 @@ def collect(db, session):
                     elif event["eventDate"] and today <= event["eventDate"] <= today + timedelta(days=7):
                         add(key, f"Exam · {title} · {event['eventDate']}")
             for row in student_sessions(session, db):
+                if row["id"] in live_sessions:
+                    continue
                 remind(row["id"], "Class · " + row["title"], row["startsAt"])
 
     for result in db.scalars(select(Result).where(Result.student_id == uid, Result.released.is_(True))):

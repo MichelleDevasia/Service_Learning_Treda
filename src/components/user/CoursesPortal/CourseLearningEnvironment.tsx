@@ -1,5 +1,6 @@
 import { ProtectedVideoPlayer } from '../../student/ClassPortal/ProtectedVideoPlayer';
 import { useVideoWatchPolicy } from '../../../hooks/useVideoWatchPolicy';
+import { useStudentText } from '../../../i18n/useStudentText';
 import { courseAccessLabel, useCourseAccessExpired } from '../../../services/courseAccess';
 import { CourseBookings } from './CourseBookings';
 import { CourseFinals } from './CourseFinals';
@@ -41,6 +42,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   course,
   onExit,
 }) => {
+  const ui = useStudentText();
   const {
     getProgress,
     calculateCourseProgressPercentage,
@@ -979,13 +981,13 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           <button
             onClick={onExit}
             className="p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white cursor-pointer transition-colors"
-            title="Return to Course Overview"
+            title={ui("Return to Course Overview")}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="min-w-0">
             <span className="text-[10px] font-mono text-teal-400 font-bold uppercase tracking-wider block">
-              Active Learning Environment • {course.level}
+              {ui("Active Learning Environment •")} {course.level}
             </span>
             <h1 className="text-sm sm:text-base font-bold text-white truncate max-w-md sm:max-w-xl">
               {course.title}
@@ -998,13 +1000,13 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           <div className="w-40 sm:w-52 text-right">
             <div className="flex justify-between text-xs mb-1">
               <span className="text-slate-400 font-medium">
-                {backendProgress?.isCompleted ? 'Course Completed' : 'Course Progress'}
+                {backendProgress?.isCompleted ? ui('Course Completed') : ui('Course Progress')}
               </span>
               <span className="font-mono font-bold text-teal-400">{overallPct}%</span>
             </div>
             {backendProgress?.isCompleted && backendProgress.completedAt && (
               <p className="text-[10px] text-emerald-300 mt-1">
-                Completed on {new Date(backendProgress.completedAt).toLocaleDateString()}
+                {ui("Completed on")} {new Date(backendProgress.completedAt).toLocaleDateString()}
               </p>
             )}
             <div className="w-full h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
@@ -1041,20 +1043,20 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             }`}
           >
             {tab.icon}
-            <span>{tab.label}</span>
+            <span>{ui(tab.label)}</span>
           </button>
         ))}
       </div>
 
       {/* TAB 1: MODULAR LEARNING ENVIRONMENT */}
       {expired && (learningTab === 'learn' || learningTab === 'discussions') &&
-        <p className="rounded-xl bg-slate-900 p-4 text-slate-200">Access has ended. You can still view your progress, finals and certificates.</p>}
+        <p className="rounded-xl bg-slate-900 p-4 text-slate-200">{ui("Access has ended. You can still view your progress, finals and certificates.")}</p>}
       {!expired && learningTab === 'learn' && !currentModule && (
         <div className="p-10 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-4">
           <BookOpen className="w-10 h-10 text-slate-500 mx-auto" />
-          <h3 className="text-base font-bold text-white">Course Content Not Available Yet</h3>
+          <h3 className="text-base font-bold text-white">{ui("Course Content Not Available Yet")}</h3>
           <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
-            No published modules or lessons are currently available for this course. Please check back soon or return to the course overview.
+            {ui("No published modules or lessons are currently available for this course. Please check back soon or return to the course overview.")}
           </p>
           <button
             type="button"
@@ -1062,7 +1064,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Course Overview</span>
+            <span>{ui("Back to Course Overview")}</span>
           </button>
         </div>
       )}
@@ -1094,7 +1096,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>Assignment ({useBackend ? activities.data?.assignments.length ?? '...' : currentModule.assignments.length})</span>
+                  <span>{ui("Assignment")} ({useBackend ? activities.data?.assignments.length ?? '...' : currentModule.assignments.length})</span>
                 </button>
 
                 <button
@@ -1106,7 +1108,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   }`}
                 >
                   <HelpCircle className="w-3.5 h-3.5" />
-                  <span>Module Quiz ({useBackend ? activities.data?.quizzes.length ?? '...' : currentModule.quizzes.length})</span>
+                  <span>{ui("Module Quiz (")}{useBackend ? activities.data?.quizzes.length ?? '...' : currentModule.quizzes.length})</span>
                 </button>
               </div>
 
@@ -1115,7 +1117,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   const modProg = backendProgress?.modules.find((m) => m.moduleId === currentModule.id);
                   return (
                     <span className={modProg?.isCompleted ? 'text-emerald-300 font-semibold' : 'text-teal-400 font-semibold'}>
-                      Module: {currentModulePct}%
+                      {ui("Module:")} {currentModulePct}%
                       {modProg
                         ? modProg.isCompleted
                           ? ' (Completed)'
@@ -1125,7 +1127,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   );
                 })()}
                 <span className="text-slate-400">
-                  Est. Duration: {currentModule.estimatedMinutes} Mins
+                  {ui("Est. Duration:")} {currentModule.estimatedMinutes} {ui("Mins")}
                 </span>
               </div>
             </div>
@@ -1141,8 +1143,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             {activeActivityType === 'video' && !activeVideo && (
               <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400 space-y-2">
                 <Video className="w-8 h-8 text-slate-600 mx-auto" />
-                <p className="font-semibold text-slate-200">No lessons published in this module yet.</p>
-                <p>Check the assignment and quiz tabs for other activities.</p>
+                <p className="font-semibold text-slate-200">{ui("No lessons published in this module yet.")}</p>
+                <p>{ui("Check the assignment and quiz tabs for other activities.")}</p>
               </div>
             )}
             {activeActivityType === 'video' && activeVideo && (
@@ -1171,7 +1173,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                 {/* Lesson Content Viewer (supports video, document, text, external_resource) */}
                 {lessonLoading && (
                   <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 text-xs text-slate-300">
-                    Loading lesson content...
+                    {ui("Loading lesson content...")}
                   </div>
                 )}
                 {lessonError && (
@@ -1198,14 +1200,14 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                           isCompleted={useBackend ? !!activeStatus?.isCompleted : isVideoDone(activeVideo.id)}
                           onCompleted={() => useBackend ? void refreshProgress() : handleCompleteActiveVideo()}
                         />
-                      ) : <p role="status">No playable video is configured for this lesson.</p>
+                      ) : <p role="status">{ui("No video stream URL is configured for this lesson yet.")}</p>
                     )}
 
                     {useBackend && lessonDetail?.lessonType === 'document' && (
                       <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 text-left">
                         <div className="flex items-center gap-2 text-teal-400 text-xs font-bold uppercase tracking-wider">
                           <FileText className="w-4 h-4" />
-                          <span>Document Lesson</span>
+                          <span>{ui("Document Lesson")}</span>
                         </div>
                         <p className="text-xs text-slate-300">{lessonDetail.description || 'Review the attached lesson document below.'}</p>
                         {lessonDetail.resourceUrl && (
@@ -1216,7 +1218,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold"
                           >
                             <Download className="w-3.5 h-3.5" />
-                            <span>Open Lesson Document</span>
+                            <span>{ui("Open Lesson Document")}</span>
                           </a>
                         )}
                       </div>
@@ -1226,7 +1228,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                       <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 text-left">
                         <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
                           <BookOpen className="w-4 h-4" />
-                          <span>Reading Lesson</span>
+                          <span>{ui("Reading Lesson")}</span>
                         </div>
                         <div className="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
                           {lessonDetail.contentText || lessonDetail.description || 'No reading content provided.'}
@@ -1238,7 +1240,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                           return lp?.isCompleted ? (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-semibold border border-emerald-500/30">
                               <CheckCircle2 className="w-3.5 h-3.5" />
-                              Lesson Completed
+                              {ui("Lesson Completed")}
                             </span>
                           ) : (
                             <button
@@ -1268,7 +1270,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                       <div className="p-6 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 text-left">
                         <div className="flex items-center gap-2 text-blue-400 text-xs font-bold uppercase tracking-wider">
                           <ExternalLink className="w-4 h-4" />
-                          <span>External Learning Resource</span>
+                          <span>{ui("External Learning Resource")}</span>
                         </div>
                         <p className="text-xs text-slate-300">{lessonDetail.description || 'Open the external resource to complete this lesson.'}</p>
                         <div className="flex flex-wrap items-center gap-3">
@@ -1280,7 +1282,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
-                              <span>Launch External Resource</span>
+                              <span>{ui("Launch External Resource")}</span>
                             </a>
                           )}
                           {(() => {
@@ -1290,7 +1292,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                             return lp?.isCompleted ? (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-semibold border border-emerald-500/30">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                Lesson Completed
+                                {ui("Lesson Completed")}
                               </span>
                             ) : (
                               <button
@@ -1320,10 +1322,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     {useBackend && (
                       <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3 text-left">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                          Attached Learning Materials ({lessonDetail?.materials.length || 0})
+                          {ui("Attached Learning Materials (")}{lessonDetail?.materials.length || 0})
                         </h3>
                         {!lessonDetail || lessonDetail.materials.length === 0 ? (
-                          <p className="text-xs text-slate-500">No additional learning materials attached to this lesson.</p>
+                          <p className="text-xs text-slate-500">{ui("No additional learning materials attached to this lesson.")}</p>
                         ) : (
                           <div className="space-y-2">
                             {lessonDetail.materials.map((mat) => (
@@ -1353,7 +1355,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                         className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-xs text-white font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
                                       >
                                         <BookOpen className="w-3.5 h-3.5" />
-                                        <span>{docViewerLoading ? 'Opening...' : 'View'}</span>
+                                        <span>{docViewerLoading ? ui('Opening...') : ui('View')}</span>
                                       </button>
                                       <button
                                         type="button"
@@ -1392,7 +1394,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                         className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-teal-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
                                       >
                                         <Download className="w-3.5 h-3.5" />
-                                        <span>Download</span>
+                                        <span>{ui("Download")}</span>
                                       </button>
                                     </div>
                                   ) : (
@@ -1403,7 +1405,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                       className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-teal-300 font-semibold shrink-0 inline-flex items-center gap-1"
                                     >
                                       <ExternalLink className="w-3.5 h-3.5" />
-                                      <span>Open</span>
+                                      <span>{ui("Open")}</span>
                                     </a>
                                   )
                                 )}
@@ -1420,7 +1422,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <span className="text-xs font-mono text-teal-400 font-semibold">
-                        Module {currentModule.number} • {useBackend ? 'Lesson' : 'Video Lecture'}
+                        {ui("Module")} {currentModule.number} • {useBackend ? ui('Lesson') : 'Video Lecture'}
                       </span>
                       <h2 className="text-base sm:text-lg font-bold text-white">
                         {activeVideo.title}
@@ -1429,7 +1431,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
 
                     {useBackend ? (
                       <span role="status" className="text-xs font-semibold text-teal-300">
-                        {activeStatus?.isCompleted ? 'Lesson completed' : activeStatus?.pendingReason || 'Checking lesson progress...'}
+                        {activeStatus?.isCompleted ? ui('Lesson completed') : activeStatus?.pendingReason || 'Checking lesson progress...'}
                       </span>
                     ) : (
                       <button
@@ -1442,13 +1444,13 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                         }`}
                       >
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>{isVideoDone(activeVideo.id) ? 'Completed ✓' : 'Mark as Complete'}</span>
+                        <span>{isVideoDone(activeVideo.id) ? 'Completed ✓' : ui('Mark as Complete')}</span>
                       </button>
                     )}
                   </div>
                   {saveError && <p role="alert" className="text-xs text-rose-300">{saveError}</p>}
                   {progressError && <button type="button" className="text-xs text-amber-300" onClick={refreshProgress}>
-                    Progress unavailable. Retry
+                    {ui("Progress unavailable. Retry")}
                   </button>}
 
                   <p className="text-xs text-slate-300 leading-relaxed">
@@ -1457,7 +1459,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
 
                   <div className="pt-3 border-t border-slate-800 space-y-1.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                      Core Learning Takeaways:
+                      {ui("Core Learning Takeaways:")}
                     </span>
                     <ul className="space-y-1 text-xs text-slate-300">
                       {activeVideo.keyTakeaways.map((takeaway, i) => (
@@ -1480,7 +1482,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
                       <div>
                         <span className="text-xs font-mono text-amber-400 font-semibold">
-                          Module {currentModule.number} Assignment
+                          {ui("Module")} {currentModule.number} {ui("Assignment")}
                         </span>
                         <h3 className="text-base font-bold text-white">
                           {activeAssignment.title}
@@ -1494,7 +1496,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                             : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                         }`}
                       >
-                        {isAssignmentDone(activeAssignment.id) ? 'Submitted for Review' : 'Pending Submission'}
+                        {isAssignmentDone(activeAssignment.id) ? 'Submitted for Review' : ui('Pending Submission')}
                       </span>
                     </div>
 
@@ -1503,19 +1505,19 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     </p>
 
                     <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2 text-xs">
-                      <strong className="text-white block font-semibold">Detailed Instructions:</strong>
+                      <strong className="text-white block font-semibold">{ui("Detailed Instructions:")}</strong>
                       <p className="text-slate-300 leading-relaxed">{activeAssignment.instructions}</p>
                       <div className="flex items-center gap-4 text-[11px] text-slate-400 pt-2 border-t border-slate-900">
-                        <span>Expected Time: <strong className="text-white">{activeAssignment.estimatedMinutes} Minutes</strong></span>
+                        <span>{ui("Expected Time:")} <strong className="text-white">{activeAssignment.estimatedMinutes} {ui("Minutes")}</strong></span>
                         <span>•</span>
-                        <span>Maximum Score: <strong className="text-white">{activeAssignment.maxMarks} Marks</strong></span>
+                        <span>{ui("Maximum Score:")} <strong className="text-white">{activeAssignment.maxMarks} {ui("Marks")}</strong></span>
                       </div>
                     </div>
 
                     {/* Rubric */}
                     <div className="space-y-1">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Grading Criteria:
+                        {ui("Grading Criteria:")}
                       </span>
                       <div className="flex flex-wrap gap-2 text-xs">
                         {activeAssignment.rubric.map((r, i) => (
@@ -1529,7 +1531,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     {assignmentSubmittedBanner && (
                       <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-700 text-xs text-emerald-200 flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Assignment submitted successfully! Module completion percentage updated.</span>
+                        <span>{ui("Assignment submitted successfully! Module completion percentage updated.")}</span>
                       </div>
                     )}
 
@@ -1537,7 +1539,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     <form onSubmit={handleSubmitAssignmentForm} className="pt-2 space-y-3">
                       <div>
                         <label className="block text-xs font-semibold text-slate-300 mb-1">
-                          Upload Assignment File / Document
+                          {ui("Upload Assignment File / Document")}
                         </label>
                         <div className="flex items-center gap-2">
                           <input
@@ -1555,7 +1557,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                             className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-teal-400 text-xs font-semibold cursor-pointer border border-slate-700 inline-flex items-center gap-1.5"
                           >
                             <Upload className="w-3.5 h-3.5" />
-                            <span>Choose Document (PDF/DOCX)</span>
+                            <span>{ui("Choose Document (PDF/DOCX)")}</span>
                           </label>
                           <span className="text-xs text-slate-400 truncate">
                             {assignmentFile || 'No file chosen (A standard template will be submitted if omitted)'}
@@ -1586,7 +1588,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   </div>
                 ) : (
                   <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400">
-                    No assignment required for this module.
+                    {ui("No assignment required for this module.")}
                   </div>
                 )}
               </div>
@@ -1600,14 +1602,14 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
                       <div>
                         <span className="text-xs font-mono text-blue-400 font-semibold">
-                          Module {currentModule.number} Knowledge Check
+                          {ui("Module")} {currentModule.number} {ui("Knowledge Check")}
                         </span>
                         <h3 className="text-base font-bold text-white">
                           {activeQuiz.title}
                         </h3>
                       </div>
                       <span className="text-xs text-slate-400">
-                        {activeQuiz.questions.length} Questions • Pass: {activeQuiz.passingScore}%
+                        {activeQuiz.questions.length} {ui("Questions • Pass:")} {activeQuiz.passingScore}%
                       </span>
                     </div>
 
@@ -1623,7 +1625,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                           {quizScoreCard.passed ? 'Quiz Passed! (+ Module Progress Updated)' : 'Score: ' + quizScoreCard.score + '%'}
                         </strong>
                         <p>
-                          Your calculated score: <strong>{quizScoreCard.score}%</strong>. Detailed correct answers are highlighted below.
+                          {ui("Your calculated score:")} <strong>{quizScoreCard.score}%</strong>. Detailed correct answers are highlighted below.
                         </p>
                       </div>
                     )}
@@ -1673,7 +1675,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
 
                             {quizScoreCard && (
                               <p className="text-[11px] text-teal-300 pt-1 leading-relaxed">
-                                <strong>Rationale:</strong> {q.explanation}
+                                <strong>{ui("Rationale:")}</strong> {q.explanation}
                               </p>
                             )}
                           </div>
@@ -1690,21 +1692,21 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                           }}
                           className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold cursor-pointer"
                         >
-                          Retake Quiz
+                          {ui("Retake Quiz")}
                         </button>
                       ) : (
                         <button
                           onClick={handleScoreModuleQuiz}
                           className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors shadow"
                         >
-                          Submit Quiz Answers
+                          {ui("Submit Quiz Answers")}
                         </button>
                       )}
                     </div>
                   </div>
                 ) : (
                   <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400">
-                    No quiz attached to this module.
+                    {ui("No quiz attached to this module.")}
                   </div>
                 )}
               </div>
@@ -1716,10 +1718,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Course Modules ({course.modules.length})
+                  {ui("Course Modules (")}{course.modules.length})
                 </span>
                 <span className="text-xs font-bold text-teal-400">
-                  Module {currentModule.number} of {course.modules.length}
+                  {ui("Module")} {currentModule.number} {ui("of")} {course.modules.length}
                 </span>
               </div>
 
@@ -1743,10 +1745,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-teal-400">
-                          Module {mod.number}
+                          {ui("Module")} {mod.number}
                         </span>
                         <span className="text-[10px] font-mono font-bold text-slate-400">
-                          {modPct}% Completed
+                          {modPct}{ui("% Completed")}
                         </span>
                       </div>
 
@@ -1773,7 +1775,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   onClick={() => selectModule(activeModuleIndex - 1)}
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-slate-200 cursor-pointer disabled:cursor-not-allowed"
                 >
-                  Previous Module
+                  {ui("Previous Module")}
                 </button>
                 <button
                   disabled={activeModuleIndex === course.modules.length - 1 || blocked(activeModuleIndex + 1)}
@@ -1781,7 +1783,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   onClick={() => selectModule(activeModuleIndex + 1)}
                   className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed"
                 >
-                  Next Module
+                  {ui("Next Module")}
                 </button>
               </div>
             </div>
@@ -1810,7 +1812,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors shadow self-start sm:self-auto"
             >
               <MessageSquare className="w-4 h-4" />
-              <span>Post New Question</span>
+              <span>{ui("Post New Question")}</span>
             </button>
           </div>
 
@@ -1819,7 +1821,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             {courseDiscussions.length === 0 ? (
               <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400 space-y-2">
                 <MessageSquare className="w-8 h-8 text-slate-600 mx-auto" />
-                <p className="font-semibold text-slate-200">No discussions started yet.</p>
+                <p className="font-semibold text-slate-200">{ui("No discussions started yet.")}</p>
                 <p>Be the first to post a question or clinical reflection for this course.</p>
               </div>
             ) : (
@@ -1870,7 +1872,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                         </strong>
                         {reply.isInstructor && (
                           <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-teal-500/20 text-teal-300 border border-teal-500/40">
-                            Faculty Answer
+                            {ui("Faculty Answer")}
                           </span>
                         )}
                         <span className="text-[10px] text-slate-500">• {reply.date}</span>
@@ -1925,7 +1927,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   <X className="w-5 h-5" />
                 </button>
 
-                <h3 className="text-base font-bold text-white">Post New Discussion Topic</h3>
+                <h3 className="text-base font-bold text-white">{ui("Post New Discussion Topic")}</h3>
 
                 <form
                   onSubmit={(e) => {
@@ -1940,7 +1942,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                 >
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      Question / Topic Headline
+                      {ui("Question / Topic Headline")}
                     </label>
                     <input
                       type="text"
@@ -1954,7 +1956,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      Category Tag
+                      {ui("Category Tag")}
                     </label>
                     <select
                       value={newThreadTag}
@@ -1988,13 +1990,13 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                       onClick={() => setShowNewThreadModal(false)}
                       className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer"
                     >
-                      Cancel
+                      {ui("Cancel")}
                     </button>
                     <button
                       type="submit"
                       className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer"
                     >
-                      Publish Topic
+                      {ui("Publish Topic")}
                     </button>
                   </div>
                 </form>
@@ -2054,7 +2056,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                           <h5 className="font-bold text-white text-sm">{trainer.trainerName}</h5>
                           {isSelected && (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-teal-500/20 text-teal-300 border border-teal-500/40">
-                              Selected
+                              {ui("Selected")}
                             </span>
                           )}
                         </div>
@@ -2131,7 +2133,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   type="submit"
                   className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors shadow-lg"
                 >
-                  Submit Session Request
+                  {ui("Submit Session Request")}
                 </button>
               </form>
             </div>
@@ -2141,7 +2143,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
             <h4 className="text-sm font-bold text-white">Your Booked Trainer Consultations</h4>
             {sessionBookings.length === 0 ? (
-              <p className="text-xs text-slate-400">No sessions scheduled yet.</p>
+              <p className="text-xs text-slate-400">{ui("No sessions scheduled yet.")}</p>
             ) : (
               <div className="space-y-2">
                 {sessionBookings.map((b) => (
@@ -2152,7 +2154,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     <div>
                       <strong className="text-white block">{b.trainerName}</strong>
                       <span className="text-slate-400 text-[11px]">
-                        Slot: {b.date} at {b.timeSlot} • Agenda: &ldquo;{b.notes}&rdquo;
+                        {ui("Slot:")} {b.date} at {b.timeSlot} • Agenda: &ldquo;{b.notes}&rdquo;
                       </span>
                     </div>
                     <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-teal-500/20 text-teal-300 border border-teal-500/40 self-start sm:self-auto">
@@ -2177,7 +2179,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   onClick={() => setBookingSuccessModal(false)}
                   className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer"
                 >
-                  Close & View Schedule
+                  {ui("Close & View Schedule")}
                 </button>
               </div>
             </div>
@@ -2203,11 +2205,11 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               {course.finalAssessment.instructions}
             </p>
             <div className="flex flex-wrap gap-4 text-xs text-slate-400 pt-2 border-t border-slate-800">
-              <span>Duration: <strong className="text-white">{course.finalAssessment.durationMinutes} Minutes</strong></span>
+              <span>{ui("Duration:")} <strong className="text-white">{course.finalAssessment.durationMinutes} {ui("Minutes")}</strong></span>
               <span>•</span>
-              <span>Total Questions: <strong className="text-white">{course.finalAssessment.questions.length} MCQs</strong></span>
+              <span>{ui("Total Questions:")} <strong className="text-white">{course.finalAssessment.questions.length} MCQs</strong></span>
               <span>•</span>
-              <span>Passing Threshold: <strong className="text-teal-400">{course.finalAssessment.passingPercentage}%</strong></span>
+              <span>{ui("Passing Threshold:")} <strong className="text-teal-400">{course.finalAssessment.passingPercentage}%</strong></span>
             </div>
           </div>
 
@@ -2223,7 +2225,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   {faResult.passed ? 'Congratulations! You Passed the Final Assessment!' : 'Assessment Attempt Recorded'}
                 </h3>
                 <p className="text-xs text-slate-200">
-                  Final Examination Score: <strong className="text-lg text-white">{faResult.score}%</strong> (Passing benchmark: {course.finalAssessment.passingPercentage}%)
+                  {ui("Final Examination Score:")} <strong className="text-lg text-white">{faResult.score}%</strong> (Passing benchmark: {course.finalAssessment.passingPercentage}%)
                 </p>
                 {faResult.passed && (
                   <p className="text-xs text-emerald-300 pt-1 font-semibold">
@@ -2240,7 +2242,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   }}
                   className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold hover:bg-slate-700 cursor-pointer"
                 >
-                  Retake Assessment
+                  {ui("Retake Assessment")}
                 </button>
                 {faResult.passed && (
                   <button
@@ -2257,8 +2259,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               {course.finalAssessment.questions.length === 0 ? (
                 <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400 space-y-2">
                   <Award className="w-8 h-8 text-slate-600 mx-auto" />
-                  <p className="font-semibold text-slate-200">Final Assessment Not Configured Yet</p>
-                  <p>No final examination questions are available for this course yet.</p>
+                  <p className="font-semibold text-slate-200">{ui("Final Assessment Not Configured Yet")}</p>
+                  <p>{ui("No final examination questions are available for this course yet.")}</p>
                 </div>
               ) : (
                 <>
@@ -2270,7 +2272,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3"
                   >
                     <h4 className="text-xs sm:text-sm font-semibold text-white">
-                      Question {qIndex + 1}: {q.question}
+                      {ui("Question")} {qIndex + 1}: {q.question}
                     </h4>
 
                     <div className="space-y-2">
@@ -2300,14 +2302,14 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
 
               <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-between">
                 <span className="text-xs text-slate-400">
-                  Answered {Object.keys(faAnswers).length} of {course.finalAssessment.questions.length} questions
+                  {ui("Answered")} {Object.keys(faAnswers).length} {ui("of")} {course.finalAssessment.questions.length} {ui("questions")}
                 </span>
                 <button
                   onClick={handleScoreFinalAssessment}
                   disabled={Object.keys(faAnswers).length === 0}
                   className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer transition-colors shadow"
                 >
-                  Submit Final Assessment
+                  {ui("Submit Final Assessment")}
                 </button>
               </div>
                 </>
@@ -2321,9 +2323,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
       {learningTab === 'feedback' && (
         <div className="max-w-2xl mx-auto space-y-6">
           <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-2 text-center">
-            <h3 className="text-base font-bold text-white">Course Feedback & Quality Evaluation</h3>
+            <h3 className="text-base font-bold text-white">{ui("Course Feedback & Quality Evaluation")}</h3>
             <p className="text-xs text-slate-400">
-              Help TREDA Academic Directorate maintain institutional excellence in mental health instruction.
+              {ui("Help TREDA Academic Directorate maintain institutional excellence in mental health instruction.")}
             </p>
           </div>
 
@@ -2336,7 +2338,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               )}
               {backendFeedbackForms.length === 0 ? (
                 <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400">
-                  No feedback form has been published for this course yet.
+                  {ui("No feedback form has been published for this course yet.")}
                 </div>
               ) : (
                 backendFeedbackForms.map(({ form, hasSubmitted }) => (
@@ -2360,7 +2362,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                             : 'bg-amber-500/20 text-amber-300'
                         }`}
                       >
-                        {hasSubmitted ? 'Submitted' : 'Pending'}
+                        {hasSubmitted ? ui('Submitted') : ui('Pending')}
                       </span>
                     </div>
 
@@ -2368,10 +2370,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                       <div className="p-6 rounded-xl bg-emerald-950/40 border border-emerald-700/60 text-center space-y-2">
                         <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
                         <div className="text-sm font-bold text-white">
-                          Feedback Submitted!
+                          {ui("Feedback Submitted!")}
                         </div>
                         <p className="text-xs text-emerald-300">
-                          Thank you. Your response has been recorded.
+                          {ui("Thank you. Your response has been recorded.")}
                         </p>
                       </div>
                     ) : (
@@ -2396,9 +2398,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                               <div className="font-semibold text-slate-100">
                                 {q.sequenceOrder}. {q.questionText}{' '}
                                 {q.isRequired ? (
-                                  <span className="text-rose-400">* Required</span>
+                                  <span className="text-rose-400">{ui("* Required")}</span>
                                 ) : (
-                                  <span className="text-slate-500">(Optional)</span>
+                                  <span className="text-slate-500">{ui("(Optional)")}</span>
                                 )}
                               </div>
 
@@ -2445,7 +2447,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                                       [q.id]: { ...prev[q.id], textValue: e.target.value },
                                     }))
                                   }
-                                  placeholder="Enter your feedback..."
+                                  placeholder={ui("Enter your feedback...")}
                                   className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white outline-none focus:border-teal-500"
                                 />
                               )}
@@ -2510,8 +2512,8 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                           className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white font-bold cursor-pointer"
                         >
                           {submittingBackendFeedback
-                            ? 'Submitting...'
-                            : 'Submit Course Feedback'}
+                            ? ui('Submitting...')
+                            : ui('Submit Course Feedback')}
                         </button>
                       </form>
                     )}
@@ -2522,7 +2524,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
           ) : feedbackSubmittedSuccess ? (
             <div className="p-8 rounded-2xl bg-emerald-950/40 border border-emerald-700 text-center space-y-3">
               <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
-              <h4 className="text-base font-bold text-white">Thank You for Your Evaluation!</h4>
+              <h4 className="text-base font-bold text-white">{ui("Thank You for Your Evaluation!")}</h4>
               <p className="text-xs text-emerald-300">
                 Your feedback has been submitted to the TREDA Curriculum Quality Assurance Board.
               </p>
@@ -2579,7 +2581,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                 type="submit"
                 className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer transition-colors shadow"
               >
-                Submit Course Evaluation
+                {ui("Submit Course Evaluation")}
               </button>
             </form>
           )}
@@ -2705,7 +2707,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                 onClick={closeDocumentViewer}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 font-semibold cursor-pointer"
               >
-                Close
+                {ui("Close")}
               </button>
             </div>
 
@@ -2730,9 +2732,9 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                         }}
                         className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-semibold cursor-pointer"
                       >
-                        Prev
+                        {ui("Prev")}
                       </button>
-                      <span>Page</span>
+                      <span>{ui("Page")}</span>
                       <input
                         type="number"
                         min={1}
@@ -2750,7 +2752,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                         }}
                         className="w-16 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white"
                       />
-                      <span>of {docViewer.totalPages}</span>
+                      <span>{ui("of")} {docViewer.totalPages}</span>
                       <button
                         type="button"
                         disabled={docViewer.currentPage >= docViewer.totalPages}
@@ -2763,7 +2765,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                         }}
                         className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-semibold cursor-pointer"
                       >
-                        Next
+                        {ui("Next")}
                       </button>
                     </div>
                     <button
@@ -2811,10 +2813,10 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                       }}
                       className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-white font-semibold cursor-pointer"
                     >
-                      Previous Section
+                      {ui("Previous Section")}
                     </button>
                     <span className="text-xs text-slate-400">
-                      Section {docViewer.currentPage} / {docViewer.totalPages}
+                      {ui("Section")} {docViewer.currentPage} / {docViewer.totalPages}
                     </span>
                     <button
                       type="button"
@@ -2830,7 +2832,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                       }}
                       className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-xs text-white font-semibold cursor-pointer"
                     >
-                      Next Section
+                      {ui("Next Section")}
                     </button>
                   </div>
                 </div>
@@ -2853,15 +2855,15 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     <span className="text-emerald-300 font-semibold">
                       {docViewer.rereadingRequired ? (
                         <span className="text-amber-300">
-                          Mandatory Rereading Cycle #{docViewer.rereadingCycleNumber || 1} ({docViewer.reviewPositionPolicy === 'previous_position' ? `Resumed p.${docViewer.startingPage}` : 'From Beginning'}) — Reach the end & complete full active reading time to unlock retake.
+                          {ui("Mandatory Rereading Cycle #")}{docViewer.rereadingCycleNumber || 1} ({docViewer.reviewPositionPolicy === 'previous_position' ? `Resumed p.${docViewer.startingPage}` : 'From Beginning'}{ui(") — Reach the end & complete full active reading time to unlock retake.")}
                         </span>
                       ) : docViewer.retakeUnlocked ? (
                         <span className="text-teal-300">
-                          Rereading Cycle #{docViewer.rereadingCycleNumber || 1} completed — assessment retake is now unlocked!
+                          {ui("Rereading Cycle #")}{docViewer.rereadingCycleNumber || 1} {ui("completed — assessment retake is now unlocked!")}
                         </span>
                       ) : (
                         <>
-                          Document completed
+                          {ui("Document completed")}
                           {docViewer.completedAt ? ` on ${new Date(docViewer.completedAt).toLocaleDateString()}` : ''}.
                           {docViewer.hasPublishedAssessment
                             ? docViewer.assessmentPassed
@@ -2873,22 +2875,22 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                     </span>
                   ) : !docViewer.effectiveRequiredReadingSeconds ? (
                     <span className="text-amber-300">
-                      Reading duration not configured yet by an administrator.
+                      {ui("Reading duration not configured yet by an administrator.")}
                     </span>
                   ) : !docViewer.reachedEnd ? (
-                    <span>Reach the end of the document and complete the required reading duration to unlock completion.</span>
+                    <span>{ui("Reach the end of the document and complete the required reading duration to unlock completion.")}</span>
                   ) : !docViewer.isEligibleForCompletion ? (
                     <span>
-                      Document end reached. Keep reading actively until{' '}
+                      {ui("Document end reached. Keep reading actively until")}{' '}
                       <strong className="text-white">
                         {Math.floor(docViewer.effectiveRequiredReadingSeconds / 60)}m{' '}
                         {docViewer.effectiveRequiredReadingSeconds % 60}s
                       </strong>{' '}
-                      is reached.
+                      {ui("is reached.")}
                     </span>
                   ) : (
                     <span className="text-teal-300 font-semibold">
-                      Reading requirements met. Confirm reading to continue.
+                      {ui("Reading requirements met. Confirm reading to continue.")}
                     </span>
                   )}
                   {docViewer.readingError && <p role="alert" className="text-rose-400">{docViewer.readingError}</p>}
@@ -2936,7 +2938,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
               <div>
                 <h3 className="text-sm font-bold text-white">{docAssessmentModal.title}</h3>
                 <p className="text-[11px] text-slate-400">
-                  3 Questions · Pass mark: 2 / 3 correct · Document v{docAssessmentModal.contentVersion}
+                  {ui("3 Questions · Pass mark: 2 / 3 correct · Document v")}{docAssessmentModal.contentVersion}
                 </p>
               </div>
               <button
@@ -2944,7 +2946,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                 onClick={() => setDocAssessmentModal(null)}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 font-semibold cursor-pointer"
               >
-                Close
+                {ui("Close")}
               </button>
             </div>
 
@@ -2978,23 +2980,23 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-300 mt-1">
-                      Submitted {new Date(docAssessmentModal.result.submittedAt).toLocaleString()}
+                      {ui("Submitted")} {new Date(docAssessmentModal.result.submittedAt).toLocaleString()}
                     </p>
                   </div>
 
                   {docAssessmentModal.result.triggeredRereadingCycle && (
                     <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-500/40 text-xs text-amber-200 space-y-2">
                       <p className="font-semibold">
-                        Mandatory Rereading Required (Cycle #{docAssessmentModal.result.triggeredRereadingCycle.cycleNumber})
+                        {ui("Mandatory Rereading Required (Cycle #")}{docAssessmentModal.result.triggeredRereadingCycle.cycleNumber})
                       </p>
                       <p className="text-[11px] text-amber-100/90">
-                        Starting Position:{' '}
+                        {ui("Starting Position:")}{' '}
                         <strong>
                           {docAssessmentModal.result.triggeredRereadingCycle.reviewPositionPolicy === 'previous_position'
                             ? `Previous Reading Position (Page/Section ${docAssessmentModal.result.triggeredRereadingCycle.startingPage})`
                             : 'Beginning of Document (Page/Section 1)'}
                         </strong>{' '}
-                        · Required Active Duration:{' '}
+                        {ui("· Required Active Duration:")}{' '}
                         <strong>{docAssessmentModal.result.triggeredRereadingCycle.requiredReadingSeconds}s</strong>
                       </p>
                       <button
@@ -3007,7 +3009,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                         }}
                         className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs cursor-pointer"
                       >
-                        Start Mandatory Rereading
+                        {ui("Start Mandatory Rereading")}
                       </button>
                     </div>
                   )}
@@ -3021,7 +3023,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                           {idx + 1}. {q.questionText}
                         </p>
                         <p className={fb?.isCorrect ? 'text-emerald-300' : 'text-rose-300'}>
-                          Your answer: {selOpt?.text || fb?.selectedOptionId} ({fb?.isCorrect ? 'Correct' : 'Incorrect'})
+                          {ui("Your answer:")} {selOpt?.text || fb?.selectedOptionId} ({fb?.isCorrect ? ui('Correct') : ui('Incorrect')})
                         </p>
                         {fb?.explanation && (
                           <p className="text-[11px] text-slate-400">{fb.explanation}</p>
@@ -3079,7 +3081,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   onClick={() => setDocAssessmentModal(null)}
                   className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 font-semibold cursor-pointer"
                 >
-                  Cancel
+                  {ui("Cancel")}
                 </button>
                 <button
                   type="button"
@@ -3087,7 +3089,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                   onClick={handleSubmitDocAssessment}
                   className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs text-white font-bold cursor-pointer"
                 >
-                  {docAssessmentModal.submitting ? 'Submitting...' : 'Submit Assessment'}
+                  {docAssessmentModal.submitting ? ui('Submitting...') : 'Submit Assessment'}
                 </button>
               </div>
             )}

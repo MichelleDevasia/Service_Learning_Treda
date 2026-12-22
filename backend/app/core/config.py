@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     # Frontend URLs & CORS
     CERTIFICATE_API_ORIGIN: str = ""
+    LIVE_API_URL: str = "http://localhost:8000"
     PORTAL_URL: str = "http://localhost:5173"
     ADMIN_URL: str = "http://localhost:5174"
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174"
@@ -80,6 +81,8 @@ class Settings(BaseSettings):
 
     # File Storage ("local" for dev; replaceable provider interface)
     STORAGE_PROVIDER: str = "local"
+    SUPABASE_STORAGE_PROJECT: str = ""
+    SUPABASE_STORAGE_SECRET_KEY: str = ""
     LOCAL_STORAGE_DIR: str = "storage/academic_materials"
     MAX_UPLOAD_SIZE_MB: int = 25
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ShieldCheck, RefreshCw, CheckCircle2, ShieldAlert } from 'lucide-react';
 
 interface CaptchaProps {
+  compact?: boolean;
   onVerify: (token: string) => void;
   onExpire?: () => void;
   error?: string;
@@ -82,7 +83,7 @@ const getRandomCaptchaCode = (): string => {
   return code;
 };
 
-export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) => {
+export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error, compact = false }) => {
   const useTurnstile = Boolean(TURNSTILE_SITE_KEY);
   const isProdMissingTurnstile = import.meta.env.PROD && !useTurnstile;
 
@@ -116,7 +117,7 @@ export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) =
         if (!active || !turnstileContainerRef.current) return;
         turnstileWidgetIdRef.current = api.render(turnstileContainerRef.current, {
           sitekey: TURNSTILE_SITE_KEY,
-          theme: 'dark',
+          theme: compact ? 'light' : 'dark',
           callback: (token: string) => {
             setIsVerified(true);
             setTurnstileError(null);
@@ -150,7 +151,7 @@ export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) =
         turnstileWidgetIdRef.current = null;
       }
     };
-  }, [useTurnstile]);
+  }, [compact, useTurnstile]);
 
   const generateNewChallenge = useCallback(() => {
     const newCode = getRandomCaptchaCode();
@@ -170,7 +171,7 @@ export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) =
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const palette = getComputedStyle(document.body);
-    ctx.fillStyle = palette.getPropertyValue('--sp-teal-dark').trim();
+    ctx.fillStyle = compact ? '#39232e' : palette.getPropertyValue('--sp-teal-dark').trim();
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const lineColors = ['#275c58', '#276967', '#285b58', '#397975'];
@@ -183,7 +184,7 @@ export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) =
       ctx.stroke();
     }
 
-    const letterColors = ['#fff', '#ffe5dc', '#d9fcf5', palette.getPropertyValue('--sp-bg').trim()];
+    const letterColors = compact ? ['#ffffff', '#f4d9df'] : ['#fff', '#ffe5dc', '#d9fcf5', palette.getPropertyValue('--sp-bg').trim()];
     ctx.font = 'bold 24px monospace';
     ctx.textBaseline = 'middle';
 
@@ -204,7 +205,7 @@ export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) =
       ctx.arc(Math.random() * canvas.width, Math.random() * canvas.height, 1, 0, Math.PI * 2);
       ctx.fill();
     }
-  }, [captchaCode, useTurnstile, isProdMissingTurnstile]);
+  }, [compact, captchaCode, useTurnstile, isProdMissingTurnstile]);
 
   useEffect(() => {
     if (!useTurnstile && !isProdMissingTurnstile && captchaCode) {
@@ -242,11 +243,11 @@ export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) =
   }
 
   return (
-    <div className="w-full my-3 space-y-2 text-left">
+    <div className="captcha-box w-full my-3 space-y-2 text-left">
       <div className="flex items-center justify-between">
         <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Security Verification {useTurnstile ? '(Turnstile)' : '(Dev CAPTCHA)'}</span>
+          <span>{compact ? 'Security check' : 'Security Verification ' + (useTurnstile ? '(Turnstile)' : '(Dev CAPTCHA)')}</span>
           <span className="text-emerald-400">*</span>
         </label>
         {isVerified && (
@@ -320,7 +321,7 @@ export const Captcha: React.FC<CaptchaProps> = ({ onVerify, onExpire, error }) =
                   }}
                   disabled={isVerified}
                   maxLength={6}
-                  placeholder="Enter 5-character code"
+                  aria-label="Security code" placeholder={compact ? 'Enter code' : 'Enter 5-character code'}
                   className={`w-full px-3 py-2 rounded-xl text-center font-mono font-bold tracking-widest text-sm bg-slate-950 border transition-all uppercase placeholder:normal-case placeholder:font-normal placeholder:tracking-normal placeholder:text-xs text-white focus:outline-none ${
                     isVerified
                       ? 'border-emerald-500 bg-emerald-950/40 text-emerald-300'

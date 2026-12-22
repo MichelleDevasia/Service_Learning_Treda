@@ -1,3 +1,4 @@
+import {LiveClasses} from './pages/LiveClasses';
 import { FacultyWorkspace } from './pages/FacultyWorkspace';
 import { useDashboardSummary } from './services/adminOperations';
 import React, { useState, useEffect } from 'react';
@@ -16,6 +17,7 @@ import { CourseManagerCMS } from './pages/lms/CourseManagerCMS';
 import { CourseFeedbackCMS } from './pages/lms/CourseFeedbackCMS';
 import { AssessmentManagerCMS } from './pages/lms/AssessmentManagerCMS';
 import { SessionBookingsCMS } from './pages/operations/SessionBookingsCMS';
+import { EnrolledStudents } from './pages/EnrolledStudents';
 import { UserManagerCMS } from './pages/users/UserManagerCMS';
 import { AuditLogsCMS } from './pages/users/AuditLogsCMS';
 
@@ -40,6 +42,7 @@ export const AdminApp: React.FC = () => {
     setCurrentPath('/');
   };
 
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
   useEffect(() => {
     if (['/activate-account', '/reset-password'].includes(currentPath)) {
       return;
@@ -53,6 +56,8 @@ export const AdminApp: React.FC = () => {
       if (!mounted) return;
       setIsAuthenticated(!!adminUser);
       setIsCheckingSession(false);
+    }).catch(() => {
+      if (mounted) setSessionUnavailable(true);
     });
     return () => {
       mounted = false;
@@ -76,6 +81,14 @@ export const AdminApp: React.FC = () => {
 
   if (currentPath === '/reset-password') {
     return <AdminResetPasswordPage onReturnToLogin={navigateToLogin} />;
+  }
+
+  if (sessionUnavailable) {
+    return <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-950 p-6 text-center text-slate-200">
+      <p role="alert">Unable to reach the TREDA server to verify your session.</p>
+      <button className="rounded-lg bg-amber-400 px-4 py-2 font-semibold text-slate-950"
+        onClick={() => window.location.reload()}>Retry connection</button>
+    </main>;
   }
 
   if (isCheckingSession) {
@@ -102,6 +115,7 @@ export const AdminApp: React.FC = () => {
       {currentSection === 'dashboard' && (
         <AdminDashboardOverview onNavigate={setCurrentSection} dashboard={dashboard} />
       )}
+      {currentSection.startsWith('live-') && <LiveClasses key={currentSection} page={currentSection}/>}
       {currentSection === 'cms-login' && <LoginPageCMS />}
       {currentSection === 'publications' && <PublicationsCMS />}
       {currentSection === 'academic-lms' && <AcademicProgramsCMS />}
@@ -110,6 +124,7 @@ export const AdminApp: React.FC = () => {
       {currentSection === 'course-feedback' && <CourseFeedbackCMS />}
       {currentSection === 'assessments' && <AssessmentManagerCMS />}
       {currentSection === 'bookings' && <SessionBookingsCMS />}
+      {currentSection === 'enrolled-students' && <EnrolledStudents />}
       {currentSection === 'users' && <UserManagerCMS />}
       {currentSection === 'audit' && <AuditLogsCMS />}
     </AdminLayout>

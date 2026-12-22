@@ -24,6 +24,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const pendingBookings = usePendingBookings();
 
   const sectionTitles: Record<AdminSection, string> = {
+    'live-all':'All Classes', 'live-overview':'Live Classes', 'live-schedule':'Schedule Class', 'live-now':'Live Now',
     dashboard: 'Operational Dashboard',
     'cms-login': 'Login Page Content Management System',
     'academic-lms': 'Academic Programs & Curricula (Student LMS)',
@@ -33,6 +34,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     'course-feedback': 'Course Feedback Management',
     assessments: 'Assessments, Grading & Quizzes',
     bookings: '1-on-1 Sessions & Consultation Scheduling',
+    'enrolled-students': 'Enrolled Students',
     users: 'Identity Governance & User Directory',
     audit: 'Administrative Audit Trails & Logs',
   };

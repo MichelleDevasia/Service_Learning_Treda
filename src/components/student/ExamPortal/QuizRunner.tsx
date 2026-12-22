@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Clock,
@@ -18,6 +19,7 @@ interface QuizRunnerProps {
 }
 
 export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
+  const ui = useStudentText();
   const { recordQuizSubmission, quizSubmissions } = useStudentPortal();
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -82,7 +84,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
         <div className="p-4 sm:p-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3">
           <div>
             <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
-              {quiz.subjectCode} • Academic Evaluation Quiz
+              {quiz.subjectCode} {ui("• Academic Evaluation Quiz")}
             </span>
             <h2 className="text-sm sm:text-base font-bold text-white leading-tight">
               {quiz.title}
@@ -127,17 +129,17 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
                 {submissionResult.passed ? 'Quiz Passed with Distinction!' : 'Quiz Attempt Completed'}
               </h3>
               <p className="text-xs text-slate-300">
-                You scored <strong className="text-white text-sm">{submissionResult.score} out of {submissionResult.maxScore}</strong> ({submissionResult.percentage}%) • Minimum required: {quiz.passingPercentage}%
+                {ui("You scored")} <strong className="text-white text-sm">{submissionResult.score} {ui("out of")} {submissionResult.maxScore}</strong> ({submissionResult.percentage}{ui("%) • Minimum required:")} {quiz.passingPercentage}%
               </p>
               <div className="text-[11px] text-slate-400 pt-1">
-                Completed on {submissionResult.completedAt}
+                {ui("Completed on")} {submissionResult.completedAt}
               </div>
             </div>
 
             {/* Answer Explanations Review */}
             <div className="space-y-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Detailed Question Review & Explanations:
+                {ui("Detailed Question Review & Explanations:")}
               </h4>
 
               {quiz.questions.map((q, idx) => {
@@ -153,7 +155,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-semibold text-white">
-                        Question {idx + 1}: {q.question}
+                        {ui("Question")} {idx + 1}: {q.question}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
@@ -191,7 +193,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
                     </div>
 
                     <p className="text-[11px] text-emerald-300/90 pt-1 leading-relaxed">
-                      <strong>Clinical Explanation:</strong> {q.explanation}
+                      <strong>{ui("Clinical Explanation:")}</strong> {q.explanation}
                     </p>
                   </div>
                 );
@@ -209,13 +211,13 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Retake Quiz Practice</span>
+                <span>{ui("Retake Quiz Practice")}</span>
               </button>
               <button
                 onClick={onClose}
                 className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
               >
-                Done
+                {ui("Done")}
               </button>
             </div>
           </div>
@@ -225,7 +227,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
             {/* Question Progress Tracker Pills */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
               <span className="text-xs text-slate-400 font-medium">
-                Question <strong className="text-white">{currentIndex + 1}</strong> of{' '}
+                {ui("Question")} <strong className="text-white">{currentIndex + 1}</strong> {ui("of")}{' '}
                 <strong>{quiz.questions.length}</strong>
               </span>
 
@@ -306,7 +308,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Previous</span>
+                <span>{ui("Previous")}</span>
               </button>
 
               <div className="flex items-center gap-3">
@@ -315,7 +317,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
                     onClick={() => setCurrentIndex((prev) => Math.min(quiz.questions.length - 1, prev + 1))}
                     className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-colors"
                   >
-                    <span>Next</span>
+                    <span>{ui("Next")}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 ) : (
@@ -323,7 +325,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
                     onClick={() => setShowConfirmModal(true)}
                     className="inline-flex items-center gap-1.5 px-6 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-colors shadow-lg"
                   >
-                    <span>Submit Quiz Answers</span>
+                    <span>{ui("Submit Quiz Answers")}</span>
                     <CheckCircle2 className="w-4 h-4" />
                   </button>
                 )}
@@ -342,22 +344,22 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-white">
-                    Confirm Final Quiz Submission
+                    {ui("Confirm Final Quiz Submission")}
                   </h3>
                   <span className="text-xs text-slate-400">
-                    You have answered {answeredCount} of {quiz.questions.length} questions.
+                    {ui("You have answered")} {answeredCount} {ui("of")} {quiz.questions.length} {ui("questions.")}
                   </span>
                 </div>
               </div>
 
               {answeredCount < quiz.questions.length && (
                 <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-800/50 text-xs text-amber-200">
-                  <strong>Notice:</strong> You still have {quiz.questions.length - answeredCount} unanswered questions. Unanswered questions will receive zero marks.
+                  <strong>{ui("Notice:")}</strong> {ui("You still have")} {quiz.questions.length - answeredCount} {ui("unanswered questions. Unanswered questions will receive zero marks.")}
                 </div>
               )}
 
               <p className="text-xs text-slate-300">
-                Are you sure you wish to submit your answers for evaluation? Your score and correct answer breakdown will be calculated immediately.
+                {ui("Are you sure you wish to submit your answers for evaluation? Your score and correct answer breakdown will be calculated immediately.")}
               </p>
 
               <div className="flex items-center justify-end gap-3 pt-2">
@@ -365,13 +367,13 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({ quiz, onClose }) => {
                   onClick={() => setShowConfirmModal(false)}
                   className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
                 >
-                  Return to Questions
+                  {ui("Return to Questions")}
                 </button>
                 <button
                   onClick={calculateAndRecordScore}
                   className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-colors shadow"
                 >
-                  Yes, Submit Answers
+                  {ui("Yes, Submit Answers")}
                 </button>
               </div>
             </div>

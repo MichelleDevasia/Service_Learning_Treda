@@ -1,5 +1,6 @@
 import { ProtectedVideoPlayer } from './ProtectedVideoPlayer';
 import { useVideoWatchPolicy } from '../../../hooks/useVideoWatchPolicy';
+import { useStudentText } from '../../../i18n/useStudentText';
 import React, { useState } from 'react';
 import {
   ArrowLeft,
@@ -46,6 +47,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
   highlightedQuizId,
   initialCategory = 'videos',
 }) => {
+  const ui = useStudentText();
   const connected = authService.isBackendConfigured();
   const { submitStudentAssignment, studentSubmissions } = useStudentPortal();
 
@@ -129,13 +131,13 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
           <button
             onClick={onBack}
             className="p-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white cursor-pointer transition-colors"
-            title="Back to All Subjects"
+            title={ui("Back to All Subjects")}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span>Semester {subject.semester}</span>
+              <span>{ui("Semester")} {subject.semester}</span>
               <span>•</span>
               <span className="font-mono text-emerald-400 font-semibold">{subject.code}</span>
               <span>•</span>
@@ -157,7 +159,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
           }`}
         >
           <Network className="w-4 h-4" />
-          <span>{showMindMap ? 'Hide Chapter Mind Map' : 'Interactive Mind Map'}</span>
+          <span>{showMindMap ? ui('Hide Chapter Mind Map') : ui('Interactive Mind Map')}</span>
         </button>
       </div>
 
@@ -190,7 +192,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 <span className={isActive ? 'text-emerald-400' : 'text-slate-400'}>
                   {cat.icon}
                 </span>
-                <span className="text-xs truncate">{cat.label.split('. ')[1]}</span>
+                <span className="text-xs truncate">{ui(cat.label.split('. ')[1])}</span>
               </div>
               {cat.count !== undefined && <span
                 className={`ml-1.5 px-1.5 py-0.2 rounded text-[10px] font-mono ${
@@ -211,7 +213,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
         <div className="space-y-6">
           {subject.videos.length === 0 ? (
             <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-slate-400 text-xs">
-              No lecture recordings uploaded for this upcoming semester paper yet.
+              {ui("No lecture recordings uploaded for this upcoming semester paper yet.")}
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -234,7 +236,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     />
                   ) : (
                     <div className="flex items-center justify-center h-full text-slate-400 text-xs">
-                      Select a video lecture to play
+                      {ui("Select a video lecture to play")}
                     </div>
                   )}
                 </div>
@@ -246,7 +248,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                         {activeVideo.chapterName}
                       </span>
                       <span className="text-[11px] text-slate-400">
-                        Duration: {activeVideo.duration} • Uploaded {activeVideo.uploadedDate}
+                        {ui("Duration:")} {activeVideo.duration} {ui("• Uploaded")} {activeVideo.uploadedDate}
                       </span>
                     </div>
                     <h2 className="text-base font-bold text-white mb-2">
@@ -258,7 +260,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
 
                     <div className="pt-3 border-t border-slate-800">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                        Key Learning Takeaways:
+                        {ui("Key Learning Takeaways:")}
                       </span>
                       <ul className="space-y-1 text-xs text-slate-300">
                         {activeVideo.keyTakeaways.map((point, idx) => (
@@ -276,7 +278,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
               {/* Video Playlist Sidebar */}
               <div className="lg:col-span-4 space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
-                  Subject Video Lectures ({subject.videos.length})
+                  {ui("Subject Video Lectures (")}{subject.videos.length})
                 </h3>
                 <div className="space-y-2">
                   {subject.videos.map((vid) => {
@@ -351,17 +353,17 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                       {isGraded ? (
                         <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Graded ({asg.grade})</span>
+                          <span>{ui("Graded (")}{asg.grade})</span>
                         </span>
                       ) : isSubmittedLocally || asg.submissionStatus === 'submitted' ? (
                         <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30 flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5" />
-                          <span>Submitted (Under Review)</span>
+                          <span>{ui("Submitted (Under Review)")}</span>
                         </span>
                       ) : (
                         <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1">
                           <AlertCircle className="w-3.5 h-3.5" />
-                          <span>Pending Submission</span>
+                          <span>{ui("Pending Submission")}</span>
                         </span>
                       )}
                     </div>
@@ -371,16 +373,16 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     <p className="leading-relaxed">{asg.instructions}</p>
                     <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-400 pt-1">
                       <span className="flex items-center gap-1 text-amber-400">
-                        <Calendar className="w-3.5 h-3.5" /> Due: {asg.dueDate}
+                        <Calendar className="w-3.5 h-3.5" /> {ui("Due:")} {asg.dueDate}
                       </span>
-                      <span>Maximum Marks: <strong className="text-white">{asg.maxMarks}</strong></span>
+                      <span>{ui("Maximum Marks:")} <strong className="text-white">{asg.maxMarks}</strong></span>
                     </div>
                   </div>
 
                   {/* Rubric Points */}
                   <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
-                      Evaluation Rubric:
+                      {ui("Evaluation Rubric:")}
                     </span>
                     <div className="flex flex-wrap gap-2 text-xs text-slate-300">
                       {asg.rubric.map((r, i) => (
@@ -394,7 +396,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                   {/* Existing feedback or submit action */}
                   {asg.feedback && (
                     <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-800/50 text-xs text-emerald-200">
-                      <strong>Faculty Feedback:</strong> {asg.feedback}
+                      <strong>{ui("Faculty Feedback:")}</strong> {asg.feedback}
                     </div>
                   )}
 
@@ -402,7 +404,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     {asg.submittedFileName && (
                       <span className="text-xs text-slate-400 flex items-center gap-1.5">
                         <FileCheck className="w-3.5 h-3.5 text-emerald-400" />
-                        Uploaded: <strong className="text-slate-200">{asg.submittedFileName}</strong>
+                        {ui("Uploaded:")} <strong className="text-slate-200">{asg.submittedFileName}</strong>
                       </span>
                     )}
 
@@ -412,7 +414,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer shadow ml-auto"
                       >
                         <Upload className="w-3.5 h-3.5" />
-                        <span>{isSubmittedLocally || asg.submissionStatus === 'submitted' ? 'Resubmit Document' : 'Submit Assignment'}</span>
+                        <span>{isSubmittedLocally || asg.submissionStatus === 'submitted' ? ui('Resubmit Document') : ui('Submit Assignment')}</span>
                       </button>
                     )}
                   </div>
@@ -429,7 +431,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {subject.resources.length === 0 ? (
             <div className="col-span-2 p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-slate-400 text-xs">
-              No supplementary reading materials attached to this paper.
+              {ui("No supplementary reading materials attached to this paper.")}
             </div>
           ) : (
             subject.resources.map((res) => (
@@ -468,14 +470,14 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     className="inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Preview</span>
+                    <span>{ui("Preview")}</span>
                   </button>
                   {res.downloadUrl ? (
                     <button type="button" onClick={() => void openMaterial(res.downloadUrl!, res.originalFilename || res.title)}
                       className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-emerald-400">
-                      <Download className="w-3.5 h-3.5" /> {res.fileType === 'Link' ? 'Open link' : 'Download'}
+                      <Download className="w-3.5 h-3.5" /> {res.fileType === 'Link' ? ui('Open link') : ui('Download')}
                     </button>
-                  ) : <span className="text-xs text-slate-400">No attachment</span>}
+                  ) : <span className="text-xs text-slate-400">{ui("No attachment")}</span>}
                 </div>
               </div>
             ))
@@ -489,10 +491,10 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
             <div>
               <span className="text-xs font-mono text-emerald-400 font-semibold">
-                University Curriculum Framework (MLCU / TREDA)
+                {ui("University Curriculum Framework (MLCU / TREDA)")}
               </span>
               <h3 className="text-base font-bold text-white">
-                Detailed Unit-Wise Syllabus & Learning Outcomes
+                {ui("Detailed Unit-Wise Syllabus & Learning Outcomes")}
               </h3>
             </div>
           </div>
@@ -504,11 +506,11 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
               </div>
               {resource.downloadUrl && <button type="button"
                 className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-emerald-300"
-                onClick={() => void openMaterial(resource.downloadUrl!, resource.originalFilename || resource.title)}>Download syllabus</button>}
+                onClick={() => void openMaterial(resource.downloadUrl!, resource.originalFilename || resource.title)}>{ui("Download syllabus")}</button>}
             </div>
           ))}
           {!subject.syllabusResources?.length && !subject.syllabusUnits.length && (
-            <p className="text-sm text-slate-400">No syllabus has been published for this subject.</p>
+            <p className="text-sm text-slate-400">{ui("No syllabus has been published for this subject.")}</p>
           )}
 
           <div className="space-y-4">
@@ -516,7 +518,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
               <div key={unit.unitNumber} className="p-4 rounded-xl bg-slate-950/80 border border-slate-800">
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <h4 className="text-xs sm:text-sm font-bold text-emerald-300">
-                    Unit {unit.unitNumber}: {unit.title}
+                    {ui("Unit")} {unit.unitNumber}: {unit.title}
                   </h4>
                   <span className="text-[11px] text-slate-400 font-medium">
                     {unit.recommendedHours !== undefined && unit.recommendedHours + " Teaching Hours"}
@@ -525,7 +527,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
 
                 <div className="mb-3">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                    Curricular Topics:
+                    {ui("Curricular Topics:")}
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {unit.topics.map((t, idx) => (
@@ -537,7 +539,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 </div>
 
                 <div className="pt-2 border-t border-slate-900 text-xs text-slate-400">
-                  <strong className="text-slate-300">Learning Outcome:</strong> {unit.learningOutcomes.join(', ')}
+                  <strong className="text-slate-300">{ui("Learning Outcome:")}</strong> {unit.learningOutcomes.join(', ')}
                 </div>
               </div>
             ))}
@@ -549,12 +551,12 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
       {activeCategory === 'pyq' && (
         <div className="space-y-4">
           <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-800/40 text-xs text-emerald-200">
-            Past examination papers for <strong>{subject.code}</strong> curated from university end-semester cycles. Use for revision and question paper pattern analysis.
+            {ui("Past examination papers for")} <strong>{subject.code}</strong> {ui("curated from university end-semester cycles. Use for revision and question paper pattern analysis.")}
           </div>
 
           {subject.pyqPapers.length === 0 ? (
             <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-slate-400 text-xs">
-              No previous year papers archived for this advanced paper yet.
+              {ui("No previous year papers archived for this advanced paper yet.")}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -565,7 +567,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 >
                   <div className="min-w-0">
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                      {pyq.examYear} University Paper
+                      {pyq.examYear} {ui("University Paper")}
                     </span>
                     <h4 className="text-xs sm:text-sm font-bold text-white mt-1.5 truncate">
                       {pyq.examSession}
@@ -596,7 +598,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
           <div className="flex items-center justify-between pb-3 border-b border-slate-800">
             <div>
               <h3 className="text-sm font-bold text-white">
-                Archived Student Submissions & Fieldwork Logs
+                {ui("Archived Student Submissions & Fieldwork Logs")}
               </h3>
               <p className="text-xs text-slate-400">
                 Official institutional record of papers, case studies, and field notes submitted for {subject.code}.
@@ -606,7 +608,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
 
           {subject.submittedDocs.length === 0 ? (
             <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center text-slate-400 text-xs">
-              No documents submitted yet for this paper. Use the Assignments section to upload your work.
+              {ui("No documents submitted yet for this paper. Use the Assignments section to upload your work.")}
             </div>
           ) : (
             <div className="space-y-3">
@@ -631,9 +633,9 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-400 flex items-center gap-3">
-                      <span>File: <strong className="text-slate-300">{doc.fileName}</strong> ({doc.fileSize})</span>
+                      <span>{ui("File:")} <strong className="text-slate-300">{doc.fileName}</strong> ({doc.fileSize})</span>
                       <span>•</span>
-                      <span>Submitted: {doc.submittedDate}</span>
+                      <span>{ui("Submitted:")} {doc.submittedDate}</span>
                     </div>
                     {doc.facultyNotes && (
                       <p className="text-[11px] text-slate-300 italic pt-1">
@@ -647,7 +649,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer transition-colors self-start sm:self-auto"
                   >
                     <Eye className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>View Submission</span>
+                    <span>{ui("View Submission")}</span>
                   </button>
                 </div>
               ))}
@@ -668,7 +670,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
             </button>
 
             <h3 className="text-base font-bold text-white mb-1">
-              Submit Academic Assignment
+              {ui("Submit Academic Assignment")}
             </h3>
             <p className="text-xs text-slate-400 mb-4">
               Uploading for student <strong className="text-emerald-400">Priya Sharma (MSW-2026-042)</strong>
@@ -677,7 +679,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
             {submissionSuccess ? (
               <div className="p-6 rounded-xl bg-emerald-950/40 border border-emerald-700/50 text-center space-y-2">
                 <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
-                <h4 className="text-sm font-bold text-white">Assignment Uploaded Successfully!</h4>
+                <h4 className="text-sm font-bold text-white">{ui("Assignment Uploaded Successfully!")}</h4>
                 <p className="text-xs text-emerald-300">
                   Your document has been registered in the academic records for faculty evaluation.
                 </p>
@@ -687,10 +689,10 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 <div className="p-4 rounded-xl border-2 border-dashed border-slate-700 hover:border-emerald-500 bg-slate-950/60 text-center cursor-pointer transition-colors">
                   <Upload className="w-8 h-8 text-slate-400 mx-auto mb-2" />
                   <span className="block text-xs font-semibold text-slate-200">
-                    Click to select file or drag PDF / Word document here
+                    {ui("Click to select file or drag PDF / Word document here")}
                   </span>
                   <span className="block text-[11px] text-slate-400 mt-1">
-                    Accepts PDF, DOCX up to 25 MB
+                    {ui("Accepts PDF, DOCX up to 25 MB")}
                   </span>
                   <input
                     type="file"
@@ -706,24 +708,24 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     htmlFor="modal-file-upload"
                     className="mt-3 inline-block px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-400 cursor-pointer"
                   >
-                    Choose Document
+                    {ui("Choose Document")}
                   </label>
                   {uploadedFileName && (
                     <div className="mt-2 text-xs text-emerald-300 font-mono font-medium">
-                      Selected: {uploadedFileName}
+                      {ui("Selected:")} {uploadedFileName}
                     </div>
                   )}
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Student Submission Notes / Cover Remarks (Optional)
+                    {ui("Student Submission Notes / Cover Remarks (Optional)")}
                   </label>
                   <textarea
                     rows={3}
                     value={submissionNotes}
                     onChange={(e) => setSubmissionNotes(e.target.value)}
-                    placeholder="Provide any context, field observations, or supervisor notes..."
+                    placeholder={ui("Provide any context, field observations, or supervisor notes...")}
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -734,13 +736,13 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                     onClick={() => setSubmittingAssignmentId(null)}
                     className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold cursor-pointer"
                   >
-                    Cancel
+                    {ui("Cancel")}
                   </button>
                   <button
                     type="submit"
                     className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-colors shadow"
                   >
-                    Confirm & Submit
+                    {ui("Confirm & Submit")}
                   </button>
                 </div>
               </form>
@@ -760,7 +762,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
               <X className="w-5 h-5" />
             </button>
             <span className="text-[10px] font-mono text-emerald-400 font-bold uppercase tracking-wider block mb-1">
-              Document Preview • {previewDoc.type}
+              {ui("Document Preview •")} {previewDoc.type}
             </span>
             <h3 className="text-base font-bold text-white mb-3">
               {previewDoc.title}
@@ -776,7 +778,7 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                 onClick={() => setPreviewDoc(null)}
                 className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold cursor-pointer hover:bg-slate-700"
               >
-                Close Preview
+                {ui("Close Preview")}
               </button>
             </div>
           </div>

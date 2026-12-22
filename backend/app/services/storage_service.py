@@ -200,7 +200,14 @@ class LocalStorageProvider(StorageProvider):
 
 def get_storage_provider(provider_name: Optional[str] = None) -> StorageProvider:
     settings = get_settings()
+    if settings.STORAGE_PROVIDER.lower() == "disabled":
+        raise HTTPException(503, "File storage is disabled in this development environment.")
     name = (provider_name or settings.STORAGE_PROVIDER).strip().lower()
+    # Historical rows retain their original provider and relative key after migration.
+    if name == "supabase" or (name == "local" and settings.STORAGE_PROVIDER.lower() == "supabase"):
+        from app.services.supabase_storage import SupabaseStorageProvider
+
+        return SupabaseStorageProvider(settings.SUPABASE_STORAGE_PROJECT, settings.SUPABASE_STORAGE_SECRET_KEY)
     if name == "local":
         return LocalStorageProvider(settings.resolved_local_storage_dir)
     raise HTTPException(

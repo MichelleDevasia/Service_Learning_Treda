@@ -463,6 +463,24 @@ def test_admin_user_manager_and_bulk_import_and_rbac(client: TestClient, db_sess
 
 
 # 5. Google OAuth Validation & CORS
+def test_google_inline_sign_in(client, monkeypatch):
+    from urllib.parse import urlparse, parse_qs
+    settings = get_settings()
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "")
+    url = "/api/v1/auth/google/login?inline=true"
+    assert client.get(url).status_code == 503
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "sample-client")
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "sample-secret")
+    result = client.get(url)
+    assert result.status_code == 200 and "sample-secret" not in result.text
+    target = urlparse(result.json()["url"])
+    assert target.hostname == "accounts.google.com"
+    params = parse_qs(target.query)
+    assert params["state"] == [client.cookies.get("treda_oauth_state")]
+    assert params["redirect_uri"] == [settings.GOOGLE_REDIRECT_URI]
+    assert params["prompt"] == ["select_account"]
+
+
 def test_google_oauth_and_cors(client: TestClient, db_session: Session):
     _create_verified_user(
         db_session,
@@ -829,7 +847,8 @@ def test_manual_student_provisioning_and_activation(client: TestClient, db_sessi
 
     tokens: list[str] = []
 
-    async def _capture(self, *, to_email, full_name, role, token):
+    async def _capture(self, *, to_email, full_name, role, token, student_id, course_name):
+        assert student_id == "MSW-2026-301" and course_name == "Master of Social Work (MSW)"
         tokens.append(token)
         return EmailDispatchResult(delivered=True, provider="console_file", detail="logged")
 
@@ -1054,3 +1073,94 @@ def test_ip_rate_limiting_retry_after_window_and_proxy_spoofing(client: TestClie
 
 
 
+
+
+def test_local_invitation_and_failed_resend(client, db_session, tmp_path, monkeypatch):
+    import json
+    import smtplib
+    from urllib.parse import parse_qs, urlsplit
+    from app.services.email_service import ConsoleFileEmailProvider, SMTPEmailProvider
+    from test_stage3d_course_completion_and_analytics import _seed_admin_login
+
+    headers = {"X-CSRF-Token": _seed_admin_login(client, db_session, "invite_manager")}
+    local = ConsoleFileEmailProvider(tmp_path, "admin@example.org")
+    monkeypatch.setattr("app.services.email_service.get_email_provider", lambda settings: local)
+    created = client.post("/api/v1/admin/users/students", headers=headers, json={
+        "fullName":"Student Test", "email":"testinvite@example.org", "username":"testinvite",
+        "studentId":"MSW-2026-456",
+    })
+    assert created.status_code == 201
+    assert created.json()["emailDelivered"] is False
+    assert "backend/dev_emails" in created.json()["emailWarning"]
+    path = "/api/v1/admin/users/" + created.json()["id"] + "/resend-activation"
+    resend = client.post(path, headers=headers).json()
+    assert resend["emailDelivered"] is False and "No invitation sent" in resend["message"]
+    messages = sorted(tmp_path.glob("*.json"))
+    assert len(messages) == 2
+    message = json.loads(messages[-1].read_text(encoding="utf-8"))
+    link = next(line for line in message["text_body"].splitlines() if "/activate-account?token=" in line)
+    assert link in message["html_body"]
+    assert "MSW-2026-456" in message["html_body"] and "Test" in message["html_body"]
+    assert "Verify My Email" in message["html_body"] and "Open Student Portal" in message["html_body"]
+    assert urlsplit(link).path == "/activate-account"
+    token = parse_qs(urlsplit(link).query)["token"][0]
+    assert token not in str(resend)
+    smtp = SMTPEmailProvider("mail.example.org", 587, "sender", "test", "sender@example.org")
+    monkeypatch.setattr("app.services.email_service.get_email_provider", lambda settings: smtp)
+    with patch("smtplib.SMTP") as server:
+        server.return_value.__enter__.return_value.login.side_effect = smtplib.SMTPAuthenticationError(535, b"rejected")
+        failed = client.post(path, headers=headers).json()
+        assert failed["emailDelivered"] is False and "credentials" in failed["message"]
+    activated = client.post("/api/v1/auth/activate-account", json={
+        "token":token, "password":"StudentPass123", "confirmPassword":"StudentPass123",
+    })
+    assert activated.is_success, activated.status_code
+
+
+def test_smtp_invitation_transports():
+    from app.services.email_service import EmailService, SMTPEmailProvider
+
+    for port, transport in [(587,"SMTP"), (465,"SMTP_SSL")]:
+        provider = SMTPEmailProvider("mail.example.org", port, "sender", "test", "sender@example.org")
+        with patch("smtplib."+transport) as server:
+            result = asyncio.run(EmailService(get_settings(), provider).send_account_activation_email(
+                to_email="student@example.org", full_name="Test", role="student", token="example"))
+            connection = server.return_value.__enter__.return_value
+            assert result.delivered and not result.saved_locally
+            assert connection.starttls.called == (port == 587)
+            connection.login.assert_called_once_with("sender","test")
+            message = connection.send_message.call_args.args[0]
+            assert message["To"] == "student@example.org"
+            assert "/activate-account?token=example" in message.get_body(preferencelist=("plain",)).get_content()
+            from email import policy
+            from email.parser import BytesParser
+            received = BytesParser(policy=policy.default).parsebytes(message.as_bytes())
+            html = received.get_body(preferencelist=("html",)).get_content()
+            assert "Pending assignment" in html and "successfully registered for" not in html
+            assert 'href="' + get_settings().PORTAL_URL.rstrip("/") + '/login"' in html
+            assert html.count("/activate-account?token=example") == 1
+            images = [part for part in received.walk() if part.get_content_maintype() == "image"]
+            assert len(images) == 2
+            for part in images:
+                assert part.get_content_disposition() == "inline"
+                assert 'src="cid:' + part["Content-ID"].strip("<>") + '"' in html
+                assert part.get_payload(decode=True)
+
+
+def test_resend_welcome_escapes_personal_details():
+    import httpx
+    from app.services.email_service import EmailService, ResendEmailProvider
+
+    service = EmailService(get_settings(), ResendEmailProvider("test", "sender@example.org"))
+    with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=httpx.Response(200))) as post:
+        result = asyncio.run(service.send_account_activation_email(
+            role="student", full_name="Sam <Test>", student_id="ID-123", course_name="Psychology & Society",
+            to_email="student@example.org", token="example"))
+    assert result.delivered
+    data = post.call_args.kwargs["json"]
+    assert "Dear <strong>Sam &lt;Test&gt;</strong>" in data["html"]
+    assert "Psychology &amp; Society" in data["html"] and "Psychology & Society" in data["text"]
+    assert "ID-123" in data["html"] and "student@example.org" in data["html"]
+    assert len(data["attachments"]) == 2
+    for part in data["attachments"]:
+        assert "cid:" + part["content_id"] in data["html"] and part["content"]

@@ -1,0 +1,16 @@
+﻿.student-language { display: contents; }
+.student-language:not([lang=en]) :is(button, label, select, span, p, h1, h2, h3, input, textarea, a, option) {
+  font-family: var(--font-sans), "Noto Sans Kannada", "Noto Sans Devanagari", "Noto Sans Tamil", "Nirmala UI", sans-serif;
+  letter-spacing: normal;
+  line-height: 1.55;
+}
+.student-language:not([lang=en]) :is(button, nav span, aside span) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.student-language header:first-child > div:first-child { height: auto; min-height: 4rem; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .student-language header > div:first-child { padding-inline: .4rem; gap: .25rem; }
+  .student-language header > div:first-child > div { gap: .25rem; }
+  .student-language header img[alt="TREDA Official Logo"] + div { display: none; }
+}
