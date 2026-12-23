@@ -552,6 +552,7 @@ async def admin_upload_lesson_video(
     file: UploadFile = File(...),
     provider: Optional[str] = Form(default="local"),
     durationSeconds: Optional[int] = Form(default=None),
+    allowForwardSeek: Optional[bool] = Form(None),
     session_and_user: Tuple[UserSession, User] = Depends(require_admin_csrf),
     db: Session = Depends(get_db),
 ):
@@ -563,6 +564,7 @@ async def admin_upload_lesson_video(
         uploaded=validated,
         provider_name=provider,
         duration_seconds=durationSeconds,
+        allow_forward_seek=allowForwardSeek,
         actor=actor,
         ip_address=get_client_ip(request),
     )

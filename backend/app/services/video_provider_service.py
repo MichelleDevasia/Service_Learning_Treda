@@ -29,11 +29,16 @@ ALLOWED_VIDEO_EXTENSIONS: dict[str, dict[str, object]] = {
 }
 
 
+def video_storage(key: str):
+    # Only new uploads are pinned to disk. Older keys may have migrated to Supabase.
+    return get_storage_provider("video_disk" if key.startswith("video_disk/") else None)
+
+
 def probe_local_video_duration(storage_key: str) -> Optional[int]:
     """Return the playable duration of a stored local video, in whole seconds."""
     formats = {".mp4": "mov", ".webm": "matroska", ".ogg": "ogg"}
     try:
-        path = get_storage_provider().resolve_local_path(storage_key=storage_key)
+        path = video_storage(storage_key).resolve_local_path(storage_key=storage_key)
         container = formats.get(path.suffix.lower())
         if not container:
             return None
@@ -206,11 +211,11 @@ class LocalVideoProvider(VideoProvider):
     def upload_video(
         self, *, lesson_id: uuid.UUID, uploaded: ValidatedVideoUpload
     ) -> VideoUploadResult:
-        storage = get_storage_provider()
+        storage = get_storage_provider("video_disk")
         storage_key = storage.save_file(
             content=uploaded.content,
             extension=uploaded.extension,
-            subdir=f"videos/lessons/{lesson_id}",
+            subdir=f"video_disk/{lesson_id}",
         )
         return VideoUploadResult(
             provider="local",
@@ -232,7 +237,7 @@ class LocalVideoProvider(VideoProvider):
     ) -> VideoUploadResult:
         res = self.upload_video(lesson_id=lesson_id, uploaded=uploaded)
         if previous_storage_key:
-            get_storage_provider().delete_file(storage_key=previous_storage_key)
+            video_storage(previous_storage_key).delete_file(storage_key=previous_storage_key)
         return res
 
     def delete_or_deactivate(
@@ -242,7 +247,7 @@ class LocalVideoProvider(VideoProvider):
         provider_video_id: Optional[str] = None,
     ) -> None:
         if storage_key:
-            get_storage_provider().delete_file(storage_key=storage_key)
+            video_storage(storage_key).delete_file(storage_key=storage_key)
 
     def get_playback_info(
         self,
@@ -278,7 +283,7 @@ class LocalVideoProvider(VideoProvider):
         if not storage_key:
             return "unconfigured"
         try:
-            get_storage_provider().resolve_local_path(storage_key=storage_key)
+            video_storage(storage_key).resolve_local_path(storage_key=storage_key)
             return "ready"
         except (FileNotFoundError, ValueError):
             return "failed"

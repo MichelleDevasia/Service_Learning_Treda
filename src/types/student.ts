@@ -17,6 +17,8 @@ export interface VideoItem {
   chapterName: string;
   duration: string;
   videoUrl: string;
+  localVideo?: boolean;
+  allowForwardSeek?: boolean;
   description: string;
   uploadedDate: string;
   keyTakeaways: string[];

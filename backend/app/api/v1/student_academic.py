@@ -69,6 +69,6 @@ def student_download_material(
         path=file_path,
         media_type=mat.mime_type or "application/octet-stream",
         filename=mat.original_filename or "document",
-        content_disposition_type="inline" if inline else "attachment",
+        content_disposition_type="inline" if inline or mat.material_type == "video" else "attachment",
         headers={"X-Content-Type-Options": "nosniff"},
     )
