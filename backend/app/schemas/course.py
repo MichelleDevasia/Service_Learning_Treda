@@ -132,6 +132,7 @@ class LessonMaterialResponse(BaseModel):
 
 
 class CourseLessonCreate(BaseModel):
+    allowForwardSeek: bool = False
     title: str = Field(min_length=2, max_length=255)
     description: Optional[str] = None
     lessonType: Literal["video", "document", "text", "external_resource"] = "video"
@@ -148,6 +149,7 @@ class CourseLessonCreate(BaseModel):
 
 
 class CourseLessonUpdate(BaseModel):
+    allowForwardSeek: Optional[bool] = None
     title: Optional[str] = Field(default=None, min_length=2, max_length=255)
     description: Optional[str] = None
     lessonType: Optional[Literal["video", "document", "text", "external_resource"]] = None
@@ -167,6 +169,7 @@ class ReorderIdsRequest(BaseModel):
 
 
 class CourseLessonResponse(BaseModel):
+    allowForwardSeek: bool = False
     id: str
     moduleId: str
     title: str
@@ -367,6 +370,7 @@ class LearnerLessonSummaryResponse(BaseModel):
 
 
 class VideoPlaybackResponse(BaseModel):
+    allowForwardSeek: bool = False
     lessonId: str
     provider: str
     playbackUrl: Optional[str] = None

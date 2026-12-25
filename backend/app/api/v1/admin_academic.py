@@ -35,6 +35,7 @@ from app.schemas.academic import (
     SubjectUpdate,
 )
 from app.schemas.auth import MessageResponse
+from app.services.video_provider_service import validate_video_upload
 from app.services.academic_service import (
     create_academic_year,
     create_chapter,
@@ -406,6 +407,8 @@ async def admin_upload_material(
     file: UploadFile = File(...),
     title: str = Form(...),
     folder: str = Form(...),
+    allowForwardSeek: bool = Form(False),
+    replaceVideoId: Optional[uuid.UUID] = Form(None),
     description: Optional[str] = Form(default=None),
     fileType: Optional[str] = Form(default=None),
     chapterId: Optional[str] = Form(default=None),
@@ -414,7 +417,8 @@ async def admin_upload_material(
     db: Session = Depends(get_db),
 ):
     _, actor = session_and_user
-    validated = await validate_academic_upload(file)
+    validated = (await validate_video_upload(file) if folder.strip().lower() == "videos"
+                 else await validate_academic_upload(file))
     return upload_subject_material(
         db,
         subject_id=subject_id,
@@ -425,6 +429,8 @@ async def admin_upload_material(
         chapter_id=chapterId,
         is_published=isPublished,
         uploaded=validated,
+        allow_forward_seek=allowForwardSeek,
+        replace_video_id=replaceVideoId,
         actor=actor,
         ip_address=get_client_ip(request),
     )

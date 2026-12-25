@@ -1,3 +1,4 @@
+import LessonVideo from '../../common/LessonVideo';
 import { useStudentText } from '../../../i18n/useStudentText';
 import React, { useState } from 'react';
 import {
@@ -212,7 +213,12 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
               {/* Main Video Player */}
               <div className="lg:col-span-8 space-y-4">
                 <div className="relative aspect-video rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl">
-                  {activeVideo ? (
+                  {activeVideo?.localVideo ? (
+                    <LessonVideo key={activeVideo.id} title={activeVideo.title}
+                      crossOrigin="use-credentials"
+                      src={(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '') + activeVideo.videoUrl}
+                      allowForwardSeek={activeVideo.allowForwardSeek} />
+                  ) : activeVideo ? (
                     <iframe
                       src={activeVideo.videoUrl}
                       title={activeVideo.title}

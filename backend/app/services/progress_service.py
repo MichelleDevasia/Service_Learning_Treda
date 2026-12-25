@@ -284,6 +284,11 @@ def start_video_playback_session(
         progress.active_session_id = None
         progress.last_event_at = now
 
+    if not lesson.allow_forward_seek:
+        # A saved cursor from a previously unrestricted session may be beyond
+        # the first gap. Keep all watched intervals for completion calculations.
+        progress.last_position_seconds = min(progress.last_position_seconds, progress.max_watched_seconds)
+
     # End any prior active sessions for this user+lesson to prevent concurrent tab inflation
     db.query(VideoPlaybackSession).filter(
         VideoPlaybackSession.user_id == current_user.id,
@@ -377,7 +382,7 @@ def update_video_playback_progress(
     eligible_delta = wall_delta * rate if (payload.isPlaying and payload.isTabVisible) else 0.0
     max_allowed_pos = progress.max_watched_seconds + eligible_delta + SEEK_TOLERANCE_SECONDS
 
-    if payload.currentPositionSeconds > max_allowed_pos:
+    if not lesson.allow_forward_seek and payload.currentPositionSeconds > max_allowed_pos:
         # Forward seek into unwatched section rejected; keep previous earned progress intact
         session.last_heartbeat_at = now
         session.last_sequence = payload.sequence
@@ -400,13 +405,24 @@ def update_video_playback_progress(
         clamped_pos = min(clamped_pos, float(effective_duration))
 
     prev_session_pos = max(0.0, float(session.last_position_seconds or 0.0))
-    if payload.isPlaying and payload.isTabVisible and clamped_pos > prev_session_pos:
+    # A seek establishes a new cursor, never watched coverage across the gap.
+    plausible = clamped_pos - prev_session_pos <= eligible_delta + SEEK_TOLERANCE_SECONDS
+    if lesson.allow_forward_seek and not plausible:
+        eligible_delta = 0.0
+    if plausible and payload.isPlaying and payload.isTabVisible and clamped_pos > prev_session_pos:
         progress.watched_segments = _merge_watched_segments(
             progress.watched_segments, prev_session_pos, clamped_pos
         )
 
     progress.last_position_seconds = clamped_pos
-    if clamped_pos > progress.max_watched_seconds:
+    if lesson.allow_forward_seek:
+        # A free seek changes the resume cursor only. Maintain a continuous
+        # frontier so switching restrictions back on cannot unlock a gap.
+        for start, end in progress.watched_segments or []:
+            if start > progress.max_watched_seconds + SEGMENT_MERGE_GAP_SECONDS:
+                break
+            progress.max_watched_seconds = max(progress.max_watched_seconds, end)
+    elif eligible_delta > 0 and plausible and clamped_pos > progress.max_watched_seconds:
         progress.max_watched_seconds = clamped_pos
 
     if eligible_delta > 0:

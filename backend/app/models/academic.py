@@ -260,6 +260,7 @@ class LearningMaterial(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     file_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    allow_forward_seek: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     video_provider: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     bunny_video_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)

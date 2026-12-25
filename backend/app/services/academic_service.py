@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.security import utc_now
+from app.services.video_provider_service import ValidatedVideoUpload, get_video_provider, probe_local_video_duration
 from app.services.storage_service import ValidatedUpload, get_storage_provider
 from app.models.academic import (
     AcademicProgramme,
@@ -170,6 +171,7 @@ def to_material_response(m: LearningMaterial) -> LearningMaterialResponse:
         description=m.description,
         fileUrl=m.file_url,
         videoProvider=m.video_provider,
+        allowForwardSeek=m.allow_forward_seek,
         bunnyVideoId=m.bunny_video_id,
         durationSeconds=m.duration_seconds,
         fileType=m.file_type,
@@ -1128,6 +1130,12 @@ def update_material(
         mat.description = payload.description
     if payload.fileUrl is not None:
         mat.file_url = payload.fileUrl
+    if payload.allowForwardSeek is not None:
+        if mat.video_provider != "local" or mat.material_type != "video":
+            raise HTTPException(422, "Seek settings require an uploaded video.")
+        mat.allow_forward_seek = payload.allowForwardSeek
+    if mat.video_provider == "local" and (payload.fileUrl is not None or payload.videoProvider is not None):
+        raise HTTPException(422, "Replace the uploaded video using a file.")
     if payload.videoProvider is not None:
         mat.video_provider = payload.videoProvider
     if payload.bunnyVideoId is not None:
@@ -1180,7 +1188,9 @@ def upload_subject_material(
     file_type: Optional[str],
     chapter_id: Optional[str],
     is_published: bool,
-    uploaded: ValidatedUpload,
+    uploaded: ValidatedUpload | ValidatedVideoUpload,
+    allow_forward_seek: bool = False,
+    replace_video_id: Optional[uuid.UUID] = None,
     actor: User,
     ip_address: Optional[str],
 ) -> LearningMaterialResponse:
@@ -1205,19 +1215,35 @@ def upload_subject_material(
     ch_id = _parse_uuid(chapter_id, "chapterId") if chapter_id else None
     _validate_chapter_belongs_to_subject(db, chapter_id=ch_id, subject_id=subject_id)
 
-    storage = get_storage_provider()
-    storage_key = storage.save_file(
-        content=uploaded.content,
-        extension=uploaded.extension,
-        subdir=f"subjects/{subject_id}",
-    )
+    is_video = isinstance(uploaded, ValidatedVideoUpload)
+    if is_video != (normalized_folder == "videos") or (not is_video and (replace_video_id or allow_forward_seek)):
+        raise HTTPException(422, "Select a video file for the Videos folder.")
+    previous = None
+    if replace_video_id:
+        previous = db.query(LearningMaterial).filter_by(
+            id=replace_video_id, subject_id=subject_id, material_type="video",
+            lesson_id=None, deleted_at=None, video_provider="local",
+        ).with_for_update().first()
+        if not previous:
+            raise HTTPException(404, "Uploaded subject video not found.")
 
-    material_id = uuid.uuid4()
-    material_type = _folder_to_material_type(normalized_folder)
-    resolved_file_type = (file_type or "").strip()[:30] or uploaded.default_file_type_label
+    previous_key = previous.storage_key if previous else None
+    material_id = replace_video_id or uuid.uuid4()
+    storage = get_storage_provider("video_disk" if is_video else None)
+    if is_video:
+        result = get_video_provider("local").upload_video(lesson_id=material_id, uploaded=uploaded)
+        storage_key = result.storage_key
+        material_type = "video"
+        resolved_file_type = "Video"
+    else:
+        storage_key = storage.save_file(
+            content=uploaded.content, extension=uploaded.extension, subdir=f"subjects/{subject_id}",
+        )
+        material_type = _folder_to_material_type(normalized_folder)
+        resolved_file_type = (file_type or "").strip()[:30] or uploaded.default_file_type_label
 
     try:
-        mat = LearningMaterial(
+        mat = previous or LearningMaterial(
             id=material_id,
             subject_id=subject_id,
             chapter_id=ch_id,
@@ -1237,6 +1263,18 @@ def upload_subject_material(
             sort_order=1,
             is_published=is_published,
         )
+        if is_video:
+            mat.title = clean_title
+            mat.description = description
+            mat.storage_provider = "video_disk"
+            mat.video_provider = result.provider
+            mat.allow_forward_seek = allow_forward_seek
+            mat.duration_seconds = probe_local_video_duration(storage_key)
+            mat.storage_key = storage_key
+            mat.original_filename = uploaded.original_filename
+            mat.file_size_bytes = uploaded.file_size_bytes
+            mat.file_size = uploaded.file_size_display
+            mat.mime_type = uploaded.mime_type
         db.add(mat)
         db.flush()
         log_lms_audit(
@@ -1255,12 +1293,14 @@ def upload_subject_material(
             ip_address=ip_address,
         )
         db.commit()
-        db.refresh(mat)
-        return to_material_response(mat)
     except Exception:
         db.rollback()
         storage.delete_file(storage_key=storage_key)
         raise
+    if previous_key and previous_key.startswith("video_disk/"):
+        storage.delete_file(storage_key=previous_key)
+    db.refresh(mat)
+    return to_material_response(mat)
 
 
 def soft_delete_material(

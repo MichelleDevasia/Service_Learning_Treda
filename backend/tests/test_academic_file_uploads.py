@@ -378,3 +378,36 @@ def test_orphan_file_removed_if_db_commit_fails(
     subject_dir = tmp_path / "subjects" / str(subj.id)
     remaining = list(subject_dir.iterdir()) if subject_dir.exists() else []
     assert remaining == []
+
+
+def test_subject_video_policy_and_range(client, db_session, tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCAL_STORAGE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    headers = {"X-CSRF-Token": _seed_admin_and_login(client, db_session)}
+    prog, year, sem, subj = _seed_academic_subject(db_session)
+    endpoint = f"/api/v1/admin/academic/subjects/{subj.id}/materials/upload"
+    data = {"title": "Lecture one", "folder": "videos", "allowForwardSeek": "true"}
+
+    def upload(content):
+        return client.post(endpoint, headers=headers, data=data,
+                           files={"file": ("clip.mp4", content, "video/mp4")})
+
+    assert upload(b"invalid").status_code == 400
+    video = upload(b"0000ftypisom-1").json()
+    assert video["allowForwardSeek"] and video["videoProvider"] == "local"
+    assert video["materialType"] == "video"
+    path = "/api/v1/admin/academic/materials/" + video["id"]
+    changed = client.patch(path, headers=headers, json={"allowForwardSeek": False})
+    assert changed.status_code == 200 and not changed.json()["allowForwardSeek"]
+    data["replaceVideoId"] = video["id"]
+    assert upload(b"0000ftypisom-2").json()["id"] == video["id"]
+    student, csrf = _seed_student_and_login(client, db_session)
+    assert client.get(video["fileUrl"]).status_code == 404
+    assert client.patch(path, headers={"X-CSRF-Token": csrf},
+                        json={"allowForwardSeek": True}).status_code == 403
+    db_session.add(StudentAcademicEnrolment(student_user_id=student.id, programme_id=prog.id,
+                   academic_year_id=year.id, current_semester_id=sem.id, status="active"))
+    db_session.commit()
+    result = client.get(video["fileUrl"], headers={"Range": "bytes=8-13"})
+    assert result.status_code == 206
+    assert result.content == b"isom-2"
