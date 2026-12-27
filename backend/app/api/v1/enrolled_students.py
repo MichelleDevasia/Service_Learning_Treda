@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import load_only
 
 from app.api.deps import get_client_ip, require_admin_csrf
 from app.schemas.academic import EnrolmentCreateRequest
@@ -55,8 +56,9 @@ def catalogue(response: Response, db=Depends(get_db)):
                           children=subjects.get(p.id, [])) for p in db.scalars(
             select(Programme).where(Programme.deleted_at.is_(None)).order_by(Programme.name))],
         "community": [dict(id=c.id, title=c.title, code=c.course_code, count=courses.get(c.id, 0),
-                           children=modules.get(c.id, [])) for c in db.scalars(
-            select(Course).where(Course.deleted_at.is_(None)).order_by(Course.title))],
+                           children=modules.get(c.id, [])) for c in db.execute(
+            select(Course.id, Course.title, Course.course_code)
+            .where(Course.deleted_at.is_(None)).order_by(Course.title))],
     }
 
 
@@ -162,7 +164,10 @@ def choices(uid: UUID, response: Response, db=Depends(get_db)):
     for cid, title in db.execute(select(CourseModule.course_id, CourseModule.title)
             .where(CourseModule.is_published.is_(True)).order_by(CourseModule.sequence_order)):
         modules.setdefault(cid, []).append(title)
-    for course in db.scalars(select(Course).join(CourseCategory).where(
+    for course in db.scalars(select(Course).options(load_only(
+            Course.id, Course.title, Course.allow_students, Course.allow_community_users,
+            Course.access_ends_at, Course.access_days,
+    )).join(CourseCategory).where(
             Course.deleted_at.is_(None), Course.status == "published", CourseCategory.is_active.is_(True))
             .order_by(Course.title)):
         if course_service._is_role_eligible(course, user.role) and not access_expired(access_deadline(db, course, uid)):
