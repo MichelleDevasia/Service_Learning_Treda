@@ -14,6 +14,10 @@ export default defineConfig({
   server: {
     port: 5174,
     strictPort: true,
+    fs: {
+      // The admin app imports shared components and types from the portal.
+      allow: ['admin', 'src', 'node_modules'].map((dir) => path.resolve(__dirname, dir)),
+    },
   },
   build: {
     outDir: path.resolve(__dirname, 'dist-admin'),
