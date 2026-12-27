@@ -4,7 +4,7 @@ import {LivePanel} from '../../components/common/LiveClasses';
 import {LiveContext,useClasses} from '../../services/live';
 import { ProfileEditor } from '../../components/common/ProfileEditor';
 import { authService } from '../../services/authService';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   StudentPortalProvider,
   useStudentPortal,
@@ -48,6 +48,46 @@ function getInitialStudentSection(): StudentNavSection {
   return VALID_SECTIONS.includes(hash) ? hash : 'personal-dashboard';
 }
 
+type Admission = {
+  expired: boolean; scheduled: boolean; startDate: string; expiryDate?: string;
+  records: {id: string; title: string; semester?: string; enrolled: string; completed?: string; status: string}[];
+};
+
+function CourseHistory({ admission }: { admission: Admission }) {
+  const restricted = admission.expired || admission.scheduled;
+  const [message, setMessage] = useState('');
+  async function downloadTranscript() {
+    setMessage('');
+    try {
+      const file = await authService.download('/api/v1/student/academic/exams/transcript');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = 'academic-transcript.pdf';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to download transcript.');
+    }
+  }
+  const date = (value: string) => new Date(value).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
+  return <details open={restricted} className="mb-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 text-sm">
+    <summary className="cursor-pointer font-semibold text-teal-300">Course history and admission</summary>
+    <p className="mt-3 text-slate-300">
+      {admission.expired ? 'Admission expired.' : admission.scheduled ? 'Admission has not started.' : 'Admission active.'}
+      {' '}From {admission.startDate}{admission.expiryDate && ' through ' + admission.expiryDate + ' (IST)'}.
+      {restricted && ' Contact the administrator to restore learning access.'}
+    </p>
+    <button type="button" onClick={downloadTranscript} className="mt-3 text-teal-300 underline">Download academic transcript</button>
+    {message && <p role="status" className="mt-2 text-amber-300">{message}</p>}
+    {!admission.records.length && <p className="mt-3 text-slate-400">No recorded enrolments.</p>}
+    {admission.records.map(row => <div key={row.id} className="mt-3 border-t border-slate-800 pt-3">
+      <strong>{row.title}</strong>{row.semester && ' / ' + row.semester}
+      <p className="text-xs text-slate-400">Enrolled {date(row.enrolled)} ? {row.status}
+        {row.completed && ' ? Completed ' + date(row.completed)}</p>
+    </div>)}
+  </details>;
+}
+
 const StudentDashboardContent: React.FC = () => {
   const ui = useStudentText();
   const {
@@ -66,6 +106,30 @@ const StudentDashboardContent: React.FC = () => {
     reloadClassSessions,
   } = useStudentPortal();
 
+  const [admission, setAdmission] = useState<Admission>();
+  const [accessError, setAccessError] = useState('');
+  const connected = authService.isBackendConfigured();
+  useEffect(() => {
+    if (!connected) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let pending = false;
+    async function refresh() {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const result = await authService.request<Admission>('/api/v1/student/admission', { signal, cache: 'no-store' });
+        if (!signal.aborted) { setAdmission(result); setAccessError(''); }
+      } catch {
+        if (!signal.aborted) setAccessError('Cannot verify admission. Retrying automatically.');
+      } finally { pending = false; }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [connected]);
+  const restricted = admission?.expired || admission?.scheduled;
   const [examQuizId, setExamQuizId] = useState<string>();
   const live = useClasses(authService);
   const [currentSection, setCurrentSection] = useState<StudentNavSection>(
@@ -127,6 +191,11 @@ const StudentDashboardContent: React.FC = () => {
         {/* Main Content Area */}
         <LiveContext.Provider value={live.rows}>
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          {connected && accessError && <p role="alert" className="text-rose-300">{accessError}</p>}
+          {admission && (restricted || currentSection === 'personal-dashboard' || currentSection === 'class-portal') &&
+            <CourseHistory admission={admission} />}
+          {connected && !admission && !accessError && <p role="status">Checking admission...</p>}
+          {(!connected || (admission && !restricted && !accessError)) && <>
           <LivePanel rows={live.rows} error={live.error} show={currentSection==='live-classes'}/>
           {currentSection === 'personal-dashboard' && authService.isBackendConfigured() && (
             <div className="mb-4 flex justify-end">
@@ -149,7 +218,7 @@ const StudentDashboardContent: React.FC = () => {
 
           {/* SECTION 1: CLASS PORTAL */}
           {currentSection === 'class-portal' && (() => {
-            const admissionCheck = isStudentAdmissionExpired(profile?.email);
+            const admissionCheck = connected ? { expired: false } : isStudentAdmissionExpired(profile?.email);
             if (admissionCheck.expired) {
               return (
                 <div className="p-8 rounded-2xl bg-slate-900 border border-rose-800/60 text-center space-y-3">
@@ -300,6 +369,7 @@ const StudentDashboardContent: React.FC = () => {
 
           {/* SECTION 6: ATTENDANCE */}
           {currentSection === 'attendance' && <AttendanceView />}
+          </>}
         </main>
         </LiveContext.Provider>
       </div>

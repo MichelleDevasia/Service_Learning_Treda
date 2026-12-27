@@ -11,6 +11,9 @@ export interface StudentAdmissionRecord {
   name: string;
   email: string;
   program: string;
+  accountStatus?: string;
+  expired?: boolean;
+  scheduled?: boolean;
   startDate: string; // YYYY-MM-DD
   durationValue: number;
   durationUnit: DurationUnit;
@@ -34,11 +37,11 @@ export function calculateExpiryDate(
   if (Number.isNaN(date.getTime())) return startDate;
 
   const safeValue = Math.max(1, Math.floor(durationValue));
-  if (durationUnit === 'years') {
-    date.setFullYear(date.getFullYear() + safeValue);
-  } else {
-    date.setMonth(date.getMonth() + safeValue);
-  }
+  const dayOfMonth = date.getDate();
+  date.setDate(1);
+  date.setMonth(date.getMonth() + safeValue * (durationUnit === 'years' ? 12 : 1));
+  const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  date.setDate(Math.min(dayOfMonth, last));
 
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');

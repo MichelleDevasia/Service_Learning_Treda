@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -28,13 +28,54 @@ import {
 export const AdmissionManagementCMS: React.FC = () => {
   const isAdmin = adminAuthService.isAuthenticated();
 
-  const [config, setConfig] = useState<AdmissionConfig>(() => loadAdmissionConfig());
+  const connected = adminAuthService.isBackendConfigured();
+  const [config, setConfig] = useState<AdmissionConfig>(() => connected
+    ? { defaultDurationValue: 1, defaultDurationUnit: 'years' } : loadAdmissionConfig());
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(connected);
+  const [manualDate, setManualDate] = useState('');
+  const [hasDefault, setHasDefault] = useState(false);
   const [admissions, setAdmissions] = useState<StudentAdmissionRecord[]>(() =>
-    loadStudentAdmissions()
+    connected ? [] : loadStudentAdmissions()
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | AdmissionStatus>('All');
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  async function loadDirectory() {
+    const data = await adminAuthService.request<{ config: AdmissionConfig | null; students: StudentAdmissionRecord[] }>(
+      '/api/v1/admin/admissions', { cache: 'no-store' });
+    if (data.config) setConfig(data.config);
+    setHasDefault(!!data.config);
+    setAdmissions(data.students);
+  }
+
+  useEffect(() => {
+    if (connected && isAdmin) {
+      loadDirectory().catch(e => setError(e.message)).finally(() => setBusy(false));
+    }
+  }, [connected, isAdmin]);
+
+  async function save(path: string, payload: AdmissionConfig | StudentAdmissionRecord) {
+    setBusy(true);
+    setError('');
+    setStatusBanner(null);
+    try {
+      await adminAuthService.request('/api/v1/admin/admissions/' + path, {
+        method: 'PUT', body: JSON.stringify(payload),
+      });
+      await loadDirectory();
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to save admission.');
+      return false;
+    } finally { setBusy(false); }
+  }
+
+  function statusOf(rec: StudentAdmissionRecord): AdmissionStatus {
+    if (rec.expired) return 'Expired';
+    return rec.expiryDate ? getAdmissionStatus(rec.expiryDate) : 'Active';
+  }
 
   // Edit / Extend Modal
   const [editingRecord, setEditingRecord] = useState<StudentAdmissionRecord | null>(null);
@@ -52,7 +93,7 @@ export const AdmissionManagementCMS: React.FC = () => {
     let expiringSoon = 0;
     let expired = 0;
     admissions.forEach((rec) => {
-      const status = getAdmissionStatus(rec.expiryDate);
+      const status = statusOf(rec);
       if (status === 'Active') active++;
       else if (status === 'Expiring Soon') expiringSoon++;
       else expired++;
@@ -63,7 +104,7 @@ export const AdmissionManagementCMS: React.FC = () => {
   const filteredAdmissions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return admissions.filter((rec) => {
-      const status = getAdmissionStatus(rec.expiryDate);
+      const status = statusOf(rec);
       const matchesStatus = statusFilter === 'All' || status === statusFilter;
       const matchesQuery =
         !q ||
@@ -86,14 +127,17 @@ export const AdmissionManagementCMS: React.FC = () => {
     );
   }
 
-  const handleSaveDefaultConfig = (e: React.FormEvent) => {
+  const handleSaveDefaultConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     const sanitized: AdmissionConfig = {
       defaultDurationValue: Math.max(1, Math.floor(config.defaultDurationValue)),
       defaultDurationUnit: config.defaultDurationUnit,
     };
     setConfig(sanitized);
-    saveAdmissionConfig(sanitized);
+    if (connected) {
+      if (!window.confirm('Apply this duration to all students without an individual override? This may expire existing admissions.')) return;
+      if (!await save('default', sanitized)) return;
+    } else saveAdmissionConfig(sanitized);
     setStatusBanner(
       `Default admission duration updated to ${sanitized.defaultDurationValue} ${sanitized.defaultDurationUnit}.`
     );
@@ -102,18 +146,24 @@ export const AdmissionManagementCMS: React.FC = () => {
   const applyPreset = (value: number, unit: DurationUnit) => {
     const next: AdmissionConfig = { defaultDurationValue: value, defaultDurationUnit: unit };
     setConfig(next);
+    if (connected) return;
     saveAdmissionConfig(next);
     setStatusBanner(`Default admission duration set to ${value} ${unit}.`);
   };
 
   const openEditModal = (rec: StudentAdmissionRecord) => {
     setEditingRecord(rec);
+    setManualDate(rec.expiryDate || "");
     setFormStartDate(rec.startDate);
     setFormDurationValue(rec.durationValue);
     setFormDurationUnit(rec.durationUnit);
   };
 
   const handleQuickExtend = (extraMonths: number) => {
+    if (manualDate) {
+      setManualDate(calculateExpiryDate(manualDate, extraMonths, 'months'));
+      return;
+    }
     if (formDurationUnit === 'months') {
       setFormDurationValue((prev) => prev + extraMonths);
     } else if (extraMonths === 12) {
@@ -124,12 +174,12 @@ export const AdmissionManagementCMS: React.FC = () => {
     }
   };
 
-  const handleSaveStudentAdmission = (e: React.FormEvent) => {
+  const handleSaveStudentAdmission = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRecord || !formStartDate) return;
 
     const safeVal = Math.max(1, Math.floor(formDurationValue));
-    const expiryDate = calculateExpiryDate(formStartDate, safeVal, formDurationUnit);
+    const expiryDate = manualDate || calculateExpiryDate(formStartDate, safeVal, formDurationUnit);
 
     const updated: StudentAdmissionRecord = {
       ...editingRecord,
@@ -139,8 +189,9 @@ export const AdmissionManagementCMS: React.FC = () => {
       expiryDate,
     };
 
-    const nextList = updateStudentAdmission(updated);
-    setAdmissions(nextList);
+    if (connected) {
+      if (!await save(updated.id, updated)) return;
+    } else setAdmissions(updateStudentAdmission(updated));
     setEditingRecord(null);
     setStatusBanner(`Updated admission validity for ${updated.name} (expires ${expiryDate}).`);
   };
@@ -189,6 +240,12 @@ export const AdmissionManagementCMS: React.FC = () => {
         </div>
       </div>
 
+      {busy && <p role="status" className="text-sm text-slate-400">Loading admissions...</p>}
+      {error && !editingRecord && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+      {connected && <p className="text-xs text-slate-400">
+        Local server settings. {hasDefault ? 'Individual dates override the default.' : 'No default applied yet.'}
+        {' '}Set a date below to override the duration. Use User Directory to suspend or reactivate accounts.
+      </p>}
       {statusBanner && (
         <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border bg-emerald-950/50 border-emerald-700/60 text-emerald-300 text-xs font-medium">
           <div className="flex items-center gap-2">
@@ -255,7 +312,7 @@ export const AdmissionManagementCMS: React.FC = () => {
           </div>
 
           <button
-            type="submit"
+            type="submit" disabled={busy}
             className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer"
           >
             Save Default Duration
@@ -372,15 +429,15 @@ export const AdmissionManagementCMS: React.FC = () => {
                   <tr key={rec.id} className="hover:bg-slate-900/40">
                     <td className="py-3 pr-4">
                       <p className="font-semibold text-slate-100">{rec.name}</p>
-                      <p className="text-[11px] text-slate-400">{rec.email}</p>
+                      <p className="text-[11px] text-slate-400">{rec.email}{rec.accountStatus && ' / ' + rec.accountStatus}</p>
                     </td>
                     <td className="py-3 pr-4 text-slate-300">{rec.program}</td>
                     <td className="py-3 pr-4 font-mono text-slate-300">{rec.startDate}</td>
                     <td className="py-3 pr-4 text-slate-300">
                       {rec.durationValue} {rec.durationUnit}
                     </td>
-                    <td className="py-3 pr-4 font-mono text-slate-200">{rec.expiryDate}</td>
-                    <td className="py-3 pr-4">{renderStatusBadge(rec.expiryDate)}</td>
+                    <td className="py-3 pr-4 font-mono text-slate-200">{rec.expiryDate || 'Not set'}</td>
+                    <td className="py-3 pr-4">{rec.expired ? 'Expired' : rec.scheduled ? 'Scheduled' : rec.expiryDate ? renderStatusBadge(rec.expiryDate) : 'No expiry'}</td>
                     <td className="py-3 text-right">
                       <button
                         type="button"
@@ -417,6 +474,7 @@ export const AdmissionManagementCMS: React.FC = () => {
               </button>
             </div>
 
+            {error && <p role="alert" className="px-5 text-sm text-rose-300">{error}</p>}
             <form onSubmit={handleSaveStudentAdmission} className="p-5 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
@@ -425,7 +483,7 @@ export const AdmissionManagementCMS: React.FC = () => {
                 <input
                   type="date"
                   value={formStartDate}
-                  onChange={(e) => setFormStartDate(e.target.value)}
+                  required onChange={(e) => { setManualDate(''); setFormStartDate(e.target.value); }}
                   className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
                 />
               </div>
@@ -440,7 +498,7 @@ export const AdmissionManagementCMS: React.FC = () => {
                     min={1}
                     max={120}
                     value={formDurationValue}
-                    onChange={(e) => setFormDurationValue(Number(e.target.value) || 1)}
+                    onChange={(e) => { setManualDate(''); setFormDurationValue(Number(e.target.value) || 1); }}
                     className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
                   />
                 </div>
@@ -450,7 +508,7 @@ export const AdmissionManagementCMS: React.FC = () => {
                   </label>
                   <select
                     value={formDurationUnit}
-                    onChange={(e) => setFormDurationUnit(e.target.value as DurationUnit)}
+                    onChange={(e) => { setManualDate(''); setFormDurationUnit(e.target.value as DurationUnit); }}
                     className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
                   >
                     <option value="months">Months</option>
@@ -478,8 +536,10 @@ export const AdmissionManagementCMS: React.FC = () => {
               </div>
 
               <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between text-xs">
-                <span className="text-slate-400">Calculated Expiry Date:</span>
-                <span className="font-mono font-bold text-amber-400">{computedExpiryPreview}</span>
+                <label htmlFor="admission-end" className="text-slate-400">Valid through (IST)</label>
+                <input id="admission-end" type="date" required min={formStartDate}
+                  className="bg-slate-900 text-amber-400" value={manualDate || computedExpiryPreview}
+                  onChange={e => setManualDate(e.target.value)} />
               </div>
 
               <div className="flex items-center justify-end gap-2.5 pt-2">
@@ -491,7 +551,7 @@ export const AdmissionManagementCMS: React.FC = () => {
                   Cancel
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={busy}
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer"
                 >
                   Save Validity

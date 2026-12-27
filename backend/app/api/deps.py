@@ -9,6 +9,7 @@ from app.core.config import Settings, get_settings
 from app.core.security import constant_time_compare, hash_token, normalize_dt, utc_now
 from app.db.session import get_db
 from app.models.user import User, UserSession
+from app.services.admissions import check_access
 from app.services.rate_limit_service import get_rate_limiter
 
 security_logger = logging.getLogger("treda.security")
@@ -147,6 +148,9 @@ def get_current_session_and_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Email verification is required before accessing this resource.",
         )
+
+    if user.role == "student":
+        check_access(db, user, request, settings.API_V1_PREFIX)
 
     return session_obj, user
 

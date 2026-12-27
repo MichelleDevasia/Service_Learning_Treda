@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.api.v1 import live, enrolled_students
+from app.api.v1 import live, enrolled_students, admissions
 from app.services.live_mail import lifespan
 from app.api.v1 import certificate_templates, personal, reports
 from fastapi.middleware.cors import CORSMiddleware
@@ -44,6 +44,7 @@ def create_app() -> FastAPI:
     def health_check():
         return {"status": "ok", "environment": settings.ENVIRONMENT}
 
+    app.include_router(admissions.router, prefix=settings.API_V1_PREFIX)
     app.include_router(enrolled_students.router, prefix=settings.API_V1_PREFIX)
     app.include_router(live.router, prefix=settings.API_V1_PREFIX)
     app.include_router(certificate_templates.router, prefix=settings.API_V1_PREFIX)
