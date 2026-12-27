@@ -101,7 +101,16 @@ export interface QuestionBank {
   updatedAt: string;
 }
 
+export interface RetryPolicy {
+  limit: number | null;
+  used: number;
+  deadline?: string | null;
+  reason?: string | null;
+  resume: boolean;
+}
+
 export interface AssessmentQuiz {
+  retry?: RetryPolicy;
   availability?: 'available' | 'pending_review' | 'upcoming' | 'closed' | 'hidden';
   moduleTitle?: string;
   maxAttempts?: number;

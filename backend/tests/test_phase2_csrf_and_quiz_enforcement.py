@@ -338,9 +338,13 @@ def test_quiz_timer_and_passing_percentage_enforcement(client: TestClient, db_se
     assert sub_untimed.status_code == 200
     assert sub_untimed.json()["passed"] is True
 
-    # 5. Invalid question ID & invalid option key rejected
-    gen_bad = client.post(
+    # A timed-out third attempt still counts. Use another practice set for answer validation.
+    assert client.post(
         f"/api/v1/student/assessments/quizzes/{ctx['quiz_id']}/generate",
+        headers={"X-CSRF-Token": csrf},
+    ).status_code == 409
+    gen_bad = client.post(
+        f"/api/v1/student/assessments/question-banks/{ctx['bank_id']}/generate?questionCount=4",
         headers={"X-CSRF-Token": csrf},
     ).json()
     assert (

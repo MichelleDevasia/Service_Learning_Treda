@@ -1,3 +1,4 @@
+import { RetestButton } from '../../common/RetestButton';
 import { useStudentText } from '../../../i18n/useStudentText';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -125,7 +126,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
   const [selectedQuiz, setSelectedQuiz] = useState<AssessmentQuiz | null>(null);
   const [quizComingSoonOpen, setQuizComingSoonOpen] = useState(false);
   const [subjectBanks, setSubjectBanks] = useState<
-    Array<{ id: string; title: string; category: string; eligibleQuestionCount: number }>
+    Array<{ id: string; title: string; category: string; eligibleQuestionCount: number; retry?: import('../../../types/assessment').RetryPolicy }>
   >([]);
   const [myQuizAttempts, setMyQuizAttempts] = useState<StudentQuizResult[]>([]);
   const [activeAttempt, setActiveAttempt] = useState<StudentGeneratedQuiz | null>(null);
@@ -164,7 +165,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
           }>
         >(`/api/v1/student/assessments/subjects/${subject.id}/quizzes`),
         authService.request<
-          Array<{ id: string; title: string; category: string; eligibleQuestionCount: number }>
+          Array<{ id: string; title: string; category: string; eligibleQuestionCount: number; retry?: import('../../../types/assessment').RetryPolicy }>
         >(`/api/v1/student/assessments/subjects/${subject.id}/question-banks`),
         authService.request<StudentQuizResult[]>('/api/v1/student/assessments/attempts'),
       ]);
@@ -206,6 +207,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
       setSelectedQuiz(null);
       setNow(Date.now());
       setActiveAttempt(generated);
+      void loadBackendSubjectAssessments();
     } catch (err) {
       setBackendError(
         err instanceof Error ? err.message : 'Failed to generate randomised quiz.',
@@ -298,6 +300,8 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
             s.studentId === DEMO_STUDENT_IDENTITY.studentId,
         );
 
+  const resultBank = subjectBanks.find(b => b.id === activeAttempt?.questionBankId);
+  const resultQuiz = visibleQuizzes.find(q => q.id === activeAttempt?.quizId);
   const getStudentAttemptFor = (quizId: string) =>
     demoState.quizAttempts.find(
       (att) =>
@@ -679,7 +683,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
             const attempt = getStudentAttemptFor(quiz.id);
             const attempts = myQuizAttempts.filter(a => a.quizId === quiz.id);
             const resume = attempts.some(a => a.status === 'in_progress' && (!a.expiresAt || Date.parse(a.expiresAt) > Date.now()));
-            const exhausted = !!quiz.maxAttempts && attempts.length >= quiz.maxAttempts && !resume;
+            const exhausted = !!quiz.retry?.reason || (!!quiz.maxAttempts && attempts.length >= quiz.maxAttempts && !resume);
             const pending = quiz.availability === 'pending_review';
             const isUpcoming = useBackend ? quiz.availability === 'upcoming' : quiz.status === 'scheduled';
             const isClosed = useBackend ? quiz.availability === 'closed' : quiz.status === 'closed';
@@ -713,6 +717,8 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   <p className="text-xs text-slate-400">{quiz.instructions}</p>
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-1">
                     <span>{quiz.questionsToPresent} {ui("Questions")}</span>
+                    {quiz.retry?.reason && <span className="text-amber-300">{quiz.retry.reason}</span>}
+                    {quiz.retry?.deadline && <span>Finish by {formatDateTime(quiz.retry.deadline)}</span>}
                     {quiz.maxAttempts && <span>{ui("Attempts used:")} {attempts.length}/{quiz.maxAttempts}</span>}
                     <span>{ui("Max Marks:")} {quiz.maxMarks}</span>
                     <span>{ui("Opens:")} {formatDateTime(quiz.publicationAt)}</span>
@@ -726,7 +732,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   disabled={useBackend && (exhausted || quiz.availability !== 'available')}
                   className="disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0 transition-colors"
                 >
-                  {useBackend ? exhausted ? ui('No attempts left') : resume ? ui('Resume quiz') : ui('Open quiz') : ui('Quiz Details')}
+                  {useBackend ? exhausted ? ui('No attempts left') : resume ? ui('Resume quiz') : quiz.retry?.used ? 'Retest' : ui('Open quiz') : ui('Quiz Details')}
                 </button>
               </div>
             );
@@ -748,15 +754,11 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                       {bank.category} · {bank.eligibleQuestionCount} eligible MCQs in bank
                     </div>
                   </div>
-                  <button
-                    type="button"
+                  <RetestButton policy={bank.retry} title={bank.title}
                     disabled={generatingQuiz || bank.eligibleQuestionCount < 10}
-                    onClick={() => void handleGenerateQuiz({ bankId: bank.id })}
+                    onStart={() => void handleGenerateQuiz({ bankId: bank.id })}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-xs font-bold shrink-0"
-                  >
-                    <PlayCircle className="w-4 h-4" />
-                    {generatingQuiz ? 'Generating...' : 'Generate Quiz (10 Qs)'}
-                  </button>
+                    label={generatingQuiz ? 'Generating...' : 'Generate Quiz (10 Qs)'} />
                 </div>
               ))}
             </div>
@@ -1049,6 +1051,10 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
 
             <p className="text-xs text-slate-300 leading-relaxed">
               {selectedQuiz.instructions}
+              {!!selectedQuiz.retry?.used && !selectedQuiz.retry.resume && <span className="block text-amber-300">
+                Retest ? Attempt {selectedQuiz.retry.used + 1} of {selectedQuiz.retry.limit}.
+                {selectedQuiz.retry.deadline && ' Finish by ' + formatDateTime(selectedQuiz.retry.deadline)}
+              </span>}
             </p>
 
             <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
@@ -1102,7 +1108,7 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                 {useBackend
                   ? generatingQuiz
                     ? 'Generating...'
-                    : 'Generate Quiz'
+                    : selectedQuiz.retry?.used && !selectedQuiz.retry.resume ? 'Start retest' : 'Generate Quiz'
                   : 'Attempt Quiz'}
               </button>
             </div>
@@ -1192,20 +1198,15 @@ export const StudentAssessmentsPanel: React.FC<StudentAssessmentsPanelProps> = (
                   >
                     {ui("Close")}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleGenerateQuiz({
+                  {(!activeAttempt.quizId || resultQuiz?.availability === 'available') &&
+                    <RetestButton policy={activeAttempt.quizId ? resultQuiz?.retry : resultBank?.retry} title={activeAttempt.title}
+                      disabled={loading || generatingQuiz || !!backendError}
+                      onStart={() => void handleGenerateQuiz({
                         quizId: activeAttempt.quizId,
-                        bankId: activeAttempt.quizId
-                          ? undefined
-                          : activeAttempt.questionBankId,
-                      })
-                    }
-                    className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
-                  >
-                    {ui("Generate Another Quiz")}
-                  </button>
+                        bankId: activeAttempt.quizId ? undefined : activeAttempt.questionBankId,
+                      })}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
+                      label={ui("Generate Another Quiz")} />}
                 </div>
               </div>
             ) : (

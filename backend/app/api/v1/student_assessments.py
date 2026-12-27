@@ -24,7 +24,7 @@ from app.services.assessment_service import (
     _get_student_active_enrolment,
     _parse_uuid,
     _verify_subject_in_student_enrolment,
-    generate_student_quiz, limited_quiz_bank,
+    generate_student_quiz, limited_quiz_bank, practice_policy,
     list_student_quiz_attempts,
     list_student_subject_assignments,
     list_student_subject_quizzes,
@@ -168,6 +168,7 @@ def student_list_subject_question_banks(
                 "title": b.title,
                 "category": b.category,
                 "eligibleQuestionCount": int(eligible_count),
+                "retry": practice_policy(db, student, b.id),
             }
         )
     return results

@@ -1,3 +1,4 @@
+import { RetestButton } from '../../common/RetestButton';
 import { useStudentText } from '../../../i18n/useStudentText';
 import { CertificatePreview } from '../../common/CertificatePreview';
 import { useCourseAccessExpired } from '../../../services/courseAccess';
@@ -20,6 +21,7 @@ interface Final {
   questionCount: number;
   passed: boolean;
   canResume?: boolean;
+  retry?: import('../../../types/assessment').RetryPolicy;
 }
 
 interface Status {
@@ -345,8 +347,9 @@ export function CourseFinals({ courseId, showCertificate }: { courseId: string; 
                     <p className="text-sm">{exam.questionCount} {ui("questions ?")} {exam.minutes} {ui("min ? Pass at")} {exam.passingPercentage}%</p>
                   </div>
                   {exam.passed ? <span className="text-emerald-300">{ui("Passed")}</span> :
-                    <button type="button" className={control} disabled={busy || (!exam.canResume && (expired || !!status.courseworkPending.length))}
-                      onClick={() => void start(exam)}>{exam.canResume ? ui('Resume final') : ui('Start or resume final')}</button>}
+                    <RetestButton className={control} policy={exam.retry} title={exam.title}
+                      disabled={busy || (!exam.canResume && (expired || !!status.courseworkPending.length))}
+                      onStart={() => void start(exam)} label={exam.canResume ? ui('Resume final') : ui('Start or resume final')} />}
                 </article>
               ))}
             </>

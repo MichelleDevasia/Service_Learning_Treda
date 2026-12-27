@@ -1198,13 +1198,25 @@ def list_student_subject_quizzes(
             continue
         bank = db.get(QuestionBank, r.question_bank_id)
         pending = not bank or not bank.is_approved or not bank.is_published
+        info = _quiz_to_response(db, r)
+        info.retry = modules.retry_policy(student, modules.attempts_for(db, student.id, r.id),
+                                          r.max_attempts, r.closing_at)
+        info.maxAttempts = info.retry["limit"]
         results.append(
             StudentQuizResponse(
-                quiz=_quiz_to_response(db, r),
+                quiz=info,
                 availability="pending_review" if pending and availability == "available" else availability,
             )
         )
     return results
+
+
+def practice_policy(db, student, bank_id):
+    attempts = db.scalars(select(QuizAttempt).where(
+        QuizAttempt.student_id == student.id, QuizAttempt.question_bank_id == bank_id,
+        QuizAttempt.quiz_id.is_(None),
+    )).all()
+    return modules.retry_policy(student, attempts, resumable=False)
 
 
 def limited_quiz_bank(db, bank_id):
@@ -1261,19 +1273,22 @@ def generate_student_quiz(
                 detail=f"Quiz is not currently available (status: {availability}).",
             )
         history = modules.attempts_for(db, student.id, quiz.id)
+        policy = modules.retry_policy(student, history, quiz.max_attempts, quiz.closing_at)
+        if policy["reason"]:
+            raise HTTPException(409, policy["reason"])
         latest = history[0] if history else None
         if (latest and latest.status == "in_progress"
                 and (not latest.expires_at or _as_utc(latest.expires_at) > utc_now())
                 and all("public" in item for item in latest.presented_questions)):
             return modules.resume_attempt(quiz, latest)
-        if quiz.max_attempts and len(history) >= quiz.max_attempts:
+        if policy["limit"] and len(history) >= policy["limit"]:
             raise HTTPException(409, "No quiz attempts remaining.")
         bank = db.get(QuestionBank, quiz.question_bank_id)
         desired_count = quiz.questions_to_present or 10
         quiz_title = quiz.title
     elif question_bank_id:
         bid = _parse_uuid(question_bank_id, "question bank")
-        bank = db.get(QuestionBank, bid)
+        bank = db.get(QuestionBank, bid, with_for_update=True)
         if not bank:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Question bank not found.")
         if bank.programme_id and bank.programme_id != enrolment.programme_id:
@@ -1285,6 +1300,9 @@ def generate_student_quiz(
             _verify_subject_in_student_enrolment(db, enrolment, bank.subject_id)
         if limited_quiz_bank(db, bank.id):
             raise HTTPException(403, "This bank is reserved for a limited-attempt quiz.")
+        policy = practice_policy(db, student, bank.id)
+        if policy["reason"]:
+            raise HTTPException(409, policy["reason"])
         quiz_title = bank.title
     else:
         raise HTTPException(
@@ -1331,18 +1349,7 @@ def generate_student_quiz(
     selected = rng.sample(list(eligible), desired_count)
     rng.shuffle(selected)
 
-    prev_attempts = (
-        db.scalar(
-            select(func.count(QuizAttempt.id)).where(
-                QuizAttempt.student_id == student.id,
-                QuizAttempt.question_bank_id == bank.id,
-            )
-        )
-        or 0
-    )
-
-    if quiz:
-        prev_attempts = max((a.attempt_number for a in history), default=0)
+    prev_attempts = max((a.attempt_number for a in history), default=0) if quiz else policy["used"]
     presented_storage: list[dict] = []
     client_questions: list[StudentQuizQuestion] = []
 
@@ -1391,8 +1398,10 @@ def generate_student_quiz(
         if time_limit_minutes is not None
         else None
     )
-    if quiz and quiz.closing_at:
-        closing = _as_utc(quiz.closing_at)
+    if quiz and policy["deadline"]:
+        closing = policy["deadline"]
+        if started_at >= closing:
+            raise HTTPException(409, "The assessment window has expired.")
         expires_at = min(expires_at, closing) if expires_at else closing
     passing_percentage = int(quiz.passing_percentage) if quiz else 60
 
@@ -1471,6 +1480,15 @@ def submit_student_quiz_attempt(
         )
 
     now = utc_now()
+    if not target_quiz and student.role == "student":
+        practice = practice_policy(db, student, attempt.question_bank_id)
+        if practice["deadline"] and now >= practice["deadline"]:
+            raise HTTPException(403, "The assessment window has expired.")
+    if target_quiz and student.role == "student":
+        history = modules.attempts_for(db, student.id, target_quiz.id)
+        policy = modules.retry_policy(student, history, target_quiz.max_attempts, target_quiz.closing_at)
+        if attempt.attempt_number > policy["limit"] or (policy["deadline"] and now >= policy["deadline"]):
+            raise HTTPException(403, "Assessment eligibility has expired.")
     if attempt.expires_at is not None:
         exp_utc = (
             attempt.expires_at.replace(tzinfo=timezone.utc)

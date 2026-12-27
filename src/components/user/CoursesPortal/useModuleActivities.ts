@@ -12,6 +12,7 @@ export type Assignment = Activity & {
   };
 };
 export type Quiz = Activity & {
+  retry?: import('../../../types/assessment').RetryPolicy;
   count: number; minutes: number; passingPercentage: number; maxAttempts?: number;
   attempts: { number: number; status: string; score: number; maxScore: number; percentage: number; passed?: boolean }[];
 };

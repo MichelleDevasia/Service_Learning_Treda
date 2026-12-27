@@ -23,7 +23,7 @@ from app.services.final_exam_service import (
     certificate_info, course_exams, exam_status, get_exam, issue_if_eligible,
     lock_course, passed_exams, pending_coursework,
 )
-from app.services.module_assessment_service import require_enrolment, utc
+from app.services.module_assessment_service import require_enrolment, retry_policy, utc
 from app.services.question_extraction_service import (
     extract_text_from_document, parse_questions_from_text, read_question_bank_document,
 )
@@ -223,7 +223,14 @@ def final_status(course_id: UUID, session=Depends(learner), db=Depends(get_db)):
     )).all()
     resumable = {attempt.exam_id for attempt in active if deadline is None or utc(attempt.created_at) < deadline}
     expired = access_expired(deadline)
+    history = {}
+    if user.role == "student":
+        for attempt in db.scalars(select(FinalAttempt).join(FinalExam).where(
+                FinalExam.course_id == course_id, FinalAttempt.user_id == user.id)):
+            history.setdefault(attempt.exam_id, []).append(attempt)
     for exam in result["finals"]:
+        if user.role == "student":
+            exam["retry"] = retry_policy(user, sorted(history.get(exam["id"], []), key=lambda a: a.created_at, reverse=True))
         exam["canResume"] = exam["id"] in resumable
     if expired and not result["certificate"] and result["pending"]:
         result["pending"].append("Course access has expired. Only a final started before expiry may be resumed within its timer.")
@@ -251,10 +258,12 @@ def start_final(course_id: UUID, exam_id: UUID, session=Depends(writer), db=Depe
     exam = get_exam(db, course_id, exam_id, published=True)
     if exam.id in passed_exams(db, course_id, user.id):
         raise HTTPException(409, "You have already passed this final assessment.")
-    active = db.scalar(select(FinalAttempt).where(
-        FinalAttempt.exam_id == exam.id, FinalAttempt.user_id == user.id,
-        FinalAttempt.status == "in_progress", FinalAttempt.expires_at > utc_now(),
-    ))
+    attempts = db.scalars(select(FinalAttempt).where(
+        FinalAttempt.exam_id == exam.id, FinalAttempt.user_id == user.id).order_by(FinalAttempt.created_at.desc())).all()
+    policy = retry_policy(user, attempts)
+    if policy["reason"]:
+        raise HTTPException(409, policy["reason"])
+    active = attempts[0] if policy["resume"] else None
     if active and (deadline is None or utc(active.created_at) < deadline):
         response = present(active, exam)
         db.commit()
@@ -272,8 +281,11 @@ def start_final(course_id: UUID, exam_id: UUID, session=Depends(writer), db=Depe
     started_at = utc_now()
     if deadline is not None and started_at >= deadline:
         raise HTTPException(403, "Your course access has expired. You cannot start a new final assessment.")
+    expires = started_at + timedelta(minutes=exam.minutes)
+    if policy["deadline"]:
+        expires = min(expires, policy["deadline"])
     attempt = FinalAttempt(exam_id=exam.id, user_id=user.id, questions=selected, created_at=started_at,
-                           expires_at=started_at + timedelta(minutes=exam.minutes))
+                           expires_at=expires)
     db.add(attempt)
     db.flush()
     response = present(attempt, exam)
@@ -291,6 +303,12 @@ def own_attempt(db, user, course_id, attempt_id):
 
 
 def require_attempt_access(db, course, user, attempt):
+    if user.role == "student":
+        first = db.scalar(select(FinalAttempt.created_at).where(
+            FinalAttempt.exam_id == attempt.exam_id, FinalAttempt.user_id == user.id
+        ).order_by(FinalAttempt.created_at).limit(1))
+        if utc_now() >= utc(first) + timedelta(days=7):
+            raise HTTPException(403, "The assessment window has expired.")
     deadline = access_deadline(db, course, user.id)
     if access_expired(deadline) and utc(attempt.created_at) >= deadline:
         raise HTTPException(403, "This attempt did not start before your course access expired.")

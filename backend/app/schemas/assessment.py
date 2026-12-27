@@ -240,6 +240,7 @@ class QuizUpdate(BaseModel):
 
 
 class QuizResponse(BaseModel):
+    retry: Optional[dict] = None
     moduleTitle: Optional[str] = None
     moduleId: Optional[str] = None
     isRequired: bool = False

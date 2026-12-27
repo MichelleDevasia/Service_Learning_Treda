@@ -1,3 +1,4 @@
+import { RetestButton } from '../../common/RetestButton';
 import { useStudentText } from '../../../i18n/useStudentText';
 import { useEffect, useState } from 'react';
 import { authService } from '../../../services/authService';
@@ -135,7 +136,8 @@ function QuizCard({ item, base, refresh }: Controls & { item: Quiz }) {
       <button disabled={busy} className={button}>{ui("Submit quiz")}</button>
     </form> : <button className={button} onClick={() => { setAttempt(undefined); refresh(); }}>{ui("Time expired · Show attempts")}</button>
       : item.availability === 'available' && (limited ? <p>{ui("Attempt limit reached.")}</p> :
-        <button disabled={busy} className={button} onClick={start}>{active ? ui('Resume quiz') : ui('Start quiz')}</button>)}
+        <RetestButton disabled={busy} className={button} policy={item.retry} title={item.title}
+          onStart={start} label={active ? ui('Resume quiz') : ui('Start quiz')} />)}
     {error && <p role="alert" className="text-rose-300">{ui(error)}</p>}
     <div role="status" className="space-y-2">
       {item.attempts.map(a => <p key={a.number}>{ui("Attempt")} {a.number} · {a.status === 'submitted'

@@ -1,5 +1,5 @@
 """Course-specific rules shared by assessment management, delivery and progress."""
-from datetime import timezone
+from datetime import timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -146,6 +146,28 @@ def attempts_for(db, user_id, quiz_id):
     ).order_by(QuizAttempt.attempt_number.desc())).all()
 
 
+def retry_policy(user, history, configured=None, closing=None, *, resumable=True):
+    """A started attempt counts once, including a timeout. An open attempt may resume."""
+    limit = configured
+    deadline = utc(closing)
+    if user.role == "student":
+        limit = min(configured or 3, 3)
+        if history:
+            end = min(utc(a.created_at) for a in history) + timedelta(days=7)
+            deadline = min(deadline, end) if deadline else end
+    now = utc_now()
+    current = history[0] if history and resumable else None
+    resume = bool(current and current.status == "in_progress"
+                  and (not current.expires_at or utc(current.expires_at) > now))
+    reason = None
+    if deadline and now >= deadline:
+        reason = "The assessment window has expired."
+    elif limit and len(history) >= limit and not resume:
+        reason = "No attempts remaining."
+    return dict(limit=limit, used=len(history), deadline=deadline, reason=reason,
+                resume=resume and not reason)
+
+
 def resume_attempt(quiz, attempt):
     return StudentGeneratedQuizResponse(
         attemptId=str(attempt.id), attemptNumber=attempt.attempt_number,
@@ -182,11 +204,12 @@ def module_activities(db, user, course_id, module_id):
         ))
     for row in course_rows(db, AssessmentQuiz, course_id, module_id):
         history = attempts_for(db, user.id, row.id)
+        retry = retry_policy(user, history, row.max_attempts, row.closing_at)
         quizzes.append(dict(
             id=row.id, title=row.title, instructions=row.instructions,
             isRequired=row.is_required, availability=availability(row),
             publicationAt=utc(row.publication_at), deadlineAt=utc(row.closing_at),
-            count=row.questions_to_present, maxAttempts=row.max_attempts, maxMarks=row.max_marks,
+            count=row.questions_to_present, maxAttempts=retry["limit"], retry=retry, maxMarks=row.max_marks,
             passingPercentage=row.passing_percentage, minutes=row.time_limit_minutes,
             attempts=[dict(number=a.attempt_number, passed=a.passed, score=a.score,
                            maxScore=a.max_score, percentage=a.percentage, expiresAt=utc(a.expires_at),
