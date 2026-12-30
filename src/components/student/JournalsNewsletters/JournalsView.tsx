@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import React, { useState } from 'react';
 import {
   Newspaper,
@@ -17,6 +18,7 @@ export const JournalsView: React.FC = () => authService.isBackendConfigured()
   : <DemoPublicationsView />;
 
 const DemoPublicationsView: React.FC = () => {
+  const ui = useStudentText();
   const [selectedType, setSelectedType] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewingPublication, setViewingPublication] = useState<JournalNewsletterItem | null>(null);
@@ -75,7 +77,7 @@ const DemoPublicationsView: React.FC = () => {
                 : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
             }`}
           >
-            {type === 'all' ? 'All Publications' : type}
+            {type === 'all' ? ui('All Publications') : type}
           </button>
         ))}
       </div>
@@ -178,7 +180,7 @@ const DemoPublicationsView: React.FC = () => {
                 onClick={() => setViewingPublication(null)}
                 className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold cursor-pointer"
               >
-                Close
+                {ui("Close")}
               </button>
               <button
                 onClick={() => {
@@ -187,7 +189,7 @@ const DemoPublicationsView: React.FC = () => {
                 }}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
               >
-                Download PDF ({viewingPublication.downloadSize})
+                {ui("Download PDF")} ({viewingPublication.downloadSize})
               </button>
             </div>
           </div>

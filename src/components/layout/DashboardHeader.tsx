@@ -1,4 +1,4 @@
-import { ThemeToggle } from '../theme/ThemeToggle';
+import { useStudentText } from '../../i18n/useStudentText';
 import { NotificationInbox } from '../common/NotificationInbox';
 import React, { useState } from 'react';
 import type { AcademicEvent } from '../../types/student';
@@ -24,6 +24,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   onToggleMobileSidebar,
   announcements,
 }) => {
+  const ui = useStudentText();
   const navigate = useNavigate();
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
 
@@ -59,7 +60,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             <button
               onClick={onToggleMobileSidebar}
               className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 lg:hidden cursor-pointer focus:outline-none"
-              aria-label="Toggle navigation menu"
+              aria-label={ui("Toggle navigation menu")}
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -79,7 +80,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 </span>
                 <span className={`hidden xl:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${roleMeta.badgeColor}`}>
                   {roleMeta.icon}
-                  {roleMeta.badge}
+                  {ui(roleMeta.badge)}
                 </span>
               </div>
               <span className="hidden truncate text-xs text-slate-400 lg:block">
@@ -90,22 +91,21 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
         </div>
 
         {/* Right: Quick actions, Profile chip, Sign Out */}
-        <div className="portal-actions">
-          <ThemeToggle />
+        <div className="flex items-center gap-3 sm:gap-4">
           {authService.isBackendConfigured() && <NotificationInbox api={authService} />}
           {!authService.isBackendConfigured() && !announcements && <div className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/50 p-2 text-slate-400 sm:flex">
             <Bell className="h-4 w-4 text-emerald-400" />
-            <span className="text-xs">Announcements</span>
+            <span className="text-xs">{ui("Announcements")}</span>
           </div>}
-          {announcements && <div className="sm:relative">
+          {announcements && <div className="relative">
             <button type="button" aria-label="Announcements" aria-expanded={announcementsOpen}
               className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-200"
               onClick={() => setAnnouncementsOpen(value => !value)}>
               <Bell className="h-4 w-4 text-emerald-400" />
-              <span className="hidden text-xs lg:inline">Announcements</span>
+              <span className="hidden text-xs sm:inline">Announcements</span>
             </button>
             {announcementsOpen && <section aria-label="Academic announcements"
-              className="absolute right-3 sm:right-0 top-full mt-2 max-h-[min(65dvh,24rem)] w-[min(20rem,92vw)] overflow-auto rounded-xl border border-slate-700 bg-slate-950 p-3 text-left shadow-xl sm:w-80">
+              className="absolute right-0 top-full mt-2 max-h-96 w-60 overflow-auto rounded-xl border border-slate-700 bg-slate-950 p-3 text-left shadow-xl sm:w-80">
               <h2 className="font-bold text-white">Academic announcements</h2>
               {!announcements.length && <p className="mt-2 text-sm text-slate-400">No announcements for your semester.</p>}
               {announcements.map(event => <article key={event.id} className="mt-2 border-t border-slate-800 pt-2">
@@ -142,10 +142,10 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             <button
               onClick={handleLogout}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700 hover:border-rose-600/70 hover:bg-rose-950/20 text-slate-300 hover:text-rose-300 text-xs font-medium transition-colors cursor-pointer ml-1 sm:ml-2"
-              aria-label="Sign out" title="Sign Out"
+              title="Sign Out"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign Out</span>
+              <span className="hidden sm:inline">{ui("Sign Out")}</span>
             </button>
           </div>
         </div>

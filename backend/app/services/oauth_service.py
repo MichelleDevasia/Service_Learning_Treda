@@ -35,8 +35,7 @@ class GoogleOAuthService:
             "redirect_uri": self.settings.GOOGLE_REDIRECT_URI,
             "response_type": "code",
             "scope": "openid email profile",
-            "access_type": "offline",
-            "prompt": "consent",
+            "prompt": "select_account",
             "state": state,
         }
         return f"{self.AUTH_ENDPOINT}?{urlencode(params)}"

@@ -463,6 +463,24 @@ def test_admin_user_manager_and_bulk_import_and_rbac(client: TestClient, db_sess
 
 
 # 5. Google OAuth Validation & CORS
+def test_google_inline_sign_in(client, monkeypatch):
+    from urllib.parse import urlparse, parse_qs
+    settings = get_settings()
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "")
+    url = "/api/v1/auth/google/login?inline=true"
+    assert client.get(url).status_code == 503
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "sample-client")
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "sample-secret")
+    result = client.get(url)
+    assert result.status_code == 200 and "sample-secret" not in result.text
+    target = urlparse(result.json()["url"])
+    assert target.hostname == "accounts.google.com"
+    params = parse_qs(target.query)
+    assert params["state"] == [client.cookies.get("treda_oauth_state")]
+    assert params["redirect_uri"] == [settings.GOOGLE_REDIRECT_URI]
+    assert params["prompt"] == ["select_account"]
+
+
 def test_google_oauth_and_cors(client: TestClient, db_session: Session):
     _create_verified_user(
         db_session,

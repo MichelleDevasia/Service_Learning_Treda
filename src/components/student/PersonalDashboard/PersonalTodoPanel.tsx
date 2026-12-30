@@ -1,9 +1,11 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import React, { useState } from 'react';
 import { CheckCircle2, Edit3, ListTodo, Plus, Trash2, X } from 'lucide-react';
 import { useStudentPortal } from '../../../context/StudentPortalContext';
 import type { ToDoTask } from '../../../types/student';
 
 export const PersonalTodoPanel: React.FC = () => {
+  const ui = useStudentText();
   const { todos, addTodo, editTodo, toggleTodo, deleteTodo, tasksReady, tasksBusy, taskError, refreshTasks } = useStudentPortal();
 
   const [filter, setFilter] = useState<'all' | 'pending' | 'completed'>('all');
@@ -61,10 +63,10 @@ export const PersonalTodoPanel: React.FC = () => {
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
             <ListTodo className="w-4 h-4 text-emerald-400" />
-            <span>Personal To-do List</span>
+            <span>{ui("Personal To-do List")}</span>
           </h3>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Private to your account · {pendingCount} pending, {completedCount} completed
+            {ui("Private to your account ·")} {pendingCount} {ui('pending')}, {completedCount} {ui("completed")}
           </p>
         </div>
         <button
@@ -74,12 +76,12 @@ export const PersonalTodoPanel: React.FC = () => {
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
         >
           {showAdd ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-          <span>{showAdd ? 'Cancel' : 'Add Task'}</span>
+          <span>{showAdd ? ui('Cancel') : ui('Add Task')}</span>
         </button>
       </div>
 
       <div className="text-xs text-slate-300" aria-live="polite">
-        {tasksBusy ? 'Syncing tasks?' : <button type="button" className="text-teal-300 underline" onClick={refreshTasks}>Refresh tasks</button>}
+        {tasksBusy ? ui('Syncing tasks?') : <button type="button" className="text-teal-300 underline" onClick={refreshTasks}>{ui("Refresh tasks")}</button>}
         {taskError && <p role="alert" className="mt-1 text-rose-300">{taskError}</p>}
       </div>
       <div className="flex items-center gap-1.5 text-xs">
@@ -100,7 +102,7 @@ export const PersonalTodoPanel: React.FC = () => {
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            {tab.label}
+            {ui(tab.label)}
           </button>
         ))}
       </div>
@@ -113,7 +115,7 @@ export const PersonalTodoPanel: React.FC = () => {
           <input
             type="text"
             required
-            placeholder="Task title (e.g. Review Unit 3 field notes)"
+            placeholder={ui("Task title (e.g. Review Unit 3 field notes)")}
             value={newText}
             onChange={(e) => setNewText(e.target.value)}
             className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white outline-none focus:border-emerald-500"
@@ -124,20 +126,20 @@ export const PersonalTodoPanel: React.FC = () => {
               value={newDueDate}
               onChange={(e) => setNewDueDate(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 outline-none focus:border-emerald-500"
-              title="Optional due date"
+              title={ui("Optional due date")}
             />
             <select
               value={newPriority}
               onChange={(e) => setNewPriority(e.target.value as 'low' | 'medium' | 'high')}
               className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 outline-none"
             >
-              <option value="low">Low Priority</option>
-              <option value="medium">Medium Priority</option>
-              <option value="high">High Priority</option>
+              <option value="low">{ui("Low Priority")}</option>
+              <option value="medium">{ui("Medium Priority")}</option>
+              <option value="high">{ui("High Priority")}</option>
             </select>
             <input
               type="text"
-              placeholder="Category"
+              placeholder={ui("Category")}
               value={newCategory}
               onChange={(e) => setNewCategory(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 outline-none"
@@ -148,7 +150,7 @@ export const PersonalTodoPanel: React.FC = () => {
               type="submit"
               className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
             >
-              Save Task
+              {ui("Save Task")}
             </button>
           </div>
         </form>
@@ -156,9 +158,9 @@ export const PersonalTodoPanel: React.FC = () => {
 
       {visibleTodos.length === 0 ? (
         <div className="p-6 rounded-xl bg-slate-950 border border-slate-800/80 text-center text-xs text-slate-500">
-          {!tasksReady ? (tasksBusy ? 'Loading your tasks?' : 'Task list unavailable. Refresh to retry.') : todos.length === 0
-            ? 'No personal tasks yet. Click "Add Task" to create your private study checklist.'
-            : 'No tasks match this filter.'}
+          {!tasksReady ? (tasksBusy ? ui('Loading your tasks?') : ui('Task list unavailable. Refresh to retry.')) : todos.length === 0
+            ? ui('No personal tasks yet. Click "Add Task" to create your private study checklist.')
+            : ui('No tasks match this filter.')}
         </div>
       ) : (
         <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
@@ -196,22 +198,22 @@ export const PersonalTodoPanel: React.FC = () => {
                         }
                         className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300"
                       >
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
+                        <option value="low">{ui("Low")}</option>
+                        <option value="medium">{ui("Medium")}</option>
+                        <option value="high">{ui("High")}</option>
                       </select>
                       <button
                         type="submit"
                         className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold ml-auto"
                       >
-                        Save
+                        {ui("Save")}
                       </button>
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
                         className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300"
                       >
-                        Cancel
+                        {ui("Cancel")}
                       </button>
                     </div>
                   </form>
@@ -221,7 +223,7 @@ export const PersonalTodoPanel: React.FC = () => {
                       type="button"
                       onClick={() => toggleTodo(task.id)}
                       className="mt-0.5 text-slate-400 hover:text-emerald-400 shrink-0 cursor-pointer"
-                      title={task.completed ? 'Mark as pending' : 'Mark as completed'}
+                      title={task.completed ? ui('Mark as pending') : ui('Mark as completed')}
                     >
                       <CheckCircle2
                         className={`w-4 h-4 ${
@@ -238,7 +240,7 @@ export const PersonalTodoPanel: React.FC = () => {
                         {task.text}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500 mt-1">
-                        {task.dueDate && <span>Due: {task.dueDate}</span>}
+                        {task.dueDate && <span>{ui("Due:")} {task.dueDate}</span>}
                         <span className="capitalize">{task.priority}</span>
                         {task.category && <span>• {task.category}</span>}
                       </div>
@@ -248,7 +250,7 @@ export const PersonalTodoPanel: React.FC = () => {
                         type="button"
                         onClick={() => startEdit(task)}
                         className="p-1 rounded text-slate-500 hover:text-amber-400 cursor-pointer"
-                        title="Edit task"
+                        title={ui("Edit task")}
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
@@ -256,7 +258,7 @@ export const PersonalTodoPanel: React.FC = () => {
                         type="button"
                         onClick={() => deleteTodo(task.id)}
                         className="p-1 rounded text-slate-500 hover:text-rose-400 cursor-pointer"
-                        title="Delete task"
+                        title={ui("Delete task")}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

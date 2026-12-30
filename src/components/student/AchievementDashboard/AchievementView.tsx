@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import { LiveCertificateGallery } from '../../user/OverallDashboard/LiveCertificateGallery';
 import React, { useState } from 'react';
 import {
@@ -35,6 +36,7 @@ function LiveAchievementView() {
 }
 
 const DemoAchievementView: React.FC = () => {
+  const ui = useStudentText();
   const [activeTab, setActiveTab] = useState<'results' | 'certifications' | 'remarks'>('results');
   const [previewCert, setPreviewCert] = useState<(typeof STUDENT_CERTIFICATIONS)[0] | null>(null);
 
@@ -80,7 +82,7 @@ const DemoAchievementView: React.FC = () => {
               }`}
             >
               {tab.icon}
-              <span>{tab.label}</span>
+              <span>{ui(tab.label)}</span>
             </button>
           ))}
         </div>
@@ -195,7 +197,7 @@ const DemoAchievementView: React.FC = () => {
                   </h3>
                   <div className="text-[11px] text-slate-400 space-y-0.5">
                     <div>Issued by: <strong className="text-slate-300">{cert.issuingOrganization}</strong></div>
-                    <div>Date: {cert.completionDate}</div>
+                    <div>{ui("Date:")} {cert.completionDate}</div>
                     <div className="font-mono text-emerald-400 text-[10px]">ID: {cert.certificateId}</div>
                   </div>
                 </div>

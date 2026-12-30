@@ -1,0 +1,152 @@
+/* Scope the light sign-in surface to the learner login route. */
+.portal-login {
+  --wine: #862443;
+  --ink: #241e22;
+  --line: #ded9db;
+  --muted: #71676d;
+  background: white;
+  color: var(--ink);
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 49% 1fr;
+  padding: 20px;
+  font-size: 14px;
+}
+.portal-login button { cursor: pointer }
+.portal-login :focus-visible { outline-color: var(--wine) }
+.login-story {
+  border-radius: 22px;
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  background: #411226;
+  display: flex;
+  align-items: end;
+  color: white;
+  padding: clamp(32px, 4.3vw, 90px);
+}
+.login-story img, .login-story::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+}
+.login-story img { filter: saturate(.65) }
+.login-story::after {
+  content: '';
+  background: linear-gradient(180deg, #34121e05 12%, #3e0e2250 40%, #390b20ed 92%);
+}
+.login-story p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+.login-story p::before { content: ''; width: 36px; height: 1px; background: currentColor }
+.login-story h2 {
+  margin: 22px 0 34px;
+  font: 400 clamp(40px, 4.15vw, 80px)/1.08 Georgia, serif;
+  text-wrap: balance;
+  max-width: 18ch;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.login-story a { display: inline-flex; gap: 10px; align-items: center; font-weight: 550 }
+.login-story a:hover, .login-links button:hover, .login-inner a:hover { text-decoration: underline }
+.login-pane { display: flex; min-width: 0; flex-direction: column; align-items: center; padding: 24px 28px 8px }
+.login-inner { margin: auto 0; width: min(100%, 412px) }
+.login-inner header { text-align: center }
+.login-inner header img { width: 141px; height: 60px; margin: 0 auto 22px; object-fit: contain }
+.login-inner h1 { font-size: 34px; line-height: 1.2; font-weight: 680; letter-spacing: -.045em }
+.login-roles {
+  display: flex;
+  margin: 26px 0;
+  padding: 4px;
+  border-radius: 12px;
+  background: #f4f1f2;
+}
+.login-roles button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  font-weight: 600;
+  border-radius: 9px;
+  color: var(--muted);
+}
+.login-roles button[aria-pressed=true] { color: var(--wine); background: white; box-shadow: 0 1px 5px #3514271c }
+.login-inner form { display: grid; gap: 18px }
+.login-inner form > * { margin: 0; min-width: 0 }
+.login-inner label { text-transform: none; letter-spacing: normal; font-size: 14px; color: var(--ink) }
+.login-inner label > span[aria-hidden], .captcha-box label > svg, .captcha-box label > span:last-child { display: none }
+.login-inner input:not([type=checkbox]), .login-inner button[aria-label="Continue with Google"] {
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-height: 48px;
+  font-size: 14px;
+  box-shadow: none;
+}
+.login-inner input::placeholder { color: #746970 }
+.login-inner input:not([type=checkbox]):focus { border-color: var(--wine); box-shadow: 0 0 0 3px #86244312 }
+.login-inner input[type=checkbox] { accent-color: var(--wine) }
+.login-inner button[aria-label*="password"]:hover { color: var(--wine); background: #f6f3f4 }
+.login-inner a { color: var(--wine); font-weight: 600; font-size: 13px }
+.login-inner button[type=submit] {
+  min-height: 48px;
+  border-radius: 10px;
+  font-size: 15px;
+  background: var(--wine);
+  box-shadow: none;
+  color: white;
+  letter-spacing: 0;
+}
+.login-inner button[type=submit]:hover { background: #6f1936 }
+.login-inner .captcha-box > .border { border: none; padding: 0; background: transparent }
+.login-inner .captcha-box button { background: #f5f0f2; color: var(--wine); border: none; box-shadow: none; border-radius: 8px; min-height: 42px }
+.login-inner .captcha-box .rounded-xl.overflow-hidden { border: none; border-radius: 8px }
+.login-inner .captcha-box input[type=text] { min-height: 44px; padding-inline: 4px }
+.login-inner .captcha-box .flex-1 { min-width: 0 }
+.login-inner .captcha-box .text-emerald-300, .login-inner .captcha-box .text-emerald-400 { color: #146346 }
+.login-inner .captcha-box .text-emerald-300.border-t { display: none }
+.login-inner [class*=text-rose], .login-inner [role=alert] { color: #a41636 }
+.login-inner [role=alert] { background: #fff4f5; border-color: #efced5 }
+.login-divider { display: flex; align-items: center; gap: 14px; font-size: 13px; color: var(--muted) }
+.login-divider::before, .login-divider::after { content: ''; height: 1px; flex: 1; background: var(--line) }
+.login-inner button[aria-label="Continue with Google"]:hover { background: #faf8f9 }
+.login-register { text-align: center; color: var(--muted); font-size: 13px }
+.login-links { display: flex; gap: 24px; color: var(--muted); font-size: 12px; padding-top: 32px }
+.login-links button { min-height: 32px }
+@media (max-height: 860px) {
+  .portal-login { padding: 14px }
+  .login-pane { padding-block: 6px 0 }
+  .login-inner header img { height: 48px; margin-bottom: 12px }
+  .login-inner h1 { font-size: 30px }
+  .login-roles { margin: 18px 0 }
+  .login-inner form { gap: 13px }
+  .login-links { padding-top: 16px }
+}
+@media (max-width: 950px) {
+  .portal-login { display: block; padding: 0 }
+  .login-story { display: none }
+  .login-pane { min-height: 100dvh; padding: 24px 22px 12px }
+  .login-inner input:not([type=checkbox]) { font-size: 16px }
+  .login-inner form > .justify-between { flex-wrap: wrap; gap: 8px }
+}
+@media (min-width: 460px) {
+  .login-inner .captcha-box .flex-col { flex-direction: row; align-items: center }
+}
+@media (max-width: 459px) {
+  .login-inner .captcha-box .flex-col { gap: 8px }
+  .login-inner .captcha-box .shrink-0.flex { justify-content: space-between }
+  .login-inner canvas { width: 100%; height: 44px; object-fit: contain; background: #39232e }
+  .login-inner .captcha-box .overflow-hidden { flex: 1 }
+}

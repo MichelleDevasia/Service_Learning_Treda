@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip
@@ -30,15 +30,17 @@ OAUTH_STATE_COOKIE = "treda_oauth_state"
 
 
 @router.get("/login")
-def initiate_google_oauth(settings: Settings = Depends(get_settings)):
+def initiate_google_oauth(settings: Settings = Depends(get_settings), inline: bool = False):
     oauth_service = GoogleOAuthService(settings)
     try:
         state = generate_opaque_token(24)
         auth_url = oauth_service.build_authorization_url(state=state)
     except OAuthConfigurationError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Google sign-in is unavailable.") from exc
 
-    redirect = RedirectResponse(url=auth_url, status_code=status.HTTP_302_FOUND)
+    redirect = (JSONResponse({"url": auth_url}) if inline else
+                RedirectResponse(url=auth_url, status_code=status.HTTP_302_FOUND))
+    redirect.headers["Cache-Control"] = "no-store"
     redirect.set_cookie(
         key=OAUTH_STATE_COOKIE,
         value=state,

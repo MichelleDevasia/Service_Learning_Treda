@@ -3,12 +3,13 @@ import { authService } from '../services/authService';
 import type { LoginPageContent } from '../types/loginPage';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { AuthLeftPanel } from '../components/auth/AuthLeftPanel';
 import { RoleSelector } from '../components/auth/RoleSelector';
+import './LoginPage.css';
 import { UserLoginForm } from '../components/auth/UserLoginForm';
 import { StudentLoginForm } from '../components/auth/StudentLoginForm';
-import { AuthLeftPanel } from '../components/auth/AuthLeftPanel';
 import { Footer } from '../components/common/Footer';
-import type { UserRole } from '../types/auth';
+
 import tredaLogo from '../assets/treda-logo.jpg';
 
 export const LoginPage: React.FC = () => {
@@ -30,33 +31,20 @@ export const LoginPage: React.FC = () => {
   }, [content?.siteTitle]);
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialRoleParam = searchParams.get('role') as UserRole;
-
-  const [currentRole, setCurrentRole] = useState<UserRole>(
-    ['user', 'student'].includes(initialRoleParam) ? initialRoleParam : 'user'
-  );
-
-  // Sync role changes with query param without full page reload
-  const handleRoleChange = (newRole: UserRole) => {
-    setCurrentRole(newRole);
-    setSearchParams({ role: newRole });
+  const student = searchParams.get('role') === 'student';
+  const currentRole = student ? 'student' : 'user';
+  const handleRoleChange = (role: 'student' | 'user' | 'admin') => {
+    setSearchParams({ role });
   };
 
-  useEffect(() => {
-    const roleParam = searchParams.get('role') as UserRole;
-    if (['user', 'student'].includes(roleParam) && roleParam !== currentRole) {
-      setCurrentRole(roleParam);
-    }
-  }, [searchParams]);
-
   return (
-    <div className="min-h-screen flex flex-col bg-paper text-ink">
+    <div className="min-h-screen flex flex-col bg-[#0b1219] text-slate-100 selection:bg-emerald-600 selection:text-white">
       {/* Main Split-Screen Container */}
-      <main className="flex-1 flex flex-col-reverse lg:flex-row w-full max-w-[1700px] mx-auto">
+      <main className="flex-1 flex flex-col lg:flex-row w-full max-w-[1700px] mx-auto">
         {/* Left Section: Organisational Storytelling & Visual Introduction */}
         <section
           aria-label="TREDA Educational Introduction"
-          className="w-full lg:w-1/2 xl:w-[54%] flex shrink-0"
+          className="w-full lg:w-[54%] xl:w-[56%] flex shrink-0"
         >
           <AuthLeftPanel content={content} />
         </section>
@@ -64,34 +52,36 @@ export const LoginPage: React.FC = () => {
         {/* Right Section: Authentication Card */}
         <section
           aria-label="User Authentication"
-          className="sign-in w-full lg:w-1/2 xl:w-[46%] flex flex-col justify-center items-center p-3 sm:p-8 relative z-10"
+          className="w-full lg:w-[46%] xl:w-[44%] flex flex-col justify-center items-center p-4 sm:p-8 lg:p-12 xl:p-14 relative z-10"
         >
           <div className="w-full max-w-md mx-auto">
-            <div className="mb-4 flex items-center justify-between gap-2 lg:justify-end">
-              <div className="lg:hidden flex min-w-0 items-center gap-3">
-                <img
-                  src={content?.logoUrl || tredaLogo}
-                  alt="TREDA Logo"
-                  className="w-10 h-10 rounded-xl object-contain bg-white p-1 border border-slate-700 shadow"
-                />
-                <div className="text-left">
-                  <span className="block text-sm font-bold tracking-tight text-white uppercase">
-                    {content?.siteTitle || "TREDA BANGALORE"}
-                  </span>
-                  <span className="block text-[11px] text-emerald-400 font-medium">
-                    {content?.organizationName || "Educational & Training Portal"}
-                  </span>
-                </div>
+            <div className="mb-4 flex justify-end"><ThemeToggle /></div>
+            {/* Mobile Header Branding (visible only on small screens when left panel scrolls off) */}
+            <div className="lg:hidden flex items-center justify-center gap-3 mb-6 pt-2">
+              <img
+                src={content?.logoUrl || tredaLogo}
+                alt="TREDA Logo"
+                className="w-10 h-10 rounded-xl object-contain bg-white p-1 border border-slate-700 shadow"
+              />
+              <div className="text-left">
+                <span className="block text-sm font-bold tracking-tight text-white uppercase">
+                  {content?.siteTitle || "TREDA BANGALORE"}
+                </span>
+                <span className="block text-[11px] text-emerald-400 font-medium">
+                  {content?.organizationName || "Educational & Training Portal"}
+                </span>
               </div>
-
-              <ThemeToggle />
             </div>
 
-            <div className="sign-in-panel">
+            {/* Authentication Glass Card */}
+            <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl relative overflow-hidden">
+              {/* Subtle top ambient glow */}
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-1 bg-gradient-to-r from-transparent via-emerald-500 to-transparent opacity-80" />
+
               {/* Title & Welcome */}
-              <div className="text-left mb-6">
+              <div className="text-center mb-6">
                 <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-                  Sign in to TREDA
+                  Welcome to Portal Sign In
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-400 mt-1">
                   {(currentRole === "student" ? content?.studentHint : content?.userHint) ||
@@ -140,8 +130,6 @@ export const LoginPage: React.FC = () => {
           </div>
         </section>
       </main>
-
-      {/* Global Professional Footer */}
       <Footer loginContent={content} />
     </div>
   );

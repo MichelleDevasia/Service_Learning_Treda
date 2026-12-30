@@ -1,3 +1,4 @@
+import { useStudentText } from '../../i18n/useStudentText';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { UserProfile } from '../../types/auth';
@@ -35,6 +36,7 @@ function errorMessage(error: unknown) {
 }
 
 export function ProfileEditor({ client, adminTarget, onSaved, onClose }: Props) {
+  const ui = useStudentText();
   const dialog = useRef<HTMLDialogElement>(null);
   const path = adminTarget ? '/api/v1/admin/users/' + adminTarget + '/profile' : '/api/v1/auth/me';
   const [data, setData] = useState<ProfileResponse>();
@@ -84,14 +86,14 @@ export function ProfileEditor({ client, adminTarget, onSaved, onClose }: Props) 
     if (!saving) onClose();
   }} className="m-auto w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 text-left text-sm text-white backdrop:bg-black/75">
     <div className="flex items-center justify-between gap-4">
-      <h2 id="profile-heading" className="font-bold text-lg">{adminTarget ? 'Learner profile' : 'Edit profile'}</h2>
-      <button type="button" disabled={saving} className="text-teal-300" onClick={onClose}>Close</button>
+      <h2 id="profile-heading" className="font-bold text-lg">{adminTarget ? ui('Learner profile') : ui('Edit profile')}</h2>
+      <button type="button" disabled={saving} className="text-teal-300" onClick={onClose}>{ui("Close")}</button>
     </div>
-    {message ? <p role="status" className="mt-4 text-emerald-300">{message}</p> : !data ?
-      <p role="status" className="mt-4">{error || 'Loading profile…'}</p> :
+    {message ? <p role="status" className="mt-4 text-emerald-300">{ui(message)}</p> : !data ?
+      <p role="status" className="mt-4">{error || ui('Loading profile…')}</p> :
       <form onSubmit={save} className="mt-4 space-y-4">
         <p className="text-slate-300">{adminTarget ? 'Email changes require verification by the learner.' :
-          'Your current email stays active until you verify a new address.'}</p>
+          ui('Your current email stays active until you verify a new address.')}</p>
         {student && <p className="text-slate-400">
           {[data.user.programme, data.user.academicYear, data.user.currentSemester].filter(Boolean).join(' · ')}
           {adminTarget ? ' — Manage programme and semester through academic enrolment.' : ' — Contact administration for official record corrections.'}
@@ -100,7 +102,7 @@ export function ProfileEditor({ client, adminTarget, onSaved, onClose }: Props) 
           {fields.map(key => {
             if (student ? key === 'qualification' : key === 'studentId' || key === 'department') return null;
             const locked = adminTarget ? key === 'email' : student && !['email', 'phone', 'address'].includes(key);
-            return <label key={key} className="block text-xs text-slate-300">{labels[key]}{locked && ' (read only)'}
+            return <label key={key} className="block text-xs text-slate-300">{ui(labels[key])}{locked && ui(' (read only)')}
               <input className={input} readOnly={locked} maxLength={limits[key]}
                 required={['name', 'email', 'studentId'].includes(key)}
                 type={key === 'dateOfBirth' ? 'date' : key === 'phone' ? 'tel' : key === 'email' ? 'email' : 'text'}
@@ -108,15 +110,15 @@ export function ProfileEditor({ client, adminTarget, onSaved, onClose }: Props) 
                 onChange={e => setChanges({ ...changes, [key]: e.target.value })}/>
             </label>;
           })}
-          {changingEmail && <label className="block text-xs">Current password to confirm email change
+          {changingEmail && <label className="block text-xs">{ui("Current password to confirm email change")}
             <input type="password" autoComplete="current-password" name="password" required className={input}/>
           </label>}
         </fieldset>
-        {error && <p role="alert" className="text-rose-300">{error}</p>}
+        {error && <p role="alert" className="text-rose-300">{ui(error)}</p>}
         <div className="flex justify-end gap-4">
-          <button type="button" disabled={saving} onClick={onClose}>Cancel</button>
+          <button type="button" disabled={saving} onClick={onClose}>{ui("Cancel")}</button>
           <button type="submit" disabled={saving} className="rounded-xl bg-teal-700 px-4 py-2 font-semibold disabled:opacity-50">
-            {saving ? 'Saving…' : 'Save Changes'}
+            {saving ? ui('Saving…') : ui('Save Changes')}
           </button>
         </div>
         {data.history && <details className="border-t border-slate-700 pt-4">

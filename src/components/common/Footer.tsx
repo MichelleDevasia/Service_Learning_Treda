@@ -2,12 +2,16 @@ import type { LoginPageContent } from '../../types/loginPage';
 import React, { useState } from 'react';
 import { ExternalLink, X, Mail, Phone, MapPin, Shield, FileText } from 'lucide-react';
 
-export const Footer: React.FC<{ loginContent?: LoginPageContent | null }> = ({ loginContent }) => {
+export const Footer: React.FC<{ loginContent?: LoginPageContent | null; compact?: boolean; hint?: string }> = ({ loginContent, compact, hint }) => {
   const [activeModal, setActiveModal] = useState<'privacy' | 'terms' | 'contact' | null>(null);
 
   return (
     <>
-      <footer className="w-full py-6 px-4 sm:px-8 border-t border-slate-800/80 bg-slate-950/70 text-slate-400 text-xs">
+      {compact ? <footer className="login-links">
+        <button onClick={() => setActiveModal('contact')}>Need help?</button>
+        <button onClick={() => setActiveModal('privacy')}>Privacy</button>
+        <button onClick={() => setActiveModal('terms')}>Terms</button>
+      </footer> : <footer className="w-full py-6 px-4 sm:px-8 border-t border-slate-800/80 bg-slate-950/70 text-slate-400 text-xs">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 text-center sm:text-left">
             <span className="font-semibold text-slate-300">
@@ -55,7 +59,7 @@ export const Footer: React.FC<{ loginContent?: LoginPageContent | null }> = ({ l
             </button>
           </div>
         </div>
-      </footer>
+      </footer>}
 
       {/* Privacy Policy Modal */}
       {activeModal === 'privacy' && (
@@ -165,6 +169,7 @@ export const Footer: React.FC<{ loginContent?: LoginPageContent | null }> = ({ l
                 </div>
               </div>
 
+              {compact && hint && <p className="mb-3">{hint}</p>}
               <div className="flex items-start gap-3">
                 <Phone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <div>

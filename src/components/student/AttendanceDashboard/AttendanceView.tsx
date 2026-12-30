@@ -1,3 +1,4 @@
+import { useStudentText } from '../../../i18n/useStudentText';
 import { authService } from '../../../services/authService';
 import { LiveAttendanceView } from './LiveAttendanceView';
 import React from 'react';
@@ -12,6 +13,7 @@ export const AttendanceView: React.FC = () =>
   authService.isBackendConfigured() ? <LiveAttendanceView /> : <DemoAttendanceView />;
 
 const DemoAttendanceView: React.FC = () => {
+  const ui = useStudentText();
   const summary = STUDENT_ATTENDANCE_SUMMARY;
 
   const selectedMonth = 'October 2026';
@@ -81,7 +83,7 @@ const DemoAttendanceView: React.FC = () => {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
         <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-            Overall Attendance
+            {ui("Overall Attendance")}
           </span>
           <span className="text-2xl sm:text-3xl font-extrabold text-emerald-400 block mt-1">
             {summary.overallPercentage}%
@@ -165,18 +167,18 @@ const DemoAttendanceView: React.FC = () => {
             <h3 className="text-sm font-bold text-white">
               Daily Attendance History Log (Biometric Sync)
             </h3>
-            <span className="text-xs text-slate-400">Month: {selectedMonth}</span>
+            <span className="text-xs text-slate-400">{ui("Month:")} {selectedMonth}</span>
           </div>
 
           <div className="flex items-center gap-3 text-[11px] text-slate-400">
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Present
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> {ui("Present")}
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Absent
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> {ui("Absent")}
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-purple-500" /> Holiday
+              <span className="w-2.5 h-2.5 rounded-full bg-purple-500" /> {ui("Holiday")}
             </span>
           </div>
         </div>
