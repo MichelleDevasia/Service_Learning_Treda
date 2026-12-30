@@ -51,6 +51,7 @@ export interface AcademicSubject {
 }
 
 export interface SubjectResource {
+  allowForwardSeek?: boolean;
   id: string;
   subjectId: string;
   folderType: 'videos' | 'assignments' | 'resources' | 'syllabus' | 'submissions' | 'pyq';

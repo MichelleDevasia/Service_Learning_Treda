@@ -1,3 +1,4 @@
+import SeekSetting from './SeekSetting';
 import { SubjectChapterManager } from '../../components/lms/SubjectChapterManager';
 import { SubjectDiscussionManager } from '../../components/lms/SubjectDiscussionManager';
 import { AcademicSessionManager } from '../../components/lms/AcademicSessionManager';
@@ -108,6 +109,7 @@ export const AcademicProgramsCMS: React.FC = () => {
   const [resTitle, setResTitle] = useState('');
   const [resDesc, setResDesc] = useState('');
   const [resUrl, setResUrl] = useState('');
+  const [allowSeek, setAllowSeek] = useState(false);
   const [resType, setResType] = useState('PDF Document');
   const [uploadMode, setUploadMode] = useState<'file' | 'url'>('file');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -124,6 +126,9 @@ export const AcademicProgramsCMS: React.FC = () => {
 
   const validateSelectedFile = (file: File | null): string | null => {
     if (!file) return null;
+    if (activeFolder === 'videos') {
+      return /\.(mp4|webm|ogg)$/i.test(file.name) ? null : 'Choose an MP4, WebM or Ogg video.';
+    }
     const allowed = ['.pdf', '.doc', '.docx', '.ppt', '.pptx'];
     const lower = file.name.toLowerCase();
     if (!allowed.some((ext) => lower.endsWith(ext))) {
@@ -144,7 +149,8 @@ export const AcademicProgramsCMS: React.FC = () => {
     setResTitle('');
     setResDesc('');
     setResUrl('');
-    setUploadMode(activeFolder === 'videos' ? 'url' : 'file');
+    setAllowSeek(false);
+    setUploadMode('file');
     setResType(
       activeFolder === 'videos'
         ? 'Bunny Stream Video'
@@ -159,6 +165,7 @@ export const AcademicProgramsCMS: React.FC = () => {
 
   const openEditResourceModal = (res: SubjectResource) => {
     setEditingResourceId(res.id);
+    setAllowSeek(res.allowForwardSeek ?? false);
     setUploadError(null);
     setSelectedFile(null);
     setUploadProgress(0);
@@ -177,6 +184,7 @@ export const AcademicProgramsCMS: React.FC = () => {
           id: string;
           subjectId: string;
           materialType: string;
+          allowForwardSeek: boolean;
           folder?: string | null;
           title: string;
           description?: string | null;
@@ -210,6 +218,7 @@ export const AcademicProgramsCMS: React.FC = () => {
         mats.map((m) => ({
           id: m.id,
           subjectId: m.subjectId,
+          allowForwardSeek: m.allowForwardSeek,
           folderType: toFolderType(m.materialType, m.folder),
           title: m.title,
           description: m.description || '',
@@ -771,6 +780,7 @@ export const AcademicProgramsCMS: React.FC = () => {
                 title: resTitle.trim(),
                 description: resDesc.trim() || undefined,
                 folder: activeFolder,
+                allowForwardSeek: activeFolder === 'videos' ? allowSeek : undefined,
                 fileType: resType,
               }),
             });
@@ -788,7 +798,7 @@ export const AcademicProgramsCMS: React.FC = () => {
           return;
         }
         if (!selectedFile) {
-          setUploadError('Please choose a PDF, Word, or PowerPoint file to upload.');
+          setUploadError(activeFolder === 'videos' ? 'Choose a video file.' : 'Please choose a PDF, Word, or PowerPoint file to upload.');
           return;
         }
         const fileValidationError = validateSelectedFile(selectedFile);
@@ -803,6 +813,10 @@ export const AcademicProgramsCMS: React.FC = () => {
           formData.append('file', selectedFile);
           formData.append('title', resTitle.trim());
           formData.append('folder', activeFolder);
+          if (activeFolder === 'videos') {
+            formData.append('allowForwardSeek', String(allowSeek));
+            if (editingResourceId) formData.append('replaceVideoId', editingResourceId);
+          }
           if (resDesc.trim()) {
             formData.append('description', resDesc.trim());
           }
@@ -815,7 +829,7 @@ export const AcademicProgramsCMS: React.FC = () => {
             formData,
             (pct) => setUploadProgress(pct)
           );
-          if (editingResourceId) {
+          if (editingResourceId && activeFolder !== 'videos') {
             await adminAuthService.request(`/api/v1/admin/academic/materials/${editingResourceId}`, {
               method: 'DELETE',
             });
@@ -1560,7 +1574,7 @@ export const AcademicProgramsCMS: React.FC = () => {
             )}
 
             <form onSubmit={handleAddResource} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800">
+              {!(activeFolder === 'videos' && editingResourceId) && <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800">
                 <button
                   type="button"
                   onClick={() => {
@@ -1589,7 +1603,7 @@ export const AcademicProgramsCMS: React.FC = () => {
                 >
                   External URL
                 </button>
-              </div>
+              </div>}
 
               <div>
                 <label className="block font-semibold text-slate-300 mb-1">Resource Title *</label>
@@ -1614,7 +1628,9 @@ export const AcademicProgramsCMS: React.FC = () => {
                 />
               </div>
 
-              <div>
+              {activeFolder === 'videos' && uploadMode === 'file' ? (
+                <SeekSetting value={allowSeek} onChange={setAllowSeek} />
+              ) : <div>
                 <label className="block font-semibold text-slate-300 mb-1">Resource Type</label>
                 <select
                   value={resType}
@@ -1628,12 +1644,12 @@ export const AcademicProgramsCMS: React.FC = () => {
                   <option value="Fieldwork Rubric">Fieldwork Rubric / Assignment Brief</option>
                   <option value="Bunny Stream Video">Bunny Stream / Video URL</option>
                 </select>
-              </div>
+              </div>}
 
               {uploadMode === 'file' ? (
                 <div>
                   <label className="block font-semibold text-slate-300 mb-1">
-                    Choose File * (PDF, Word, PowerPoint)
+                    {activeFolder === 'videos' ? (editingResourceId ? 'Replace video (optional)' : 'Choose video *') : 'Choose File * (PDF, Word, PowerPoint)'}
                   </label>
                   <label className="flex flex-col items-center justify-center gap-1.5 px-4 py-4 rounded-xl bg-slate-950 border border-dashed border-slate-700 hover:border-emerald-500/70 cursor-pointer transition-colors text-center">
                     <UploadCloud className="w-5 h-5 text-emerald-400" />
@@ -1641,11 +1657,11 @@ export const AcademicProgramsCMS: React.FC = () => {
                       {selectedFile ? 'Change Selected File' : 'Click to Choose File / Browse'}
                     </span>
                     <span className="text-[11px] text-slate-500">
-                      Supported: .pdf, .doc, .docx, .ppt, .pptx
+                      Supported: {activeFolder === 'videos' ? '.mp4, .webm, .ogg' : '.pdf, .doc, .docx, .ppt, .pptx'}
                     </span>
                     <input
                       type="file"
-                      accept=".pdf,.doc,.docx,.ppt,.pptx"
+                      accept={activeFolder === 'videos' ? '.mp4,.webm,.ogg' : '.pdf,.doc,.docx,.ppt,.pptx'}
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0] || null;
@@ -1711,7 +1727,7 @@ export const AcademicProgramsCMS: React.FC = () => {
                 >
                   {isUploading
                     ? 'Uploading...'
-                    : uploadMode === 'file'
+                    : editingResourceId ? 'Save changes' : uploadMode === 'file'
                       ? 'Upload to Folder'
                       : 'Attach to Folder'}
                 </button>

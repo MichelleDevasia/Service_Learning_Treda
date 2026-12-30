@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.security import utc_now
 from app.services.storage_service import ValidatedUpload, get_storage_provider
 from app.services.course_access import access_deadline, access_expired, require_course_access, validate_access_period
-from app.services.video_provider_service import ValidatedVideoUpload, get_video_provider, probe_local_video_duration
+from app.services.video_provider_service import ValidatedVideoUpload, get_video_provider, probe_local_video_duration, video_storage
 from app.models.academic import LearningMaterial
 from app.models.course import (
     Course,
@@ -183,6 +183,7 @@ def to_lesson_response(
         durationSeconds=lesson.duration_seconds,
         contentText=lesson.content_text,
         resourceUrl=lesson.resource_url,
+        allowForwardSeek=lesson.allow_forward_seek,
         videoProvider=lesson.video_provider,
         bunnyVideoId=lesson.bunny_video_id,
         videoMimeType=lesson.video_mime_type,
@@ -1014,6 +1015,7 @@ def create_lesson(
         duration_seconds=payload.durationSeconds,
         content_text=payload.contentText,
         resource_url=payload.resourceUrl,
+        allow_forward_seek=payload.allowForwardSeek,
         video_provider=payload.videoProvider,
         bunny_video_id=payload.bunnyVideoId,
         video_resolution=payload.videoResolution,
@@ -1054,6 +1056,8 @@ def update_lesson(
     if not lesson:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course lesson not found.")
 
+    if payload.allowForwardSeek is not None:
+        lesson.allow_forward_seek = payload.allowForwardSeek
     video_source_changed = (
         (payload.resourceUrl is not None and payload.resourceUrl != lesson.resource_url)
         or (payload.bunnyVideoId is not None and payload.bunnyVideoId != lesson.bunny_video_id)
@@ -2008,6 +2012,7 @@ def upload_lesson_video(
     uploaded: ValidatedVideoUpload,
     provider_name: Optional[str],
     duration_seconds: Optional[int],
+    allow_forward_seek: Optional[bool] = None,
     actor: User,
     ip_address: Optional[str],
 ) -> CourseLessonResponse:
@@ -2037,7 +2042,8 @@ def upload_lesson_video(
         lesson.video_storage_key or lesson.bunny_video_id or lesson.resource_url or has_existing_completion
     )
     provider = get_video_provider(provider_name)
-    if lesson.video_storage_key:
+    previous_key = lesson.video_storage_key
+    if previous_key and provider_name == "bunny":
         result = provider.replace_video(
             lesson_id=lesson.id,
             uploaded=uploaded,
@@ -2050,6 +2056,8 @@ def upload_lesson_video(
     if is_replacing:
         lesson.video_version = (lesson.video_version or 1) + 1
     lesson.lesson_type = "video"
+    if allow_forward_seek is not None:
+        lesson.allow_forward_seek = allow_forward_seek
     lesson.video_provider = result.provider
     lesson.bunny_video_id = result.provider_video_id
     lesson.video_storage_key = result.storage_key
@@ -2068,7 +2076,15 @@ def upload_lesson_video(
     elif duration_seconds is not None and duration_seconds >= 0:
         lesson.duration_seconds = duration_seconds
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        if result.provider == "local" and result.storage_key:
+            video_storage(result.storage_key).delete_file(storage_key=result.storage_key)
+        raise
+    if previous_key and result.provider == "local" and previous_key.startswith("video_disk/"):
+        video_storage(previous_key).delete_file(storage_key=previous_key)
     db.refresh(lesson)
     return to_lesson_response(lesson)
 
@@ -2148,6 +2164,7 @@ def get_learner_video_playback(
     provider_name = lesson.video_provider or "local"
     if provider_name in ("youtube", "html5"):
         return VideoPlaybackResponse(
+            allowForwardSeek=lesson.allow_forward_seek,
             lessonId=str(lesson.id),
             provider=provider_name,
             playbackUrl=lesson.resource_url if lesson.video_active else None,
@@ -2171,6 +2188,7 @@ def get_learner_video_playback(
         is_active=lesson.video_active,
     )
     return VideoPlaybackResponse(
+        allowForwardSeek=lesson.allow_forward_seek,
         lessonId=str(lesson.id),
         provider=info.provider,
         playbackUrl=info.playback_url,
@@ -2193,7 +2211,7 @@ def get_learner_video_stream_path(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No active local video file is attached to this lesson.",
         )
-    storage = get_storage_provider()
+    storage = video_storage(lesson.video_storage_key)
     try:
         path = storage.resolve_local_path(storage_key=lesson.video_storage_key)
     except (FileNotFoundError, ValueError) as exc:

@@ -206,6 +206,7 @@ class CourseLesson(Base):
     duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     content_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     resource_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    allow_forward_seek: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     video_provider: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     bunny_video_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     video_storage_key: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)

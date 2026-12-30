@@ -300,3 +300,31 @@ def test_stage3b_document_reading_progress_visibility_and_inactivity(
         ).status_code
         == 403
     )
+
+
+def test_allow_seek_does_not_award_skipped_seconds(client, db_session, tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCAL_STORAGE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    csrf = _seed_admin_login(client, db_session)
+    ids = _setup_course_and_media(client, csrf)
+    path = "/api/v1/admin/courses/lessons/" + ids["lesson_id"]
+    headers = {"X-CSRF-Token": csrf}
+    upload = client.post(path + "/video/upload", headers=headers,
+                         data={"allowForwardSeek": "true", "durationSeconds": 120},
+                         files={"file": ("lesson.mp4", b"0000ftypisom", "video/mp4")})
+    assert upload.json()["allowForwardSeek"]
+    for allow in (False, True):
+        changed = client.patch(path, headers=headers, json={"allowForwardSeek": allow})
+        assert changed.json()["allowForwardSeek"] == allow
+    headers = {"X-CSRF-Token": _seed_student_login(client, db_session, "SEEK-1", "student_seek")}
+    course = "/api/v1/courses/" + ids["course_id"]
+    assert client.post(course + "/enrol", headers=headers).status_code == 201
+    video = course + "/lessons/" + ids["lesson_id"] + "/video"
+    assert client.get(video + "/playback").json()["allowForwardSeek"]
+    session = client.post(video + "/session/start", headers=headers).json()["sessionId"]
+    progress = client.post(video + "/session/" + session + "/progress", headers=headers,
+                           json={"sequence": 1, "currentPositionSeconds": 120, "isPlaying": True}).json()
+    assert not progress["seekRejected"] and not progress["isCompleted"]
+    assert progress["watchedPercentage"] == 0
+    assert progress["maxWatchedSeconds"] == 0
+    assert progress["lastPositionSeconds"] == 120

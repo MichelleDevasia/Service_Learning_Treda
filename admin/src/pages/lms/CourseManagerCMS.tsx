@@ -1,3 +1,4 @@
+import SeekSetting from './SeekSetting';
 import { CourseAccessSettings, type AccessPolicy } from '../../components/lms/CourseAccessSettings';
 import { CertificateSettings } from './CertificateLibrary';
 import { CourseFinalsAdmin } from '../../components/lms/CourseFinalsAdmin';
@@ -91,6 +92,7 @@ interface BackendLesson {
   lessonType: LessonType;
   sequenceOrder: number;
   durationSeconds?: number | null;
+  allowForwardSeek?: boolean;
   contentText?: string | null;
   resourceUrl?: string | null;
   videoProvider?: 'local' | 'bunny' | 'youtube' | 'html5' | null;
@@ -115,6 +117,7 @@ interface ManagedLesson {
   sequenceOrder: number;
   durationMinutes: number;
   durationSeconds?: number | null;
+  allowForwardSeek?: boolean;
   contentText: string;
   resourceUrl: string;
   videoProvider: 'local' | 'bunny' | 'youtube' | 'html5';
@@ -239,6 +242,8 @@ export const CourseManagerCMS: React.FC = () => {
   const [lessonDuration, setLessonDuration] = useState(25);
   const [lessonContentText, setLessonContentText] = useState('');
   const [lessonResourceUrl, setLessonResourceUrl] = useState('');
+  const [allowSeek, setAllowSeek] = useState(false);
+  const [uploadSeek, setUploadSeek] = useState<Record<string, boolean>>({});
   const [lessonVideoProvider, setLessonVideoProvider] = useState<'local' | 'bunny' | 'youtube' | 'html5'>('local');
   const [bunnyId, setBunnyId] = useState('');
   const [lessonVideoResolution, setLessonVideoResolution] = useState('1080p Full HD');
@@ -473,6 +478,7 @@ export const CourseManagerCMS: React.FC = () => {
           lessonType: l.lessonType || 'video',
           sequenceOrder: l.sequenceOrder,
           durationSeconds: l.durationSeconds,
+          allowForwardSeek: l.allowForwardSeek,
           durationMinutes: l.durationSeconds ? Math.max(1, Math.round(l.durationSeconds / 60)) : 0,
           contentText: l.contentText || '',
           resourceUrl: l.resourceUrl || '',
@@ -841,6 +847,7 @@ export const CourseManagerCMS: React.FC = () => {
     setLessonDuration(useBackend ? 1500 : 25);
     setLessonContentText('');
     setLessonResourceUrl('');
+    setAllowSeek(false);
     setLessonVideoProvider('local');
     setBunnyId('');
     setLessonVideoResolution('1080p Full HD');
@@ -859,6 +866,7 @@ export const CourseManagerCMS: React.FC = () => {
     setLessonDuration(useBackend ? (les.durationSeconds ?? 0) : les.durationMinutes || 15);
     setLessonContentText(les.contentText || '');
     setLessonResourceUrl(les.resourceUrl || '');
+    setAllowSeek(les.allowForwardSeek ?? false);
     setLessonVideoProvider(les.videoProvider || 'local');
     setBunnyId(les.bunnyVideoId || '');
     setLessonVideoResolution(les.resolution || '1080p Full HD');
@@ -866,13 +874,14 @@ export const CourseManagerCMS: React.FC = () => {
     setShowLessonModal(true);
   };
 
-  const handleUploadLessonVideo = async (lessonId: string, file: File) => {
+  const handleUploadLessonVideo = async (lessonId: string, file: File, seek: boolean) => {
     if (!useBackend || !selectedCourse) return;
     setApiError(null);
     setApiSuccess(null);
     const formData = new FormData();
     formData.append('file', file);
     formData.append('provider', 'local');
+    formData.append('allowForwardSeek', String(seek));
     try {
       // Only the authorized uploader configures the target. A learner cannot set it.
       const probe = document.createElement('video');
@@ -894,13 +903,15 @@ export const CourseManagerCMS: React.FC = () => {
       } finally {
         URL.revokeObjectURL(url);
       }
-      await adminAuthService.request(
+      await adminAuthService.uploadFormData(
         `/api/v1/admin/courses/lessons/${lessonId}/video/upload`,
-        {
-          method: 'POST',
-          body: formData,
-        },
+        formData,
       );
+      setUploadSeek(prev => {
+        const next = { ...prev };
+        delete next[lessonId];
+        return next;
+      });
       setApiSuccess(`Local video "${file.name}" uploaded for lesson.`);
       await loadBackendCourseDetail(selectedCourse.id);
     } catch (err) {
@@ -957,6 +968,7 @@ export const CourseManagerCMS: React.FC = () => {
         payload.sequenceOrder = seq;
       }
       if (lessonType === 'video') {
+        if (lessonVideoProvider === 'local') payload.allowForwardSeek = allowSeek;
         payload.videoProvider = lessonVideoProvider;
         payload.bunnyVideoId = bunnyId.trim() || undefined;
         payload.resourceUrl = lessonResourceUrl.trim() || undefined;
@@ -974,6 +986,7 @@ export const CourseManagerCMS: React.FC = () => {
             method: 'PATCH',
             body: JSON.stringify(payload),
           });
+          setUploadSeek({});
           setApiSuccess(`Lesson "${lessonTitle.trim()}" updated.`);
         } else {
           await adminAuthService.request(`/api/v1/admin/courses/modules/${targetModuleId}/lessons`, {
@@ -1706,7 +1719,7 @@ export const CourseManagerCMS: React.FC = () => {
                     className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Video className="w-4 h-4" />
-                    <span>Link Bunny Stream Video</span>
+                    <span>Add Video Lesson</span>
                   </button>
                 </div>
               </div>
@@ -1715,7 +1728,7 @@ export const CourseManagerCMS: React.FC = () => {
               <div className="p-3 rounded-xl bg-indigo-950/30 border border-indigo-800/40 text-xs text-indigo-200/90 flex items-start gap-2.5">
                 <Video className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
                 <div className="leading-relaxed">
-                  <strong className="text-indigo-300">Bunny Stream Infrastructure:</strong> Video lessons utilize secure tokenized HLS streaming with automated transcoding. Videos play with low latency on the Normal User Dashboard.
+                  <strong className="text-indigo-300">Video lessons:</strong> Upload an MP4, WebM or Ogg file to the backend. Set skipping before upload or edit the lesson to change it later.
                 </div>
               </div>
 
@@ -2147,6 +2160,9 @@ export const CourseManagerCMS: React.FC = () => {
                                               <Pencil className="w-3 h-3" />
                                             </button>
                                             {les.lessonType === 'video' && (
+                                              <div>
+                                              <SeekSetting value={uploadSeek[les.id] ?? les.allowForwardSeek ?? false}
+                                                onChange={value => setUploadSeek(prev => ({ ...prev, [les.id]: value }))} />
                                               <label className="px-2 py-1 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/70 border border-indigo-700/50 text-[10px] font-semibold text-indigo-200 cursor-pointer flex items-center gap-1">
                                                 <Upload className="w-3 h-3" />
                                                 <span>{les.videoUploadStatus === 'uploaded' ? 'Replace Video' : 'Upload Video'}</span>
@@ -2156,11 +2172,12 @@ export const CourseManagerCMS: React.FC = () => {
                                                   className="hidden"
                                                   onChange={(e) => {
                                                     const f = e.target.files?.[0];
-                                                    if (f) void handleUploadLessonVideo(les.id, f);
+                                                    if (f) void handleUploadLessonVideo(les.id, f, uploadSeek[les.id] ?? les.allowForwardSeek ?? false);
                                                     e.target.value = '';
                                                   }}
                                                 />
                                               </label>
+                                              </div>
                                             )}
                                             {les.lessonType === 'video' && les.videoUploadStatus === 'uploaded' && (
                                               <button
@@ -3321,6 +3338,7 @@ export const CourseManagerCMS: React.FC = () => {
                       />
                     </div>
                   )}
+                  {lessonVideoProvider === 'local' && <SeekSetting value={allowSeek} onChange={setAllowSeek} />}
                   {lessonVideoProvider === 'local' && (
                     <div className="p-2.5 rounded-xl bg-indigo-950/30 border border-indigo-700/40 text-[11px] text-indigo-200">
                       Save the lesson first, then use <strong>Upload Video</strong> on the lesson row to attach an MP4/WebM/Ogg file to local storage.

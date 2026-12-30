@@ -1,3 +1,4 @@
+import LessonVideo from '../../common/LessonVideo';
 import { useStudentText } from '../../../i18n/useStudentText';
 import { courseAccessLabel, useCourseAccessExpired } from '../../../services/courseAccess';
 import { CourseBookings } from './CourseBookings';
@@ -119,6 +120,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
   const [videoPlayback, setVideoPlayback] = useState<{
     provider: string;
     playbackUrl: string | null;
+    allowForwardSeek: boolean;
     mimeType: string | null;
     processingStatus: string;
     isActive: boolean;
@@ -800,12 +802,13 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
             const pb = await authService.request<{
               provider: string;
               playbackUrl: string | null;
+              allowForwardSeek: boolean;
               mimeType: string | null;
               processingStatus: string;
               isActive: boolean;
             }>(`/api/v1/courses/${course.id}/lessons/${lessonId}/video/playback`);
             if (!mounted) return;
-            setVideoPlayback(pb);
+            if (pb.provider !== "local") setVideoPlayback(pb);
             if (pb.provider === 'local' && pb.playbackUrl) {
               const startRes = await authService.request<{
                 sessionId: string;
@@ -821,6 +824,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                 method: 'POST',
               });
               if (!mounted) return;
+              setVideoPlayback(pb);
               videoSessionIdRef.current = startRes.sessionId;
               maxWatchedRef.current = startRes.progress.maxWatchedSeconds;
               setVideoProgress({
@@ -1292,27 +1296,18 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                       lessonDetail?.videoProvider === 'local' && videoPlayback?.playbackUrl ? (
                         <div className="space-y-2">
                           <div className="relative aspect-video rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl">
-                            <video
-                              ref={videoElRef}
-                              controls
-                              controlsList="nodownload"
-                              preload="metadata"
+                            <LessonVideo
+                              key={videoProgress.sessionId}
+                              element={videoElRef}
+                              allowForwardSeek={videoPlayback.allowForwardSeek}
+                              resume={videoProgress.lastPositionSeconds}
+                              watchedUntil={videoProgress.maxWatchedSeconds}
                               crossOrigin="use-credentials"
                               src={`${(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')}${videoPlayback.playbackUrl}`}
-                              onLoadedMetadata={(e) => {
-                                const el = e.currentTarget;
-                                if (videoProgress.lastPositionSeconds > 0 && el.duration > videoProgress.lastPositionSeconds) {
-                                  el.currentTime = videoProgress.lastPositionSeconds;
-                                }
-                              }}
-                              onSeeking={(e) => {
-                                const el = e.currentTarget;
-                                if (el.currentTime > maxWatchedRef.current + 1.5) {
-                                  el.currentTime = maxWatchedRef.current;
-                                  setVideoProgress((prev) => ({
-                                    ...prev,
-                                    seekWarning: 'Forward skipping into unwatched sections is disabled.',
-                                  }));
+                              onSeeked={({ currentTarget }) => {
+                                lastVideoTick.current = currentTarget.currentTime;
+                                if (videoProgress.sessionId && activeLessonSummary) {
+                                  void sendVideoProgressHeartbeat(activeLessonSummary.id, videoProgress.sessionId, false);
                                 }
                               }}
                               onTimeUpdate={(e) => {
@@ -1335,7 +1330,7 @@ export const CourseLearningEnvironment: React.FC<CourseLearningEnvironmentProps>
                               }}
                               onPause={(event) => {
                                 // Pause precedes ended. Send the watched interval exactly once.
-                                if (!event.currentTarget.ended && videoProgress.sessionId && activeLessonSummary) {
+                                if (!event.currentTarget.seeking && !event.currentTarget.ended && videoProgress.sessionId && activeLessonSummary) {
                                   lastVideoTick.current = event.currentTarget.currentTime;
                                   void sendVideoProgressHeartbeat(activeLessonSummary.id, videoProgress.sessionId, true);
                                 }

@@ -223,6 +223,7 @@ class LearningMaterialCreate(BaseModel):
 
 
 class LearningMaterialUpdate(BaseModel):
+    allowForwardSeek: Optional[bool] = None
     chapterId: Optional[str] = None
     title: Optional[str] = Field(default=None, min_length=2, max_length=255)
     description: Optional[str] = None
@@ -240,6 +241,7 @@ class LearningMaterialUpdate(BaseModel):
 
 
 class LearningMaterialResponse(BaseModel):
+    allowForwardSeek: bool = False
     id: str
     subjectId: str
     chapterId: Optional[str] = None
